@@ -60,7 +60,7 @@ function sefWords(cell) {
 
 /** Vilna tokens for one amud: words with glyph refs, in reading order.
  *  Each letter carries { li (gemara line index), gi (index in that line's chars) }. */
-function vilnaWords(amud) {
+function vilnaWords(amud, vocab) {
   const lines = amud.gemara || [];
   const perLine = lines.map((ln, li) => {
     if (!Array.isArray(ln.chars) || !ln.chars.length) return null;
@@ -73,8 +73,9 @@ function vilnaWords(amud) {
       let p = 0;
       for (const tok of t.split(' ')) { toks.push(g.slice(p, p + tok.length)); p += tok.length; }
     } else {
-      // text and glyphs disagree: split by visible gaps between glyphs
-      const gapMin = 0.2 * (ln.sz || 13);
+      // text and glyphs disagree: split by visible gaps between glyphs (letters inside a
+      // word touch; word gaps can be as small as ~2pt on tight lines)
+      const gapMin = 1.0;
       let cur = [g[0]];
       for (let q = 1; q < g.length; q++) {
         if (g[q - 1].x0 - g[q].x1 > gapMin) { toks.push(cur); cur = []; }
@@ -92,6 +93,14 @@ function vilnaWords(amud) {
     if (Math.abs(A.ln.y - B.ln.y) > 1.5 || Math.abs(A.ln.x0 - B.ln.x1) > 1.2) continue;
     const head = A.toks[A.toks.length - 1], tail = B.toks[0];
     if (head[head.length - 1].x0 - tail[0].x1 > 0.2 * (A.ln.sz || 13)) continue;   // real space at the seam
+    // Some rows are stored one word per piece (all touching), so only glue when the join is
+    // a real word: Sefaria has it and not both halves, or it completes an abbreviation (הקב"|ה)
+    const k = g => g.filter(o => isLetter(o.c)).map(o => norm(o.c)).join('');
+    const hk = k(head), tk = k(tail);
+    const headTxt = head.map(o => o.c).join('');
+    const abbrJoin = /["'״׳]$/.test(headTxt) && tk.length <= 2;
+    const wordJoin = vocab && vocab.has(hk + tk) && !(vocab.has(hk) && vocab.has(tk));
+    if (!abbrJoin && !wordJoin) continue;
     A.toks[A.toks.length - 1] = head.concat(tail); B.toks.shift();
   }
   const out = [];
@@ -133,6 +142,48 @@ function similarity(a, b) {
 }
 
 const st = { words: 0, exact: 0, close: 0, split: 0, abbr: 0, none: 0, punct: 0 };
+// When set (by tools/check-niqqud.js), every daf word's match is recorded here
+let RECORD = null;
+const rec = (type, words, sw) => { if (RECORD) RECORD.push({ type, words, sw }); };
+
+/** Is it safe to copy Sefaria's marks onto Vilna letters spelled differently?
+ *  Never if that could show a wrong reading:
+ *   - a Sefaria letter with a vowel/sheva is missing from the middle of the Vilna word
+ *     (קרית ← קְרִיאַת, כ|ישתא ← כְּנִישְׁתָּא)
+ *   - an extra Vilna consonant would sit bare at the start or in the middle (כדאמר ← דְּאָמַר);
+ *     extra silent letters (א ה ו י) and an extra final letter are fine
+ *   - a final form ן ם ך ף ץ would get a full vowel (רבן ← רַבָּנַן) */
+function safeCopy(vLetters, sw) {
+  const vk = vLetters.map(o => norm(o.c)).join('');
+  if (vk === sw.key) return true;
+  const pairs = letterAlign(vk, sw.key);
+  if (!pairs.length) return false;
+  const vA = new Set(pairs.map(p => p[0])), sA = new Set(pairs.map(p => p[1]));
+  const sN = sw.key.length, vN = vk.length;
+  // the word's last letter must be Sefaria's last letter (endings change the vowels: עבודת ≠ עֲבוֹדָה)
+  const lastPair = pairs[pairs.length - 1];
+  if (lastPair[0] !== vN - 1) return false;
+  for (let j = lastPair[1] + 1; j < sN; j++)          // Sefaria extras after it: silent and unmarked only
+    if (!'אהוי'.includes(sw.key[j]) || sw.letters[j].marks) return false;
+  // nothing extra before the Vilna's first letter; Sefaria may have a prefix (ו ה ב כ ל מ ש ד), never a lost נ
+  if (pairs[0][0] !== 0) return false;
+  for (let j = 0; j < pairs[0][1]; j++) if (!'והבכלמשד'.includes(sw.key[j])) return false;
+  // middle: a missing Sefaria letter only if silent and unmarked (not כּוּלּוֹ → כלו, not רַבֵּינוּ → רבי|ו)
+  for (let j = pairs[0][1] + 1; j < lastPair[1]; j++)
+    if (!sA.has(j) && (!'אהוי'.includes(sw.key[j]) || sw.letters[j].marks)) return false;
+  // an extra Vilna letter in the middle only if it is a silent letter (male spelling)
+  for (let i = 1; i < vN - 1; i++) if (!vA.has(i) && !'אהוי'.includes(vk[i])) return false;
+  // a final form never takes a full vowel (רבן ← רַבָּנַן)
+  for (const [vi, si] of pairs) {
+    const c = vLetters[vi].c;
+    if ('ןםךףץ'.includes(c) && /[\u05B1-\u05BB\u05C7]/.test(sw.letters[si].marks) && !(c === 'ך' && /\u05B8/.test(sw.letters[si].marks))) return false;
+  }
+  return true;
+}
+/** several Sefaria words as one (for Vilna tokens printed without spaces) */
+function joinSef(ws) {
+  return { letters: ws.flatMap(w => w.letters), key: ws.map(w => w.key).join(''), punct: ws[ws.length - 1].punct };
+}
 
 /** record niqqud for Vilna letters from a Sefaria word, letter-aligned */
 function transfer(res, vLetters, sw) {
@@ -155,16 +206,16 @@ function addPunct(res, vw, sw) {
 }
 
 function doAmud(amud, S, i) {
-  const V = vilnaWords(amud);
-  if (!V.length) return null;
   const W = [i - 1, i, i + 1].flatMap(n => (S[n] ? sefWords(S[n]) : []));
+  const V = vilnaWords(amud, new Set(W.map(w => w.key)));
+  if (!V.length) return null;
   const res = {};
   st.words += V.length;
   const pairs = lcsPairs(V, W, (v, s) => !v.abbr && v.key === s.key);
   const used = new Set();
   for (const [vi, si] of pairs) {
     transfer(res, V[vi].letters, W[si]);
-    addPunct(res, V[vi], W[si]); used.add(vi); st.exact++;
+    addPunct(res, V[vi], W[si]); used.add(vi); st.exact++; rec('exact', [V[vi]], W[si]);
   }
   // Gaps between anchors: close spellings and split words
   const anchors = [[-1, -1], ...pairs, [V.length, W.length]];
@@ -173,37 +224,55 @@ function doAmud(amud, S, i) {
     let s = sa + 1;
     for (let v = va + 1; v < vb; v++) {
       const vw = V[v];
-      if (vw.abbr) { st.abbr++; continue; }
+      if (vw.abbr) { st.abbr++; rec('abbr', [vw], null); continue; }
       let done = false;
       // (a) this Vilna word + the next one = one Sefaria word (split / end-of-line)
       if (v + 1 < vb && !V[v + 1].abbr) {
         const joined = vw.key + V[v + 1].key;
         for (let q = s; q < sb && q < s + 3 && !done; q++) {
-          if (W[q].key === joined || (joined.length >= 4 && similarity(joined, W[q].key) >= 0.85)) {
+          const both = vw.letters.concat(V[v + 1].letters);
+          if ((W[q].key === joined || (joined.length >= 4 && similarity(joined, W[q].key) >= 0.85)) && safeCopy(both, W[q])) {
             transfer(res, vw.letters.concat(V[v + 1].letters), W[q]); addPunct(res, V[v + 1], W[q]);
-            st.split += 2; s = q + 1; v++; done = true;
+            st.split += 2; rec('split', [vw, V[v + 1]], W[q]); s = q + 1; v++; done = true;
           }
         }
       }
-      // (b) close spelling of one Sefaria word nearby
+      // (b) a Vilna token printed without spaces = several Sefaria words in a row
+      if (!done && vw.key.length >= 4) {
+        for (let q = s; q < sb && q < s + 3 && !done; q++) {
+          let acc = '';
+          for (let r = q; r < sb && r < q + 8; r++) {
+            acc += W[r].key;
+            if (acc.length > vw.key.length) break;
+            if (r > q && acc === vw.key) {
+              transfer(res, vw.letters, joinSef(W.slice(q, r + 1))); addPunct(res, vw, W[r]);
+              st.close++; rec('joined', [vw], joinSef(W.slice(q, r + 1))); s = r + 1; done = true; break;
+            }
+          }
+        }
+      }
+      // (c) close spelling of one Sefaria word nearby
       if (!done) {
         let best = -1, bs = 0;
         for (let q = s; q < sb && q < s + 4; q++) {
           const sim = similarity(vw.key, W[q].key);
           const need = Math.min(vw.key.length, W[q].key.length) <= 2 ? 1 : (vw.key.length <= 3 ? 0.8 : 0.75);
-          if (sim >= need && sim > bs) { bs = sim; best = q; }
+          if (sim >= need && sim > bs && safeCopy(vw.letters, W[q])) { bs = sim; best = q; }
         }
         if (best >= 0) {
           transfer(res, vw.letters, W[best]);
-          addPunct(res, vw, W[best]); st.close++; s = best + 1; done = true;
+          addPunct(res, vw, W[best]); st.close++; rec('close', [vw], W[best]); s = best + 1; done = true;
         }
       }
-      if (!done) st.none++;
+      if (!done) { st.none++; rec('none', [vw], null); }
     }
   }
   for (const e of Object.values(res)) { e.p.sort((a, b) => a[0] - b[0]); if (!e.p.length) delete e.p; }
   return res;
 }
+
+module.exports = { vilnaWords, sefWords, doAmud, dafToIdx, stats: st, setRecord: r => { RECORD = r; }, letterAlign, similarity, norm, isLetter };
+if (require.main !== module) return;
 
 if (!fs.existsSync(OUT)) fs.mkdirSync(OUT);
 const files = fs.readdirSync(SHAS).filter(f => f.endsWith('.json')).map(f => f.slice(0, -5))

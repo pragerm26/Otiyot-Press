@@ -722,7 +722,7 @@
     const g = chars.map(function (ch, gi) { return { c: ch.c || '', gi: gi, x0: ch.x0, x1: ch.x1, punct: ch.punct }; })
       .filter(function (o) { return !o.punct && o.c && !/\s/.test(o.c); })
       .sort(function (a, b) { return b.x0 - a.x0; });
-    const gapMin = 0.2 * (sz || 13);
+    const gapMin = 1.0;   // PDF pt: letters inside a word touch; word gaps are >= ~2pt
     let word = [];
     const flush = function () {
       const letters = word.filter(function (o) { return /^[\u05D0-\u05EA]/.test(o.c); });

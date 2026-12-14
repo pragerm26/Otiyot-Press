@@ -60,3 +60,32 @@ Gemara when its text clearly matches Sefaria's Gemara.
   (Nedarim = Ran, Pesachim 99b+ = Rashbam) or none (Berakhot 55a+ Tosafot).
 - ~3,100 lines where `chars` and `t` differ in letter count (doubled glyphs etc.) were left alone.
 - 15 duplicate lines are at different positions, so they were not removed automatically.
+
+## Daf niqqud check (Dec 14 2026, `tools/check-niqqud.js`)
+
+`node --max-old-space-size=8192 tools/check-niqqud.js [Masechta ...]` re-runs the matcher,
+confirms the shipped overlay is current, and checks every Gemara word on the daf.
+Details go to `tools/niqqud-report.json` (up to 300 samples per kind per masechta).
+
+**Result (all 37, 1,764,478 words):** 94.9% identical to Sefaria and vocalized;
+0.36% safe spelling variants (only א/ה/ו/י differ); 3.8% abbreviations (left bare on purpose);
+1.0% left bare (no safe match). No marks on non-letters, no bad punctuation, no stale overlays.
+
+Fixed this round:
+- **Lost nuns at word start/end/middle** (`tools/fix-lost-nun.js`): 1,208 restored, only where
+  the line has an empty nun-wide slot AND Sefaria has the word next to the same neighbour
+  (e.g. תניא נמי, עלי נהר, תשבע נפשי, לשנות). 2,743 word-final נ in Menachot (mostly Rashi)
+  that the extraction stored instead of ן/ם/ץ/ף were changed to the final form Sefaria has.
+- **Words run together**: word splitting now uses the glyph gaps (letters inside a word
+  touch; word gaps are ≥2pt), so lines like "ומאי דהאי ובא השמש…" are no longer one token.
+  A Vilna token printed without spaces is matched against several Sefaria words.
+- **Vowels copied across different spellings** (קְרִית ← קְרִיאַת, כְישְׁתָּא, ןַ): a near
+  match is now used only if the last letters line up, Sefaria's extra letters are a prefix or
+  silent unvowelled letters, and no final letter gets a full vowel. Otherwise the word is left bare.
+
+Still open (checker flags, reviewed):
+- ~100 words copied without a prefix Sefaria has (מִּזְבֵּחַ ← לַמִּזְבֵּחַ): letters and vowels
+  are right, but a dagesh forte from the prefix can remain on the first letter.
+- ~1,100 "bare letter" flags: Sefaria itself leaves the word unvocalized (הדרן עלך, some
+  names), or the last letter of a word inside a run-together token. Not errors in the copy.
+- 141 double-vowel letters are Sefaria's own (יְרוּשָׁלִַם, לַָאו).
