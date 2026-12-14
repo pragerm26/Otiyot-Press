@@ -447,12 +447,19 @@ function wordHTML(word) {
   return h;
 }
 function wordHTMLRaw(word) {
+  const { cl, spans: letterSpans, wordTropes } = clusterSpans(word);
+  const cons = cl.map(c => FINAL[c.b] || c.b).join('');
+  const wordTpClass = wordTropes.size ? ' tp' + [...wordTropes].map(k => ' tp-' + k).join('') : '';
+  return `<span class="w${wordTpClass}" data-c="${cons}">` + letterSpans.join('') + '</span>';
+}
+/** One <span class="c …"> per letter cluster (base + marks), with niqqud/trope keys.
+ *  Also used by the Vilna daf (vilna.js) so its glyphs colour exactly like the text view. */
+function clusterSpans(word) {
   const cl = clusters(word);
   clusterKeys(cl);
-  const cons = cl.map(c => FINAL[c.b] || c.b).join('');
   // Collect every trope that appears anywhere in the word so we can highlight the whole word
   const wordTropes = new Set();
-  const letterSpans = cl.map(c => {
+  const spans = cl.map(c => {
     const tropKeys = c.marks.filter(m => TROPE_RE.test(m)).map(m => TROPE_KEY[m]).filter(Boolean);
     tropKeys.forEach(k => wordTropes.add(k));
     // Full slice = base + all marks as ONE text node (font anchors marks correctly).
@@ -482,9 +489,8 @@ function wordHTMLRaw(word) {
       `<span class="top top-nv" aria-hidden="true">${topNv}</span>` +
       `<span class="top top-nt" aria-hidden="true">${topNt}</span>` +
       `</span>`;
-  }).join('');
-  const wordTpClass = wordTropes.size ? ' tp' + [...wordTropes].map(k => ' tp-' + k).join('') : '';
-  return `<span class="w${wordTpClass}" data-c="${cons}">` + letterSpans + '</span>';
+  });
+  return { cl, spans, wordTropes };
 }
 /** Cache processed HTML so re-renders of the same verse (e.g. toggling Rashi) stay cheap. */
 const _textHtmlCache = new Map();
@@ -917,8 +923,8 @@ function panel(strip, pnl, chev) {
 }
 
 /* ───────── Styles (scoped per column) ───────── */
-function sideCSS(id, p) {
-  const pre = `#pane-${id} `;
+function sideCSS(id, p, prefix) {
+  const pre = prefix || `#pane-${id} `;
   let css = '';
   // Shared overlay layer metrics (niqqud-only + trope marks-only)
   const obLayer = `display:block!important;grid-area:1/1;` +
@@ -981,7 +987,8 @@ function sideCSS(id, p) {
 }
 const applyStylesSoon = rafOnce(() => applyStyles());
 function applyStyles() {
-  $('dyn').textContent = sideCSS('R', profiles.R) + (tikkun ? sideCSS('L', profiles.L) : '');
+  $('dyn').textContent = sideCSS('R', profiles.R) + (tikkun ? sideCSS('L', profiles.L) : '') +
+    sideCSS('R', profiles.R, '.vilna-daf ');   // Daf niqqud colours follow the right column's settings
   ['R', 'L'].forEach(id => {
     const pane = $('pane-' + id), p = profiles[id]; if (!pane) return;
     pane.style.setProperty('--fs', p.fs + 'pt'); pane.style.setProperty('--ls', p.ls + 'px'); pane.style.setProperty('--hf', p.font);
@@ -1775,6 +1782,8 @@ async function renderVilnaGemara() {
     },
     letterSpacing: +P().ls || 0,
     niqqud: showVilnaNiqqud,   // Sefaria niqqud + . , on the Gemara (shas_niqqud/)
+    // Colour the daf's niqqud with the same rules/classes as the text view
+    clusterSpans: word => clusterSpans(word).spans,
   };
   // Ensure the chosen face is ready before measuring lines
   try {
@@ -1816,6 +1825,7 @@ async function renderVilnaGemara() {
       };
     });
     if (showPdfBreaks) requestAnimationFrame(() => markPdfPageBreaks());
+    if (showVilnaNiqqud) applyStyles();   // colour CSS + overlay alignment check for the daf
   } catch (e) {
     v.innerHTML = `<div class="vilna-error"><div class="vilna-error-title">Vilna layout failed</div><div class="vilna-error-msg">${esc(e.message || e)}</div></div>`;
   }

@@ -715,6 +715,33 @@
   }
 
 
+  /** Group a line's glyphs into words (reading order, split at visible gaps) and ask the app
+   *  for one coloured span per letter. Returns { glyphIndex: html } for letters with marks. */
+  function niqqudSpans(chars, sz, clusterSpans) {
+    const out = {};
+    const g = chars.map(function (ch, gi) { return { c: ch.c || '', gi: gi, x0: ch.x0, x1: ch.x1, punct: ch.punct }; })
+      .filter(function (o) { return !o.punct && o.c && !/\s/.test(o.c); })
+      .sort(function (a, b) { return b.x0 - a.x0; });
+    const gapMin = 0.2 * (sz || 13);
+    let word = [];
+    const flush = function () {
+      const letters = word.filter(function (o) { return /^[\u05D0-\u05EA]/.test(o.c); });
+      word = [];
+      if (!letters.some(function (o) { return o.c.length > 1; })) return;   // no niqqud in this word
+      let spans;
+      try { spans = clusterSpans(letters.map(function (o) { return o.c; }).join('')); } catch (_) { return; }
+      if (!spans || spans.length !== letters.length) return;
+      letters.forEach(function (o, i) { out[o.gi] = spans[i]; });
+    };
+    for (let i = 0; i < g.length; i++) {
+      const o = g[i];
+      if (word.length && (word[word.length - 1].x0 - o.x1 > gapMin || !/^[\u05D0-\u05EA]/.test(o.c))) flush();
+      if (/^[\u05D0-\u05EA]/.test(o.c)) word.push(o); else flush();
+    }
+    flush();
+    return out;
+  }
+
   function renderLineAbs(item, role, scales, cfg, colHints, nq) {
     const sx = scales.sx;
     const sy = scales.sy;
@@ -759,6 +786,8 @@
       const placed = placeInk(chars, fontSize, M, mapX, role, mapX(item.x0, role), mapX(item.x1, role),
         item.freeL != null ? mapX(item.freeL, role) : null);
       if (placed) {
+        // Coloured niqqud: same per-letter spans/classes as the text view (app.js clusterSpans)
+        const spanHtml = (nq && typeof cfg.clusterSpans === 'function') ? niqqudSpans(chars, item.sz, cfg.clusterSpans) : null;
         const parts = placed.items.map(function (it) {
           const st = [
             'position:absolute',
@@ -775,7 +804,8 @@
             'text-align:left',
             'z-index:' + z,
           ].join(';');
-          return '<span class="vl-ch' + (it.punct ? ' vl-punct' : '') + '" style="' + st + '">' + esc(it.c) + '</span>';
+          const inner = (spanHtml && spanHtml[it.gi]) || esc(it.c);
+          return '<span class="vl-ch' + (it.punct ? ' vl-punct' : '') + '" style="' + st + '">' + inner + '</span>';
         });
         return '<div class="' + lineClass(item, role) + ' role-' + role +
           ' has-chars" style="position:absolute;left:0;top:0;width:0;height:0;z-index:' + z +
@@ -1122,6 +1152,7 @@
       '" data-ls-bias="' + lsBias +
       '" data-niqqud="' + (nqOn ? '1' : '0') +
       '" style="--vilna-w:' + canvasW.toFixed(1) + 'px;--vilna-font:' + face.replace(/"/g, '\'') +
+      ';--hf:' + face.replace(/"/g, '\'') +   // coloured-niqqud overlay layers use the daf's face
       ';width:' + px(canvasW) +
       ';position:relative;margin:0 auto ' + px(PAGE_PAD * 4) + '">' +
       parts.join('') +
