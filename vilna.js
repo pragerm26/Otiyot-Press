@@ -227,11 +227,29 @@
       return j;
     },
 
+    /** shas_json ships to GitHub as minified gzip (*.json.gz; raw files exceed the
+     *  100 MB limit). Decompress with the browser's built-in DecompressionStream.
+     *  Returns null when the .gz isn't there (local dev keeps the plain .json). */
+    async fetchGzJson(url) {
+      if (typeof DecompressionStream !== 'function') return null;
+      let res;
+      try { res = await fetch(url); } catch (_) { return null; }
+      if (!res.ok) return null;
+      const buf = await res.arrayBuffer();
+      const b = new Uint8Array(buf, 0, Math.min(2, buf.byteLength));
+      // gzip magic 1f 8b → decompress; otherwise the server already decoded it
+      const isGz = b.length === 2 && b[0] === 0x1f && b[1] === 0x8b;
+      const text = isGz
+        ? await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text()
+        : new TextDecoder().decode(buf);
+      return JSON.parse(text);
+    },
+
     async loadShas(book) {
       const url = this.shasUrl(book);
       if (this._shasCache.has(url)) return this._shasCache.get(url);
       try {
-        const j = await this.fetchJson(url);
+        const j = (await this.fetchGzJson(url + '.gz')) || await this.fetchJson(url);
         this._shasCache.set(url, j);
         return j;
       } catch (e) {
