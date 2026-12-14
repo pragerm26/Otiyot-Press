@@ -1,688 +1,208 @@
-// Vilna-Shas-style daf layout from local Sefaria JSON (no network).
+// Vilna-Shas-style daf layout — coordinate-accurate renderer for shas_json data
+// (from shas.org / OtiyotPress pipeline) with fallback path for classic Sefaria JSON.
 //
-// How this version works (vs. the old character-budget version):
-//   1. Sefaria HTML is parsed into styled word tokens (dibbur hamatchil <b> is preserved).
-//   2. Every word is MEASURED in real pixels with the real fonts (canvas measureText).
-//   3. Paragraphs are broken with a total-fit (Knuth–Plass-style) optimizer, not greedy.
-//   4. The page is built by a height-based "sweep": each region lasts until the first
-//      active stream runs out; then the remaining streams reflow into the freed space.
-//   5. The Gemara column width is searched so the 3-column hourglass body is as tall
-//      as possible.
-//   6. Every line is emitted explicitly and justified with exact word-spacing, so what
-//      was computed is exactly what is drawn.
-//   7. Column sides flip per amud: Rashi is always on the INNER margin, Tosafot OUTER.
+// New data shape (shas_json/Berakhot.json etc.):
+//   { masechta, source, missing, amudim: { "2a": {
+//       page: {w,h}, block: {x0,x1}, rashi_side: "left"|"right",
+//       gemara_box, rashi: [{t,x0,x1,y,sz}, ...], tosafos: [...], gemara: [...],
+//       catchwords
+//   }}}
+//
+// Patched: per-amud Rashi side, LS mapped to real headroom, measure==paint justify,
+// scale-from-right (no column bleed), fitToWidth fixed. Layout model unchanged.
+//
+// Public API (compatible with app.js):
+//   VilnaGemara.listDafim(bookTitle)
+//   VilnaGemara.buildVilnaDaf(ref, options)
+//   VilnaGemara.buildVilnaRange(bookTitle, dafLabels, options)
+//   VilnaGemara.fitToWidth(el)
+//   VilnaGemara.LocalData
+//
+// Design width is scaled from page.w (~643.6), NOT meta.page_width (~420).
+// Each line is placed at its own PDF box (x0,x1,y,sz). Spacing adjusts tracking
+// only; font size stays on the discrete steps from the JSON.
 
 (function (global) {
   'use strict';
 
-  /* ───────────────────────── Config ───────────────────────── */
+  // Target display width. Height is derived from each amud’s own page aspect ratio
+  // so the daf keeps the original proportions (source is typically ~643.6 × 992.6).
+  const TARGET_W = 720;
+  const PRINT_W = 740;   // px; <= printable width of A4/Letter portrait with 6mm margins
+  const SRC_PAGE_W = 643.6;
+  const SRC_PAGE_H = 992.6;
+
+  // Mild size tweak only — positions stay true to the JSON (uniform scale).
+  const SIZE_SCALE = 0.95;       // mild face correction; positions stay geometric
+  const COMMENT_SCALE = 0.92;    // Rashi/Tosafot slightly tighter (Rubik is wide)
+  const LINE_PAD = 2;            // tiny pad — avoid column bleed
+  const PAGE_PAD = 6;
+  const EDGE_INSET = 4;          // minimal canvas inset
+  // PDF y is baseline; CSS top is box top. Shift up by this fraction of fontSize.
+  const BASELINE_F = 0.78;
+
   const DEFAULTS = {
-    pageWidth: 940,          // design width in px (use fitToWidth() to scale to a container)
-    gap: 14,                 // gutter between columns
-    topBandLines: 4,         // wide Rashi|Tosafot lines above the Gemara (0 = off)
-    /**
-     * Hourglass: the Gemara is wide at the top ("shoulders"), pinched to a narrow waist in
-     * the middle where Rashi + Tosafot bulge inward, then wide again for its last lines
-     * before the commentaries wrap beneath it. top/bottom = Gemara lines set at the wide width.
-     */
-    hourglass: { on: true, top: 5, bottom: 5, wide: 1.28, minSide: 0.9 },
-    /** Dibbur hamatchil of Rashi/Tosafot is set in SQUARE letters (the Gemara face), like a real daf. */
-    dh: { square: true, scale: 1.0, weight: 700 },
-    paper: true,            // ivory page tone + thin frame (adds class "vilna-paper")
-    preferredFraction: 0.38, // Gemara column as a share of page width
-    fractions: null,         // null = search 0.28…0.52; or pass e.g. [0.4] to pin it
-    orphanPx: 40,            // leftover this short (≈1–2 lines) is absorbed, not given its own region
-    safety: 1.5,             // px shaved off each measured line width
-    stripNikud: true,
-    /** Strip Sefaria quotes, dashes, and common punctuation from tokens (layout + display). */
-    ignorePunct: true,
-    /**
-     * Approximate Hebrew characters-per-line budgets (per role), INCLUDING spaces.
-     * short / normal / wide size the side columns, the 3-col Gemara body, and expanded
-     * Gemara when a side empties. Override from the app to tune density.
-     *
-     * Medium targets (with spaces):
-     *   Gemara / Mishnah  ~40–48
-     *   Rashi / Tosfos    ~52–65
-     */
-    chars: {
-      gemara:  { short: 32, normal: 44, wide: 56 },
-      comment: { short: 50, normal: 58, wide: 72 },
-    },
+    pageWidth: TARGET_W,
     fonts: {
-      gemara:  { family: '"Frank Ruhl Libre","Noto Serif Hebrew","Times New Roman",serif', size: 20, lineHeight: 28, weight: 400, boldWeight: 700, bigScale: 1.3 },
-      comment: { family: '"Noto Rashi Hebrew","Frank Ruhl Libre","Times New Roman",serif', size: 15, lineHeight: 19, weight: 400, boldWeight: 700, bigScale: 1.35 },
+      gemara:  { family: '"Rubik","Arial Hebrew","Noto Sans Hebrew",sans-serif', weight: 400, boldWeight: 700 },
+      comment: { family: '"Rubik","Arial Hebrew","Noto Sans Hebrew",sans-serif', weight: 400, boldWeight: 700 },
     },
-    // Optional: (text, cssFontString) => px. Default uses a canvas. Inject for tests/workers.
-    measureText: null,
+    // Global letter-spacing bias from the app sidebar (px). Added on top of
+    // per-line fit tracking. faceWiden already handles font-width differences.
+    letterSpacing: 0,
+    debug: false,
   };
 
-  /** Characters treated as ignorable Sefaria noise (quotes, dashes, light punctuation). */
-  const PUNCT_RE = /["""''״׳`´«»–—‒―−\-‐‑.,;:!?()[\]{}…·•]/g;
-
-  const config = clone(DEFAULTS);
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function mergeCfg(opts) {
-    const c = clone(config);
-    opts = opts || {};
+    const c = clone(DEFAULTS);
+    if (!opts) return c;
     Object.keys(opts).forEach((k) => {
-      if (k === 'fonts') {
-        ['gemara', 'comment'].forEach((r) => { if (opts.fonts && opts.fonts[r]) Object.assign(c.fonts[r], opts.fonts[r]); });
-      } else if (k === 'chars' && opts.chars) {
-        // Support both nested { gemara, comment } and flat { short, normal, wide } (legacy).
-        c.chars = c.chars || {};
-        if (opts.chars.gemara || opts.chars.comment) {
-          if (opts.chars.gemara) c.chars.gemara = Object.assign({}, c.chars.gemara || {}, opts.chars.gemara);
-          if (opts.chars.comment) c.chars.comment = Object.assign({}, c.chars.comment || {}, opts.chars.comment);
-        } else {
-          // Flat → apply to both roles for back-compat
-          c.chars.gemara = Object.assign({}, c.chars.gemara || {}, opts.chars);
-          c.chars.comment = Object.assign({}, c.chars.comment || {}, opts.chars);
-        }
-      } else c[k] = opts[k];
+      if (k === 'fonts' && opts.fonts) {
+        ['gemara', 'comment'].forEach((r) => {
+          if (opts.fonts[r]) Object.assign(c.fonts[r], opts.fonts[r]);
+        });
+      } else {
+        c[k] = opts[k];
+      }
     });
     return c;
   }
 
-  /* ───────────────────────── Hebrew helpers ───────────────────────── */
-  const MAS_HE = {
-    Berakhot: 'ברכות', Shabbat: 'שבת', Eruvin: 'עירובין', Pesachim: 'פסחים', 'Rosh Hashanah': 'ראש השנה',
-    Yoma: 'יומא', Sukkah: 'סוכה', Beitzah: 'ביצה', Taanit: 'תענית', Megillah: 'מגילה', 'Moed Katan': 'מועד קטן',
-    Chagigah: 'חגיגה', Yevamot: 'יבמות', Ketubot: 'כתובות', Nedarim: 'נדרים', Nazir: 'נזיר', Sotah: 'סוטה',
-    Gittin: 'גיטין', Kiddushin: 'קידושין', 'Bava Kamma': 'בבא קמא', 'Bava Metzia': 'בבא מציעא', 'Bava Batra': 'בבא בתרא',
-    Sanhedrin: 'סנהדרין', Makkot: 'מכות', Shevuot: 'שבועות', 'Avodah Zarah': 'עבודה זרה', Horayot: 'הוריות',
-    Zevachim: 'זבחים', Menachot: 'מנחות', Chullin: 'חולין', Bekhorot: 'בכורות', Arakhin: 'ערכין', Temurah: 'תמורה',
-    Keritot: 'כריתות', Meilah: 'מעילה', Tamid: 'תמיד', Niddah: 'נדה',
-  };
+  function esc(s) {
+    return String(s || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
 
-  function hebNum(n) {
-    const ones = ['', 'א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ז', 'ח', 'ט'];
-    const tens = ['', 'י', 'כ', 'ל', 'מ', 'נ', 'ס', 'ע', 'פ', 'צ'];
-    const hund = ['', 'ק', 'ר', 'ש'];
-    let s = '';
-    while (n >= 400) { s += 'ת'; n -= 400; }
-    s += hund[Math.floor(n / 100)]; n %= 100;
-    if (n === 15) s += 'טו'; else if (n === 16) s += 'טז';
-    else s += tens[Math.floor(n / 10)] + ones[n % 10];
+  /**
+   * shas_json encoding bug (many masechtot): the letter nun (נ / ן) was stored
+   * as assorted C0 controls (U+0003..U+001A, especially U+000F) instead of
+   * real Hebrew code points. Context shows they almost always stand for nun
+   * (e.g. יוח\x0fן → יוחנן, שנ\x04אמר → שנאמר, רב\x06ן → רבנן).
+   * Map every such placeholder to נ, or ן at end-of-word, so glyphs paint
+   * and measureWidth is correct. Affects Shabbat, Bava Batra, Chullin, etc.
+   */
+  function fixNunPlaceholders(s) {
+    s = String(s || '');
+    // C0 controls used as nun placeholders (exclude TAB/LF/CR)
+    const ph = '[\u0001-\u0008\u000B\u000C\u000E-\u001F]';
+    // final nun at end-of-word
+    s = s.replace(new RegExp(ph + '(?=[\\s.,;:!?)"\'\u05F4\u05F3]|$)', 'g'), '\u05DF');
+    // regular nun everywhere else
+    s = s.replace(new RegExp(ph, 'g'), '\u05E0');
     return s;
   }
 
-  function hebrewDafTitle(book, dafLabel) {
-    const m = String(dafLabel).match(/^(\d+)([ab])$/i);
-    const mas = MAS_HE[book] || book;
-    if (!m) return { masechet: mas, daf: dafLabel };
-    return { masechet: mas, daf: 'דף ' + hebNum(+m[1]) + ' ע״' + (m[2].toLowerCase() === 'a' ? 'א' : 'ב') };
-  }
-
-  /* ───────────────────────── Text parsing ───────────────────────── */
-  const NIKUD_ALL = /[\u0591-\u05C7]/g;
-  const NIKUD_LIGHT = /[\u0591-\u05AF\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5]/g;
-  const VOID_TAGS = new Set(['br', 'hr', 'img', 'input', 'meta', 'link', 'wbr']);
-
-  function decodeEntities(s) {
-    return s.replace(/&(nbsp|thinsp|amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);/gi, (m, e) => {
-      e = e.toLowerCase();
-      if (e === 'nbsp' || e === 'thinsp') return ' ';
-      if (e === 'amp') return '&'; if (e === 'lt') return '<'; if (e === 'gt') return '>';
-      if (e === 'quot') return '"'; if (e === 'apos') return "'";
-      if (e[1] === 'x') return String.fromCodePoint(parseInt(e.slice(2), 16));
-      if (e[0] === '#') { const n = parseInt(e.slice(1), 10); return n === 160 ? ' ' : String.fromCodePoint(n); }
-      return m;
-    });
-  }
-
-  /** Plain-text normalizer (kept for backwards compatibility). */
-  function stripHtml(s) {
-    return decodeEntities(String(s || '').replace(/<[^>]+>/g, ''))
-      .replace(/[\u200f\u200e\ufeff]/g, '').replace(NIKUD_LIGHT, '').replace(/\s+/g, ' ').trim();
-  }
-  const normalizeText = stripHtml;
+  function px(n) { return (+n).toFixed(2) + 'px'; }
 
   /**
-   * Sefaria HTML → word tokens {t, b, big}. Keeps <b>/<strong> (dibbur hamatchil) and
-   * <big> (מתני׳ / גמ׳ labels); drops footnotes; <br> becomes a space.
+   * Tosafot / Rashi dibbur hamatchil: lemma before וכו' or a short head + period.
+   * Returns { lemma, rest } or null.
    */
-  function parseRich(html, cfg) {
-    const out = [];
-    const nik = cfg && cfg.stripNikud === false ? null : NIKUD_ALL;
-    const dropPunct = !cfg || cfg.ignorePunct !== false;
-    let bold = 0, big = 0, skip = 0, endsSpace = true;
-    const stack = [];
-    const re = /<(\/?)([a-zA-Z][a-zA-Z0-9]*)([^>]*)>|([^<]+)/g;
-    let m;
-    while ((m = re.exec(String(html || '')))) {
-      if (m[2]) {
-        const name = m[2].toLowerCase();
-        if (name === 'br') { endsSpace = true; continue; }
-        if (VOID_TAGS.has(name)) continue;
-        if (!m[1]) {
-          const e = {
-            name,
-            b: name === 'b' || name === 'strong' ? 1 : 0,
-            big: name === 'big' ? 1 : 0,
-            skip: /footnote/i.test(m[3]) && /^(i|sup|span)$/.test(name) ? 1 : 0,
-          };
-          bold += e.b; big += e.big; skip += e.skip; stack.push(e);
+  function detectDibbur(text, role) {
+    if (role !== 'tosafos' && role !== 'rashi') return null;
+    const s = String(text || '').trim();
+    if (!s) return null;
+    // classic: "...וכו'" or "...וכו."
+    let m = s.match(/^(.{1,40}?\s*וכו['\u05F3\u05F4'"]?)(?:\s*[.:·]?\s*)([\s\S]*)$/);
+    if (m && m[1].length <= 36) {
+      return { lemma: m[1].trim(), rest: (m[2] || '').trim() };
+    }
+    // short lemma ending with period then continuation
+    m = s.match(/^(.{2,28}?[.])\s+([\s\S]+)$/);
+    if (m && m[1].length <= 28) {
+      const words = m[1].replace(/[.]$/, '').trim().split(/\s+/);
+      if (words.length <= 5) return { lemma: m[1].trim(), rest: m[2].trim() };
+    }
+    return null;
+  }
+
+  /**
+   * Line segments. The same list drives BOTH the painted HTML and the width
+   * measurement used for fill-justify, so bold / enlarged spans (מתני׳/גמ׳
+   * marks, dibbur hamatchil) are measured as they are painted. Without this the
+   * natural width was underestimated and overflow:hidden clipped line ends.
+   * Segment: { t, cls, bold, em }.
+   */
+  const DH_FIRST_EM = 1.12;   // enlarged first word of a dibbur (paint + measure)
+
+  function lineSegments(raw, role) {
+    const s = String(raw || '');
+    if (role === 'gemara') {
+      const re = /((?:מתני['\u05F3\u05F4']?|מתניתין|גמ['\u05F3\u05F4']?)(?:\s*[:\u05F4.]?)?)/g;
+      const segs = [];
+      let plain = '';
+      let last = 0;
+      let m;
+      while ((m = re.exec(s)) !== null) {
+        const at = m.index;
+        const ok = at === 0 || /[:\u05F4.\s]/.test(s[at - 1]);
+        plain += s.slice(last, at);
+        if (ok) {
+          if (plain) { segs.push({ t: plain }); plain = ''; }
+          segs.push({ t: m[1], cls: 'gm-mark', bold: true });
         } else {
-          for (let k = stack.length - 1; k >= 0; k--) {
-            if (stack[k].name === name) {
-              stack.splice(k).forEach((e) => { bold -= e.b; big -= e.big; skip -= e.skip; });
-              break;
-            }
-          }
+          plain += m[1];
         }
-        continue;
+        last = at + m[1].length;
       }
-      if (skip > 0) continue;
-      let text = decodeEntities(m[4]).replace(/[\u200f\u200e\ufeff]/g, '');
-      if (nik) text = text.replace(nik, '');
-      if (dropPunct) text = text.replace(PUNCT_RE, '');
-      if (!text) continue;
-      const startsSpace = /^\s/.test(text);
-      const words = text.split(/\s+/).filter(Boolean);
-      words.forEach((w, i) => {
-        // After punct strip, skip empty / pure-space leftovers
-        if (!w) return;
-        // glue word fragments that touch the previous tag: <b>מאימתי</b>.
-        if (i === 0 && !startsSpace && !endsSpace && out.length) out[out.length - 1].t += w;
-        else out.push({ t: w, b: bold > 0 ? 1 : 0, big: big > 0 ? 1 : 0 });
-      });
-      endsSpace = /\s$/.test(text);
+      plain += s.slice(last);
+      if (plain) segs.push({ t: plain });
+      return segs.length ? segs : [{ t: s }];
     }
-    out.forEach((tk) => { if (/^(מתני|גמ)[׳']?$/.test(tk.t)) { tk.b = 1; tk.big = 1; } });
-    return out;
-  }
 
-  /** Fallback when the source has no <b>: bold up to the first " – " / "." / "וכו׳". */
-  function guessDibbur(tokens) {
-    const lim = Math.min(tokens.length, 9);
-    for (let i = 0; i < lim; i++) {
-      const t = tokens[i].t;
-      if (/^[–—‒-]$/.test(t)) { for (let k = 0; k < i; k++) tokens[k].b = 1; return; }
-      if (/[.:]$/.test(t) || /וכו[׳']$/.test(t)) { for (let k = 0; k <= i; k++) tokens[k].b = 1; return; }
-    }
-  }
-
-  /**
-   * Mark dibbur hamatchil with <b> on the raw string BEFORE punct stripping.
-   * Local JSON is plain text (no <b>); ignorePunct removes the dashes/periods
-   * that guessDibbur needs — so we tag the lemma up front.
-   */
-  function markDibburHtml(html) {
-    const s = String(html || '');
-    if (!s || /<b[\s>]|<strong[\s>]/i.test(s)) return s; // already marked
-    // Prefer dash separator (en/em/ascii)
-    const dash = s.match(/^([\s\S]{1,100}?)(\s*[–—‒−‐‑-]\s+)([\s\S]*)$/);
-    if (dash && dash[1].trim()) {
-      let left = dash[1];
-      const parts = left.split(/(?<=[.:])\s+/).filter(Boolean);
-      if (parts.length > 1 && parts[parts.length - 1].length <= 60) {
-        const head = parts.slice(0, -1).join(' ');
-        const dh = parts[parts.length - 1];
-        return head + ' <b>' + dh + '</b>' + dash[2] + dash[3];
+    const dh = detectDibbur(s, role);
+    if (dh && dh.lemma) {
+      const parts = dh.lemma.trim().split(/\s+/);
+      const first = parts[0] || '';
+      const restLemma = parts.slice(1).join(' ');
+      const segs = [{ t: first, cls: 'dh-first', bold: true, em: DH_FIRST_EM }];
+      if (restLemma) {
+        segs.push({ t: ' ' });
+        segs.push({ t: restLemma, cls: 'dh-rest', bold: true });
       }
-      return '<b>' + left + '</b>' + dash[2] + dash[3];
+      if (dh.rest) segs.push({ t: ' ' + dh.rest });
+      return segs;
     }
-    // Short opening phrase ending in . or :
-    const dot = s.match(/^(.{2,55}?[.:])(\s+)([\s\S]{8,})$/);
-    if (dot) return '<b>' + dot[1] + '</b>' + dot[2] + dot[3];
-    // וכו׳ form
-    const vku = s.match(/^(.{2,55}?וכו[׳']?)(\s+)([\s\S]+)$/);
-    if (vku) return '<b>' + vku[1] + '</b>' + vku[2] + vku[3];
-    return s;
+    return [{ t: s }];
   }
 
-  function flatStrings(cell) {
-    if (cell == null || cell === '') return [];
-    if (typeof cell === 'string') return cell.trim() ? [cell] : [];
-    if (Array.isArray(cell)) return cell.flatMap(flatStrings);
-    return [];
-  }
-
-  /* ───────────────────────── Measuring ───────────────────────── */
-  function fontString(f, bold, big) {
-    return (bold ? f.boldWeight : f.weight) + ' ' + (f.size * (big ? f.bigScale : 1)) + 'px ' + f.family;
-  }
-
-  function makeMeasure(cfg) {
-    if (typeof cfg.measureText === 'function') return cfg.measureText;
-    const canvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
-    if (!canvas) throw new Error('No canvas available: pass options.measureText(text, cssFont)');
-    const ctx = canvas.getContext('2d');
-    const cache = new Map();
-    return function (text, font) {
-      const k = font + '|' + text;
-      let w = cache.get(k);
-      if (w === undefined) { ctx.font = font; w = ctx.measureText(text).width; cache.set(k, w); }
-      return w;
-    };
-  }
-
-  async function ensureFonts(cfg) {
-    if (typeof document === 'undefined' || !document.fonts || !document.fonts.load) return;
-    const jobs = [];
-    ['gemara', 'comment'].forEach((r) => {
-      const f = cfg.fonts[r];
-      jobs.push(document.fonts.load(fontString(f, false), 'אבג').catch(() => {}));
-      jobs.push(document.fonts.load(fontString(f, true), 'אבג').catch(() => {}));
-    });
-    // DH in commentary uses the square (Gemara) family
-    const g = cfg.fonts.gemara, c = cfg.fonts.comment;
-    jobs.push(document.fonts.load((cfg.dh && cfg.dh.weight || 700) + ' ' + c.size + 'px ' + g.family, 'אבג').catch(() => {}));
-    await Promise.all(jobs);
-    try { await document.fonts.ready; } catch (e) { /* ignore */ }
-  }
-
-  /** Font used to MEASURE a token — must match what the CSS paints (see injectStyle). */
-  function tokenFont(cfg, role, tk) {
-    const f = cfg.fonts[role];
-    if (role === 'comment' && cfg.dh && cfg.dh.square && (tk.b || tk.big)) {
-      const scale = (cfg.dh.scale || 1) * (tk.big ? f.bigScale : 1);
-      return (cfg.dh.weight || f.boldWeight) + ' ' + (f.size * scale) + 'px ' + cfg.fonts.gemara.family;
-    }
-    return fontString(f, tk.b || tk.big || tk.mish, tk.big);
-  }
-
-  function measureTokens(tokens, role, cfg, measure) {
-    const f = cfg.fonts[role];
-    tokens.forEach((tk) => { tk.w = measure(tk.t, tokenFont(cfg, role, tk)); });
-    return measure(' ', fontString(f, false));
-  }
-
-  /* ───────────────────────── Line breaking (total fit) ───────────────────────── */
-  const LINE_PEN = 0.002;
-
-  /**
-   * Optimal breaks for tokens[start..]: minimizes Σ(slack/width)² so lines fill evenly
-   * (greedy leaves ragged/gappy lines). The final line is free. No hyphenation.
-   */
-  function breakLines(tokens, start, width, space) {
-    const n = tokens.length - start;
-    if (n <= 0) return [];
-    const best = new Float64Array(n + 1).fill(Infinity);
-    const from = new Int32Array(n + 1);
-    best[0] = 0;
-    for (let i = 0; i < n; i++) {
-      if (best[i] === Infinity) continue;
-      let len = 0;
-      for (let j = i; j < n; j++) {
-        len += tokens[start + j].w + (j > i ? space : 0);
-        if (len > width && j > i) break;
-        let cost;
-        if (len > width) cost = 1e4;                 // lone over-long word: allowed, penalized
-        else if (j === n - 1) cost = 0;              // paragraph's last line
-        else { const r = (width - len) / width; cost = r * r + LINE_PEN; }
-        if (best[i] + cost < best[j + 1]) { best[j + 1] = best[i] + cost; from[j + 1] = i; }
-      }
-    }
-    const lines = [];
-    for (let e = n; e > 0; e = from[e]) {
-      const s = from[e];
-      let nat = 0;
-      for (let k = s; k < e; k++) nat += tokens[start + k].w;
-      nat += (e - s - 1) * space;
-      lines.push({ i0: start + s, i1: start + e, natural: nat, ragged: false });
-    }
-    return lines.reverse();
-  }
-
-  /** A stream (Gemara / Rashi / Tosafot) with a read position and cached wraps. */
-  function Cursor(tokens, space, lh, safety) {
-    this.tokens = tokens; this.space = space; this.lh = lh; this.safety = safety;
-    this.pos = 0; this.cache = new Map();
-  }
-  Cursor.prototype.reset = function () { this.pos = 0; };
-  Cursor.prototype.done = function () { return this.pos >= this.tokens.length; };
-  Cursor.prototype.linesAt = function (width) {
-    const k = this.pos + '|' + Math.round(width * 10);
-    let ls = this.cache.get(k);
-    if (!ls) { ls = breakLines(this.tokens, this.pos, width - this.safety, this.space); this.cache.set(k, ls); }
-    return ls;
-  };
-  Cursor.prototype.take = function (width, n) {
-    const ls = this.linesAt(width);
-    const k = Math.max(1, Math.min(n, ls.length));
-    const taken = ls.slice(0, k).map((l) => Object.assign({}, l));
-    if (k === ls.length) taken[k - 1].ragged = true;
-    this.pos = ls[k - 1].i1;
-    return taken;
-  };
-
-  /** Back-compat: wrap plain text with a char budget (no longer used by the layout). */
-  function wrapText(text, maxChars) {
-    const words = String(text || '').split(/\s+/).filter(Boolean);
-    const lines = []; let cur = '';
-    words.forEach((w) => {
-      if (!cur) cur = w;
-      else if (cur.length + 1 + w.length <= maxChars) cur += ' ' + w;
-      else { lines.push(cur); cur = w; }
-    });
-    if (cur) lines.push(cur);
-    return lines;
-  }
-
-  /* ───────────────────────── Page planner ───────────────────────── */
-  /**
-   * Blocks are positioned in INNER→OUTER coordinates (0 = inner margin edge), so the
-   * same plan renders correctly for either amud.
-   */
-  function blocksFor(active, gw, sw, P, gap) {
-    const hw = (P - gap) / 2;
-    const { g, r, t } = active;
-    if (g && r && t) return { type: 'three', blocks: [
-      { role: 'rashi', from: 0, width: sw },
-      { role: 'gemara', from: sw + gap, width: gw },
-      { role: 'tosafot', from: P - sw, width: sw }] };
-    if (g && t) return { type: 'gemara-tosafot', blocks: [
-      { role: 'gemara', from: 0, width: P - sw - gap },
-      { role: 'tosafot', from: P - sw, width: sw }] };
-    if (g && r) return { type: 'gemara-rashi', blocks: [
-      { role: 'rashi', from: 0, width: sw },
-      { role: 'gemara', from: sw + gap, width: P - sw - gap }] };
-    if (r && t) return { type: 'half', blocks: [
-      { role: 'rashi', from: 0, width: hw },
-      { role: 'tosafot', from: P - hw, width: hw }] };
-    const role = g ? 'gemara' : r ? 'rashi' : 'tosafot';
-    return { type: 'full', blocks: [{ role, from: 0, width: P }] };
-  }
-
-  const KEY = { gemara: 'g', rashi: 'r', tosafot: 't' };
-
-  function planLayout(cur, P, cfg, f) {
-    const gap = cfg.gap;
-    const gw = Math.round(P * f);
-    const sw = (P - gw - 2 * gap) / 2;
-    const hw = (P - gap) / 2;
-    const regions = [];
-    Object.keys(cur).forEach((k) => cur[k].reset());
-
-    const lhOf = (role) => cur[KEY[role]].lh;
-    const emit = (type, blocks, takes) => {
-      let h = 0;
-      blocks.forEach((b, i) => {
-        b.lines = takes[i]; b.lh = lhOf(b.role);
-        h = Math.max(h, b.lines.length * b.lh);
-      });
-      regions.push({ type, h, blocks });
-    };
-
-    // Optional wide band: first few Rashi|Tosafot lines run across the top.
-    if (cfg.topBandLines > 0 && !cur.r.done() && !cur.t.done()) {
-      const n = Math.min(cfg.topBandLines, cur.r.linesAt(hw).length, cur.t.linesAt(hw).length);
-      const blocks = [{ role: 'rashi', from: 0, width: hw }, { role: 'tosafot', from: P - hw, width: hw }];
-      emit('top', blocks, [cur.r.take(hw, n), cur.t.take(hw, n)]);
-    }
-
-    // ── Hourglass geometry: wide "shoulder" Gemara, narrow "waist" Gemara ──
-    const hg = cfg.hourglass || {};
-    // With the Rashi|Tosafot band on top, the Gemara starts at its waist width (no top shoulder).
-    const topLines = cfg.topBandLines > 0 ? 0 : Math.max(0, hg.top == null ? 5 : hg.top);
-    const botLines = Math.max(0, hg.bottom == null ? 5 : hg.bottom);
-    // Shoulders widen the Gemara, but Rashi/Tosafot must not get so narrow that a line holds only
-    // 3-4 words (justified spaces blow up). Side columns keep at least `minSide` x their waist width.
-    const gwRaw = Math.min(Math.round(gw * (hg.wide || 1.28)), Math.round(P * 0.68));
-    const swW = Math.max((P - gwRaw - 2 * gap) / 2, sw * (hg.minSide || 0.9));
-    const gwW = Math.round(P - 2 * gap - 2 * swW);
-    // Only pinch the page when the Gemara is long enough to have shoulders AND a waist.
-    const hgOn = hg.on !== false && gwW > gw + 8 && cur.g.linesAt(gwW).length >= topLines + botLines + 6;
-    let phase = topLines > 0 ? 'top' : 'waist'; // top shoulder → waist → bottom shoulder
-
-    // Sweep: a region lasts until its shortest stream ends; the rest reflows.
-    for (let guard = 0; guard < 80; guard++) {
-      const active = { g: !cur.g.done(), r: !cur.r.done(), t: !cur.t.done() };
-      if (!active.g && !active.r && !active.t) break;
-
-      const three = active.g && active.r && active.t;
-      let gW = gw, sW = sw, capG = Infinity;
-      if (three && hgOn) {
-        if (phase === 'top') { gW = gwW; sW = swW; capG = topLines; }
-        else if (phase === 'bottom') { gW = gwW; sW = swW; }
-        else {
-          // Waist: leave the Gemara's last ~botLines (wide) lines for the bottom shoulder.
-          const Lg = cur.g.linesAt(gw).length;
-          const reserve = Math.ceil(botLines * gwW / gw);
-          if (Lg > reserve + 1) capG = Lg - reserve;
-        }
-      }
-
-      const { type, blocks } = blocksFor(active, gW, sW, P, gap);
-      const availOf = (b) => {
-        const c = cur[KEY[b.role]];
-        const n = c.linesAt(b.width).length;
-        return b.role === 'gemara' ? Math.min(n, capG) : n;
-      };
-      let h = Infinity;
-      blocks.forEach((b) => { h = Math.min(h, availOf(b) * cur[KEY[b.role]].lh); });
-      const takes = blocks.map((b) => {
-        const c = cur[KEY[b.role]];
-        const total = availOf(b);
-        let n = Math.round(h / c.lh);
-        // absorb orphans: if only ~1-2 lines would spill into a new region, keep them here
-        if (total - n > 0 && (total - n) * c.lh <= cfg.orphanPx) n = total;
-        return c.take(b.width, n);
-      });
-      emit(type, blocks, takes);
-
-      if (three && hgOn) {
-        if (phase === 'top') phase = 'waist';
-        else if (phase === 'waist' && capG < Infinity && !cur.g.done() && !cur.r.done() && !cur.t.done()) phase = 'bottom';
-      }
-    }
-
-    const H = regions.reduce((s, r) => s + r.h, 0);
-    const h3 = regions.reduce((s, r) => s + (r.type === 'three' ? r.h : 0), 0);
-    return { regions, H, h3, fraction: f, gemaraWidth: gw, gemaraWideWidth: gwW, sideWidth: sw, hourglass: hgOn };
-  }
-
-  function chooseLayout(cur, P, cfg) {
-    const both = !cur.r.done() && !cur.t.done() && !cur.g.done();
-    const cands = cfg.fractions || (both ? range(0.28, 0.52, 0.02) : [cfg.preferredFraction]);
-    let best = null;
-    cands.forEach((f) => {
-      const p = planLayout(cur, P, cfg, f);
-      p.score = p.H ? (p.H - p.h3) / p.H + 0.6 * Math.abs(f - cfg.preferredFraction) : 0;
-      if (!best || p.score < best.score) best = p;
-    });
-    return best;
-  }
-  function range(a, b, s) { const o = []; for (let x = a; x <= b + 1e-9; x += s) o.push(+x.toFixed(3)); return o; }
-
-  /* ───────────────────────── Streams & public layout ───────────────────────── */
-  /**
-   * Mishnah is set in heavier type than the Gemara on a real daf. Local text is plain, so the
-   * run is found by its labels: מתני׳ … up to the next גמ׳. A run with no closing גמ׳ nearby is
-   * ignored (probably a quoted "מתני׳" mid-sugya, not a Mishnah block).
-   */
-  function markMishnah(tokens) {
-    for (let i = 0; i < tokens.length; i++) {
-      if (!/^מתני$/.test(tokens[i].t)) continue;
-      let end = -1;
-      for (let j = i + 1; j < tokens.length && j < i + 400; j++) {
-        if (/^גמ$/.test(tokens[j].t)) { end = j; break; }
-      }
-      if (end < 0) continue;
-      for (let k = i + 1; k < end; k++) tokens[k].mish = 1;
-      i = end;
-    }
-  }
-
-  function buildStream(strs, role, cfg, measure, commentary, tosafotFirstBig) {
-    let tokens = [];
-    strs.forEach((s) => {
-      // Tag DH with <b> on the raw string first (works even when ignorePunct strips dashes)
-      const raw = commentary ? markDibburHtml(s) : s;
-      const t = parseRich(raw, cfg);
-      if (commentary && t.length && !t.some((x) => x.b)) guessDibbur(t);
-      // Tosafot tradition: enlarge the first word of the dibbur hamatchil
-      if (tosafotFirstBig && t.length) {
-        const firstB = t.find((x) => x.b);
-        if (firstB) firstB.big = 1;
-        else { t[0].b = 1; t[0].big = 1; }
-      }
-      tokens = tokens.concat(t);
-    });
-    if (!commentary) markMishnah(tokens);
-    const space = measureTokens(tokens, role, cfg, measure);
-    return new Cursor(tokens, space, cfg.fonts[role].lineHeight, cfg.safety);
-  }
-
-  /**
-   * Map per-role chars.short / normal / wide → pixel column widths.
-   * Uses a short Hebrew sample so the budgets feel like “characters per line”.
-   *   Gemara column  ← chars.gemara.normal (body) / .wide (expanded)
-   *   Side columns   ← chars.comment.short (3-col) / .normal (half-band)
-   */
-  function applyCharBudgets(cfg, measure) {
-    const ch = cfg.chars || DEFAULTS.chars;
-    if (!ch) return cfg;
-    const gCh = ch.gemara || ch;
-    const cCh = ch.comment || ch;
-    const sample = 'מםאבגדהוזחטיכל';
-    const gFont = fontString(cfg.fonts.gemara, false, false);
-    const cFont = fontString(cfg.fonts.comment, false, false);
-    const avgG = measure(sample, gFont) / sample.length;
-    const avgC = measure(sample, cFont) / sample.length;
-    // Sides use commentary short; Gemara body uses gemara normal
-    const sidePx = Math.round((cCh.short || 42) * avgC);
-    const gemaraPx = Math.round((gCh.normal || 38) * avgG);
-    const gemaraWidePx = Math.round((gCh.wide || 48) * avgG);
-    const halfPx = Math.round((cCh.normal || 50) * avgC);
-    const gap = cfg.gap || 14;
-    // Three-column page: side + gap + gemara + gap + side
-    const pageFromChars = sidePx + gap + gemaraPx + gap + sidePx;
-    if (!cfg._pageWidthLocked) {
-      cfg.pageWidth = Math.max(600, Math.min(1200, pageFromChars));
-    }
-    // Gemara share of the page
-    const f = gemaraPx / (cfg.pageWidth - 2 * gap);
-    cfg.preferredFraction = Math.max(0.22, Math.min(0.55, +f.toFixed(3)));
-    // Prefer a tight search around the char-derived fraction
-    if (!cfg.fractions) {
-      const base = cfg.preferredFraction;
-      cfg.fractions = [base - 0.04, base - 0.02, base, base + 0.02, base + 0.04]
-        .filter((x) => x >= 0.20 && x <= 0.58)
-        .map((x) => +x.toFixed(3));
-    }
-    cfg._charPx = {
-      side: sidePx, gemara: gemaraPx, gemaraWide: gemaraWidePx, half: halfPx,
-      avgG, avgC,
-    };
-    return cfg;
-  }
-
-  function layoutAmud(amud, options) {
-    const cfg = mergeCfg(options);
-    if (options && options.pageWidth != null) cfg._pageWidthLocked = true;
-    const measure = makeMeasure(cfg);
-    applyCharBudgets(cfg, measure);
-    const cur = {
-      g: buildStream(amud.gemaraStrs, 'gemara', cfg, measure, false),
-      r: buildStream(amud.rashiStrs, 'comment', cfg, measure, true, false),
-      t: buildStream(amud.tosfosStrs, 'comment', cfg, measure, true, true),
-    };
-    const plan = chooseLayout(cur, cfg.pageWidth, cfg);
-    return {
-      ref: amud.ref, book: amud.book, daf: amud.daf, cfg, plan,
-      missing: cur.g.tokens.length === 0,
-      tokens: { g: cur.g.tokens, r: cur.r.tokens, t: cur.t.tokens },
-      hasMishnah: amud.hasMishnah,
-    };
-  }
-
-  /* ───────────────────────── Rendering ───────────────────────── */
-  function esc(s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
-  const px = (n) => +n.toFixed(2) + 'px';
-
-  function renderLine(line, tokens, width, bigClassOk) {
-    const gaps = line.i1 - line.i0 - 1;
-    let ws = 0;
-    if (!line.ragged && gaps > 0) ws = Math.max(-0.6, (width - line.natural) / gaps); // exact justification
-    const groups = [];
-    for (let i = line.i0; i < line.i1; i++) {
-      const tk = tokens[i];
-      const key = (tk.b ? 'b' : '') + (tk.big ? 'g' : '') + (tk.mish ? 'm' : '');
-      const last = groups[groups.length - 1];
-      if (last && last.key === key) last.text += ' ' + esc(tk.t);
-      else groups.push({ key, text: esc(tk.t) });
-    }
-    const html = groups.map((g) => {
-      if (!g.key) return g.text;
-      const cls = g.key.indexOf('g') >= 0 ? 'big' : g.key.indexOf('b') >= 0 ? 'dh' : 'mish';
-      return '<span class="' + cls + '">' + g.text + '</span>';
-    }).join(' ');
-    return '<div class="vl" style="word-spacing:' + px(ws) + '">' + html + '</div>';
-  }
-
-  function renderRegion(reg, tokens, innerSide) {
-    const blocks = reg.blocks.map((b) => {
-      const tk = b.role === 'gemara' ? tokens.g : b.role === 'rashi' ? tokens.r : tokens.t;
-      const pos = innerSide === 'right' ? 'right:' + px(b.from) : 'left:' + px(b.from);
-      const lines = b.lines.map((l) => renderLine(l, tk, b.width - 0)).join('');
-      return '<div class="vb ' + (b.role === 'gemara' ? 'gemara' : 'comm ' + b.role) + '" style="' + pos +
-        ';width:' + px(b.width) + '">' + lines + '</div>';
+  function segmentsToHtml(segs) {
+    return segs.map(function (g) {
+      if (!g.cls) return esc(g.t);
+      const st = 'font-weight:700' + (g.em && g.em !== 1 ? ';font-size:' + g.em + 'em' : '');
+      return '<span class="' + g.cls + '" style="' + st + '">' + esc(g.t) + '</span>';
     }).join('');
-    return '<div class="vilna-region mode-' + reg.type + '" style="height:' + px(reg.h) + '">' + blocks + '</div>';
   }
 
-  function renderDaf(layout) {
-    if (layout.missing) return '<div class="vilna-missing">חסר טקסט</div>';
-    const { cfg, plan } = layout;
-    const amudA = /a$/i.test(layout.daf);
-    const innerSide = amudA ? 'right' : 'left';   // Rashi inner: right on 'a', left on 'b'
-    const title = hebrewDafTitle(layout.book, layout.daf);
-    const g = cfg.fonts.gemara, c = cfg.fonts.comment;
-    const vars = '--vilna-w:' + cfg.pageWidth + 'px;' +
-      '--g-font:' + g.weight + ' ' + g.size + 'px/' + g.lineHeight + 'px ' + g.family + ';' +
-      '--c-font:' + c.weight + ' ' + c.size + 'px/' + c.lineHeight + 'px ' + c.family + ';' +
-      '--g-lh:' + g.lineHeight + 'px;--c-lh:' + c.lineHeight + 'px;--g-big:' + g.bigScale + ';--c-big:' + c.bigScale + ';' +
-      '--g-bold:' + g.boldWeight + ';--c-bold:' + c.boldWeight + ';' +
-      '--g-family:' + g.family + ';--dh-scale:' + ((cfg.dh && cfg.dh.scale) || 1) + ';--dh-weight:' + ((cfg.dh && cfg.dh.weight) || 700) + ';';
-    const body = plan.regions.map((r) => renderRegion(r, layout.tokens, innerSide)).join('');
-    return (
-      '<div class="vilna-daf amud-' + (amudA ? 'a' : 'b') + (cfg.paper !== false ? ' vilna-paper' : '') + (plan.hourglass ? ' hourglass' : '') + '" data-ref="' + esc(layout.ref) + '" dir="rtl" style="' + esc(vars) + '">' +
-      '<div class="vilna-daf-header"><span class="vilna-masechet">' + esc(title.masechet) + '</span>' +
-      '<span class="vilna-daf-ref">' + esc(title.daf) + '</span></div>' +
-      '<div class="vilna-body">' + body + '</div></div>'
-    );
+  function formatLineHtml(raw, role) {
+    return segmentsToHtml(lineSegments(raw, role));
   }
 
-  /**
-   * Look-and-feel overrides, injected once. Appended AFTER index.html's <style>, so these win
-   * on equal specificity. Only touches .vilna-daf — nothing else on the page.
-   */
-  function injectStyle() {
-    if (typeof document === 'undefined' || document.getElementById('vilna-daf-style')) return;
-    const st = document.createElement('style');
-    st.id = 'vilna-daf-style';
-    st.textContent = [
-      /* DH of Rashi/Tosafot: square letters, bold — measured with the same face (tokenFont) */
-      '.vilna-daf .vb.comm .dh,.vilna-daf .vb.comm .big{font-family:var(--g-family) !important;font-weight:var(--dh-weight,700) !important;font-synthesis:weight}',
-      '.vilna-daf .vb.comm .dh{font-size:calc(1em * var(--dh-scale,1))}',
-      /* Mishnah runs heavier than Gemara */
-      '.vilna-daf .vb.gemara .mish{font-weight:var(--g-bold,700) !important;font-synthesis:weight}',
-      /* Page: ivory paper, hairline frame, double rule under the title like a printed daf */
-      '.vilna-daf.vilna-paper{background:#fbf7ec;color:#161412;border:1px solid rgba(60,45,20,.28);box-shadow:0 1px 3px rgba(13,35,64,.08),0 8px 22px rgba(13,35,64,.08);padding:12px 16px 20px;border-radius:2px}',
-      '.vilna-daf .vilna-daf-header{border-bottom:3px double rgba(22,20,18,.7);padding:0 6px 6px;margin-bottom:12px;font-size:22px;letter-spacing:.02em}',
-      '.vilna-daf .vilna-daf-ref{font-size:.9em}',
-      '.vilna-daf .vl{font-kerning:normal}',
-      '@media print{.vilna-daf.vilna-paper{background:#fff !important;border:0;box-shadow:none}}'
-    ].join('\n');
-    document.head.appendChild(st);
-  }
-  injectStyle();
 
-  /** Scale a rendered daf down to fit its container (design width stays constant). */
-  function fitToWidth(dafEl) {
-    const host = dafEl.parentElement; if (!host) return;
-    const k = Math.min(1, host.clientWidth / dafEl.offsetWidth);
-    dafEl.style.zoom = String(k);
-  }
-
-  /* ───────────────────────── Local data service ───────────────────────── */
+  /* ───────────────────────── Local data (shas_json first) ───────────────────────── */
   const LocalData = {
+    _jsonCache: new Map(),
+    _shasCache: new Map(),
+
+    /** Prefer the new coordinate JSON; fall back to classic Sefaria paths. */
+    shasUrl(book) {
+      // Normalize common title variants
+      const map = {
+        'Berakhot': 'Berakhot', 'Berachot': 'Berakhot', 'Berakhos': 'Berakhot',
+        'Shabbat': 'Shabbat', 'Shabbos': 'Shabbat',
+        'Eruvin': 'Eruvin', 'Eiruvin': 'Eruvin',
+        'Pesachim': 'Pesachim', 'Pesahim': 'Pesachim',
+      };
+      const key = map[book] || book;
+      return './shas_json/' + encodeURIComponent(key) + '.json';
+    },
     gemaraUrl(book) { return './texts/03_Gemara/' + encodeURIComponent(book + ' Gemara Hebrew.json'); },
-    rashiUrl(book) { return './texts/05_Commentaries/' + encodeURIComponent(book + ' Rashi Hebrew.json'); },
-    tosafotUrl(book) { return './texts/05_Commentaries/' + encodeURIComponent(book + ' Tosafot Hebrew.json'); },
+    rashiUrl(book)  { return './texts/05_Commentaries/' + encodeURIComponent(book + ' Rashi Hebrew.json'); },
+    tosafotUrl(book){ return './texts/05_Commentaries/' + encodeURIComponent(book + ' Tosafot Hebrew.json'); },
 
     dafIndex(label) {
       const m = String(label || '').trim().match(/^(\d+)([ab])?$/i);
@@ -695,105 +215,1275 @@
     },
 
     async fetchJson(url) {
+      if (this._jsonCache.has(url)) return this._jsonCache.get(url);
       const res = await fetch(url);
-      if (!res.ok) { const err = new Error('Missing local data: ' + url + ' (' + res.status + ')'); err.missing = true; throw err; }
-      return res.json();
+      if (!res.ok) {
+        const err = new Error('Missing local data: ' + url + ' (' + res.status + ')');
+        err.missing = true;
+        throw err;
+      }
+      const j = await res.json();
+      this._jsonCache.set(url, j);
+      return j;
     },
-    async loadBookText(book) { const d = await this.fetchJson(this.gemaraUrl(book)); return d.text || d.he || []; },
+
+    async loadShas(book) {
+      const url = this.shasUrl(book);
+      if (this._shasCache.has(url)) return this._shasCache.get(url);
+      try {
+        const j = await this.fetchJson(url);
+        this._shasCache.set(url, j);
+        return j;
+      } catch (e) {
+        if (e.missing) {
+          this._shasCache.set(url, null);
+          return null;
+        }
+        throw e;
+      }
+    },
+
+    async hasShasLayout(book) {
+      const j = await this.loadShas(book);
+      return !!(j && j.amudim);
+    },
+
+    async listShasDafim(book) {
+      const j = await this.loadShas(book);
+      if (!j || !j.amudim) return [];
+      return Object.keys(j.amudim).sort((a, b) => {
+        const na = parseInt(a, 10), nb = parseInt(b, 10);
+        if (na !== nb) return na - nb;
+        return a.slice(-1).localeCompare(b.slice(-1));
+      });
+    },
+
+    async getShasAmud(book, daf) {
+      const j = await this.loadShas(book);
+      if (!j || !j.amudim) return null;
+      const key = String(daf).toLowerCase();
+      const amud = j.amudim[key];
+      if (!amud) return null;
+      // Normalize new pipeline JSON → shape the renderer expects
+      // (tosafot vs tosafos, meta.rashi_side, optional page size)
+      if (!amud.tosafos && amud.tosafot) amud.tosafos = amud.tosafot;
+      if (!amud.rashi_side && amud.meta && amud.meta.rashi_side) {
+        amud.rashi_side = amud.meta.rashi_side;
+      }
+      // Full PDF page size (NOT meta.page_width — that is the text-block width ~420).
+      // Using block width here over-scaled everything and clipped the daf.
+      if (!amud.page) {
+        amud.page = { w: 643.6, h: 992.6 };
+      }
+      // Skip failed downloads
+      if (amud.status && amud.status !== 'ok' && !(amud.gemara && amud.gemara.length)) {
+        return null;
+      }
+      return amud;
+    },
+
+    // Classic Sefaria path (kept for books that don't have shas_json yet)
+    async loadBookText(book) {
+      const d = await this.fetchJson(this.gemaraUrl(book));
+      return d.text || d.he || [];
+    },
     async loadRashi(book) {
-      try { const d = await this.fetchJson(this.rashiUrl(book)); return d.text || d.he || []; }
-      catch (e) { if (e.missing) return null; throw e; }
+      try {
+        const d = await this.fetchJson(this.rashiUrl(book));
+        return d.text || d.he || [];
+      } catch (e) {
+        if (e.missing) return null;
+        throw e;
+      }
     },
     async loadTosafot(book) {
-      try { const d = await this.fetchJson(this.tosafotUrl(book)); return d.text || d.he || []; }
-      catch (e) { if (e.missing) return null; throw e; }
-    },
-
-    cellTexts(cell) { return flatStrings(cell).map(normalizeText).filter(Boolean); },
-
-    /** Whole amud → three raw-HTML string streams (tags kept for dibbur/bold parsing). */
-    buildAmudBlocks(book, dafLabel, gemaraAmud, rashiAmud, tosafotAmud) {
-      const gemaraStrs = flatStrings(gemaraAmud);
-      const rashiStrs = flatStrings(rashiAmud);
-      const tosfosStrs = flatStrings(tosafotAmud);
-      const gemaraText = gemaraStrs.map(normalizeText).join(' ');
-      return {
-        ref: book + ' ' + dafLabel, book, daf: dafLabel,
-        gemaraStrs, rashiStrs, tosfosStrs,
-        gemaraText,
-        rashiText: rashiStrs.map(normalizeText).join(' '),
-        tosfosText: tosfosStrs.map(normalizeText).join(' '),
-        hasMishnah: /^מתני[׳']/.test(gemaraText),
-        stats: { ref: book + ' ' + dafLabel, gemaraBlocks: gemaraStrs.length, rashiBlocks: rashiStrs.length, tosfosBlocks: tosfosStrs.length },
-      };
+      try {
+        const d = await this.fetchJson(this.tosafotUrl(book));
+        return d.text || d.he || [];
+      } catch (e) {
+        if (e.missing) return null;
+        throw e;
+      }
     },
   };
 
-  function layoutUnitsFromAmud(amud, options) { return [layoutAmud(amud, options)]; }
+  /* ───────────────────────── Coordinate renderer ───────────────────────── */
+
+  /**
+   * Uniform scale from source page → design space.
+   * X and Y use the same factor so the original aspect ratio is preserved.
+   */
+  function scaleX(x, sx) {
+    return x * sx + EDGE_INSET;
+  }
+  function scaleY(y, sy) {
+    return y * sy;
+  }
+  function scaleSz(sz, scale, role) {
+    const roleScale = (role === 'rashi' || role === 'tosafos') ? COMMENT_SCALE : SIZE_SCALE;
+    return Math.max(7.5, sz * scale * roleScale);
+  }
+
+  // Canvas measure for edge-to-edge justification
+  let _measureCtx = null;
+  function measureWidth(text, fontCss) {
+    // Prefer optical/ink width (actualBoundingBox*) over advance width so
+    // Hebrew finals and sidebearings don't skew the stretch math.
+    if (typeof document === 'undefined') return 0;
+    if (!_measureCtx) {
+      const c = document.createElement('canvas');
+      _measureCtx = c.getContext('2d');
+    }
+    const safe = /Rubik|Arial Hebrew|Noto Sans Hebrew/i.test(fontCss)
+      ? fontCss
+      : fontCss + ', Rubik, "Arial Hebrew", "Noto Sans Hebrew", sans-serif';
+    _measureCtx.font = safe;
+    const m = _measureCtx.measureText(text || '');
+    if (m && m.actualBoundingBoxLeft != null && m.actualBoundingBoxRight != null) {
+      const visual = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
+      if (visual > 0) return visual;
+    }
+    return m.width || 0;
+  }
+
+  function measureAdvance(text, fontCss) {
+    if (typeof document === 'undefined') return 0;
+    if (!_measureCtx) {
+      const c = document.createElement('canvas');
+      _measureCtx = c.getContext('2d');
+    }
+    _measureCtx.font = fontCss;
+    return _measureCtx.measureText(text || '').width || 0;
+  }
+
+  /** Natural width of a segmented line, bold/enlarged spans included. */
+  function measureSegments(segs, fontPx, family, weight, boldWeight) {
+    if (segs.length === 1 && !segs[0].cls) {
+      return measureWidth(segs[0].t, weight + ' ' + fontPx + 'px ' + family);
+    }
+    let total = 0;
+    for (let i = 0; i < segs.length; i++) {
+      const g = segs[i];
+      const w = g.bold ? Math.max(weight, boldWeight || 700) : weight;
+      const px_ = fontPx * (g.em || 1);
+      total += measureAdvance(g.t, w + ' ' + px_ + 'px ' + family);
+    }
+    return total;
+  }
+
+  /**
+   * Detect "big" / mishnah-style lines (large sz) and simple dibbur-ish first words.
+   * The new jsons already carry the visual size; we just map it to CSS classes.
+   */
+  function lineClass(item, role) {
+    const cls = ['vl'];
+    if (role === 'gemara') {
+      if (item.sz >= 28) cls.push('big', 'mish');
+      else if (item.sz >= 16) cls.push('big');
+    }
+    return cls.join(' ');
+  }
+
+  /* ───────────────────────── Ink metrics (from the real font) ─────────────────────────
+   * Canvas actualBoundingBox gives each letter's true ink extent in the loaded face,
+   * so glyphs are placed by INK (not by advance box) and never touch. Works for any
+   * font in the picker, not only the bundled ones. Units: em.
+   */
+  const HEB_LETTERS = '\u05D0\u05D1\u05D2\u05D3\u05D4\u05D5\u05D6\u05D7\u05D8\u05D9\u05DB\u05DA\u05DC\u05DE\u05DD\u05E0\u05DF\u05E1\u05E2\u05E4\u05E3\u05E6\u05E5\u05E7\u05E8\u05E9\u05EA';
+  const INK_EXTRA = '.:,;\'"()[]-\u2013\u05BE\u05F3\u05F4!?0123456789';
+  const GAP_MIN_EM = 0.025, GAP_MAX_EM = 0.08, GAP_FLOOR_EM = 0.012;
+  const _inkCache = new Map();
+  function inkMetrics(family, weight) {
+    const key = weight + '|' + family;
+    const hit = _inkCache.get(key);
+    if (hit) return hit;
+    const m = { glyph: {}, gap: 0.04, avgAdv: 0.6, space: 0.25, ok: false };
+    if (typeof document === 'undefined') return m;
+    try {
+      if (!_measureCtx) _measureCtx = document.createElement('canvas').getContext('2d');
+      const SZ = 200;
+      _measureCtx.font = weight + ' ' + SZ + 'px ' + family;
+      let advSum = 0, n = 0;
+      for (const ch of HEB_LETTERS) {
+        const t = _measureCtx.measureText(ch);
+        const l = -t.actualBoundingBoxLeft / SZ, r = t.actualBoundingBoxRight / SZ, adv = t.width / SZ;
+        if (r > l && adv > 0) { m.glyph[ch] = { l: l, r: r, adv: adv }; advSum += adv; n++; }
+      }
+      // punctuation / digits (not part of the letter-gap statistics)
+      for (const ch of INK_EXTRA) {
+        const t = _measureCtx.measureText(ch);
+        const l = -t.actualBoundingBoxLeft / SZ, r = t.actualBoundingBoxRight / SZ, adv = t.width / SZ;
+        if (r > l && adv > 0) m.glyph[ch] = { l: l, r: r, adv: adv };
+      }
+      const sp = _measureCtx.measureText(' ').width / SZ;
+      if (sp > 0.05 && sp < 0.6) m.space = sp;
+      if (n >= 20) {
+        m.ok = true; m.avgAdv = advSum / n;
+        // Font's own tightest designed spacing: 10th percentile of (rsb of A + lsb of B)
+        const gaps = [];
+        const G = Object.keys(m.glyph);
+        G.forEach(function (a) { G.forEach(function (b) {
+          gaps.push((m.glyph[a].adv - m.glyph[a].r) + m.glyph[b].l);
+        }); });
+        gaps.sort(function (x, y) { return x - y; });
+        m.gap = clampN(gaps[Math.floor(gaps.length * 0.10)], GAP_MIN_EM, GAP_MAX_EM);
+      }
+    } catch (_) { /* fall back to defaults */ }
+    // Only cache once the face is really loaded (else we'd cache fallback-font numbers)
+    const loaded = !document.fonts || !document.fonts.check ||
+      document.fonts.check(weight + ' 20px ' + family, '\u05D0');
+    if (m.ok && loaded) _inkCache.set(key, m);
+    return m;
+  }
+  function inkOf(M, ch) {
+    const g = M.glyph[ch];
+    if (g) return g;
+    // unknown non-letter (punctuation etc.): narrow; unknown Hebrew letter: average
+    if (/[\u05D0-\u05EA]/.test(ch)) return { l: 0.05, r: Math.max(0.1, M.avgAdv - 0.05), adv: M.avgAdv };
+    return { l: 0.04, r: 0.22, adv: 0.28 };
+  }
+
+  /**
+   * Minimum-displacement collision solve (isotonic regression / PAV).
+   * t[j] = desired ink centres, ascending x. w[j] = ink widths. g = min gap.
+   * Returns centres p with p[j+1]-p[j] >= (w[j]+w[j+1])/2 + g, as close to t as possible.
+   */
+  function relaxInk(t, w, g) {
+    const n = t.length;
+    if (n < 2) return t.slice();
+    const D = new Array(n); D[0] = 0;
+    for (let j = 1; j < n; j++) D[j] = D[j - 1] + (w[j - 1] + w[j]) / 2 + g;
+    const blocks = [];
+    for (let j = 0; j < n; j++) {
+      blocks.push({ sum: t[j] - D[j], cnt: 1 });
+      while (blocks.length > 1) {
+        const b = blocks[blocks.length - 1], a = blocks[blocks.length - 2];
+        if (a.sum / a.cnt <= b.sum / b.cnt) break;
+        a.sum += b.sum; a.cnt += b.cnt; blocks.pop();
+      }
+    }
+    const p = []; let j = 0;
+    blocks.forEach(function (b) { const q = b.sum / b.cnt; for (let k = 0; k < b.cnt; k++, j++) p.push(q + D[j]); });
+    return p;
+  }
+
+  /* ───────────────────────── Synthetic chars[] for line-only data ─────────────────────────
+   * Masechtot extracted without per-glyph boxes (Keritot, Menachot, Horayot, …) only carry
+   * {t, x0, x1, y, sz} per line. Rather than forcing three artificial columns, each line
+   * stays at its TRUE box and gets chars[] built from the loaded font: letters at their
+   * natural advance, extra room into the word gaps (real Vilna justification), short
+   * paragraph-end lines left unjustified (right-aligned), too-wide lines compressed
+   * uniformly (the ink solver + faceWiden then make room). Slots are ink boxes, so the
+   * normal glyph path (mapX, placeInk) takes over unchanged. Source data is not mutated.
+   */
+  function synthLineChars(ln, role, cfg, raggedBelow) {
+    const text = fixNunPlaceholders(ln.t || '').trim();
+    if (!text) return null;
+    const f = (role === 'gemara') ? cfg.fonts.gemara : cfg.fonts.comment;
+    const weight = ((ln.sz || 0) >= 28) ? (f.boldWeight || 700) : (f.weight || 400);
+    const M = inkMetrics(f.family, weight);
+    if (!M.ok) return null;
+    const fs = (ln.sz || 12) * ((role === 'gemara') ? SIZE_SCALE : COMMENT_SCALE);   // PDF units
+    const words = text.split(/\s+/).filter(Boolean);
+    const spaceW = M.space * fs;
+    let natural = 0, nLetters = 0;
+    words.forEach(function (w) { for (const c of w) { natural += inkOf(M, c).adv * fs; nLetters++; } });
+    natural += (words.length - 1) * spaceW;
+    if (nLetters < 2) return null;
+    const W = ln.x1 - ln.x0;
+    const gaps = words.length - 1;
+    let k = 1, gapW = spaceW;
+    if (natural > W) k = W / natural;                                  // font wider than the box
+    else if (gaps > 0 && W >= raggedBelow) gapW = spaceW + (W - natural) / gaps;   // justify
+    // else: ragged last line — natural width, right-aligned (RTL start edge = x1)
+    const chars = [];
+    let cur = ln.x1;                                                   // right edge, moving left
+    words.forEach(function (w, wi) {
+      for (const c of w) {
+        const k0 = inkOf(M, c), adv = k0.adv * fs;
+        const boxL = cur - adv;
+        // ink box of this letter; positions compressed about x1 when k<1
+        const a = ln.x1 - (ln.x1 - (boxL + k0.l * fs)) * k;
+        const b = ln.x1 - (ln.x1 - (boxL + k0.r * fs)) * k;
+        chars.push({ c: c, x0: Math.min(a, b), x1: Math.max(a, b) });
+        cur = boxL;
+      }
+      if (wi < words.length - 1) cur -= gapW;
+    });
+    return chars;
+  }
+
+  /** For each line: PDF x of the nearest other line to its LEFT on the same text row (any
+   *  stream). A fragment whose box is too narrow for its text may borrow the free space
+   *  up to there, and never further. */
+  function annotateFreeLeft(amud, out) {
+    const all = [];
+    ['gemara', 'rashi', 'tosafos'].forEach(function (r) {
+      (amud[r] || []).forEach(function (l) { all.push(l); });
+    });
+    ['gemara', 'rashi', 'tosafos'].forEach(function (r) {
+      if (!out[r]) out[r] = amud[r];
+      out[r] = (out[r] || []).map(function (ln) {
+        const tol = 0.55 * Math.max(ln.sz || 10, 8);
+        let lim = -Infinity;
+        for (let i = 0; i < all.length; i++) {
+          const o = all[i];
+          if (o === ln || Math.abs(o.y - ln.y) > tol) continue;
+          if (o.x1 <= ln.x0 + 1 && o.x1 > lim) lim = o.x1;
+        }
+        const free = (lim === -Infinity) ? ln.x0 - 20 : lim + 0.25 * (ln.sz || 10);
+        return Object.assign({}, ln, { freeL: Math.min(ln.x0, free) });
+      });
+    });
+    return out;
+  }
+
+  function withSynthChars(amud, cfg) {
+    const out = Object.assign({}, amud);
+    ['gemara', 'rashi', 'tosafos'].forEach(function (role) {
+      const lines = amud[role];
+      if (!lines || !lines.length) return;
+      if (lines.every(function (l) { return Array.isArray(l.chars) && l.chars.length; })) return;
+      // "ragged" = clearly shorter than this stream's typical full line
+      const ws = lines.map(function (l) { return l.x1 - l.x0; }).filter(function (w) { return w > 60; })
+        .sort(function (a, b) { return a - b; });
+      const med = ws.length ? ws[Math.floor(ws.length / 2)] : 0;
+      const raggedBelow = med * 0.8;
+      out[role] = lines.map(function (ln) {
+        if (Array.isArray(ln.chars) && ln.chars.length) return ln;
+        const ch = synthLineChars(ln, role, cfg, raggedBelow);
+        return ch ? Object.assign({}, ln, { chars: ch, synth: true }) : ln;
+      });
+    });
+    return annotateFreeLeft(amud, out);
+  }
+
+  /** Place one line's glyphs by ink; returns { items:[{c,left,width}], over }. */
+  function placeInk(chars, fontSize, M, mapX, role, boxL, boxR, freeL) {
+    const g0 = M.gap * fontSize;
+    const gl = chars.map(function (ch) {
+      const c = fixNunPlaceholders(ch.c || '');
+      return { c: c, ink: inkOf(M, c), x0: mapX(ch.x0, role), x1: mapX(ch.x1, role) };
+    }).filter(function (o) { return o.c && !/\s/.test(o.c); });
+    if (gl.length < 2) return null;
+    gl.sort(function (a, b) { return (a.x0 + a.x1) - (b.x0 + b.x1); });
+    const t = gl.map(function (o) { return (o.x0 + o.x1) / 2; });
+    const w = gl.map(function (o) { return (o.ink.r - o.ink.l) * fontSize; });
+    // Hard clamp: a line may NEVER leave its own box (abutting zones in the lower daf have ~0 gap).
+    const allowed = (boxR - boxL) + 0.02 * fontSize;
+    let p = null, span = 0, over = false;
+    const tries = [1, 0.6, 0.3, GAP_FLOOR_EM / M.gap];
+    for (let i = 0; i < tries.length; i++) {
+      p = relaxInk(t, w, g0 * tries[i]);
+      span = (p[p.length - 1] + w[w.length - 1] / 2) - (p[0] - w[0] / 2);
+      if (span <= allowed) break;
+      if (i === tries.length - 1) over = true;
+    }
+    const left = p[0] - w[0] / 2, right = p[p.length - 1] + w[w.length - 1] / 2;
+    let shift = 0;
+    if (over) {
+      // Cannot fit its own box even at the gap floor. First borrow FREE space to the left
+      // on this row (RTL: the line stays anchored at its right edge); only if that is not
+      // enough, squeeze the spacing (never the glyphs) inside the room available.
+      const lo = (freeL != null && freeL < boxL) ? Math.max(freeL, boxL - 0.0) : boxL;
+      const room = boxR - lo;
+      if (span <= room) {
+        over = false;
+        shift = boxR - right;                       // right-anchored, grows leftward into free space
+      } else {
+        const mid = (left + right) / 2, f = room / span, bm = (lo + boxR) / 2;
+        p = p.map(function (x) { return bm + (x - mid) * f; });
+      }
+    } else {
+      shift = Math.max(0, boxL - left) - Math.max(0, right - boxR);   // translate only
+    }
+    return {
+      over: over,
+      items: gl.map(function (o, j) {
+        const cx = p[j] + shift;
+        return { c: o.c, left: cx - ((o.ink.l + o.ink.r) / 2) * fontSize, width: o.ink.adv * fontSize };
+      })
+    };
+  }
+
+  /**
+   * Ink-aware widen: for every line, how wide must the box be for this font's real ink
+   * plus its natural letter gap? Take a high percentile so nearly every line fits and
+   * the per-line solver only has small nudges left. Uniform horizontal widen only
+   * (monotone), so zones still cannot overlap. Font-size is never touched.
+   */
+  function estimateFaceWiden(amud, cfg, baseScale) {
+    const fam = (cfg.fonts && cfg.fonts.gemara && cfg.fonts.gemara.family) || '"Rubik",sans-serif';
+    const wgt = (cfg.fonts.gemara && cfg.fonts.gemara.weight) || 400;
+    const M = inkMetrics(fam, wgt);
+    if (!M.ok) return estimateFaceWidenLegacy(amud, cfg, baseScale);
+    const ratios = [];
+    [['gemara', amud.gemara], ['rashi', amud.rashi], ['tosafos', amud.tosafos]].forEach(function (pr) {
+      (pr[1] || []).forEach(function (ln) {
+        const ch = Array.isArray(ln.chars) ? ln.chars : null;
+        if (!ch || ch.length < 8) return;
+        const boxW = (ln.x1 - ln.x0) * baseScale;
+        if (boxW < 40) return;
+        const fs = Math.max(7.5, (ln.sz || 12) * baseScale * ((pr[0] === 'gemara') ? SIZE_SCALE : COMMENT_SCALE));
+        let inkSum = 0, n = 0;
+        ch.forEach(function (c) {
+          const t = fixNunPlaceholders(c.c || '');
+          if (!t || /\s/.test(t)) return;
+          const k = inkOf(M, t); inkSum += (k.r - k.l) * fs; n++;
+        });
+        if (n < 8) return;
+        ratios.push((inkSum + (n - 1) * M.gap * fs) / boxW);
+      });
+    });
+    if (ratios.length < 5) return estimateFaceWidenLegacy(amud, cfg, baseScale);
+    ratios.sort(function (a, b) { return a - b; });
+    const q = ratios[Math.min(ratios.length - 1, Math.floor(ratios.length * 0.985))];
+    return clampN(q, 0.94, 1.6);
+  }
+
+  /**
+   * Compare the active face to PDF box widths. If the font is wider than the
+   * original Vilna metrics, return a horizontal expand factor so the whole daf
+   * grows wider (aspect ratio changes) instead of crushing letters together.
+   * Vertical scale stays 1:1 with the page so line spacing is preserved.
+   */
+  function estimateFaceWidenLegacy(amud, cfg, baseScale) {
+    const family = (cfg.fonts && cfg.fonts.gemara && cfg.fonts.gemara.family)
+      || '"Rubik",sans-serif';
+    const weight = (cfg.fonts.gemara && cfg.fonts.gemara.weight) || 400;
+    const lines = (amud.gemara || []).filter(function (ln) {
+      const s = ln.sz || 0;
+      const w = (ln.x1 - ln.x0);
+      return s >= 12 && s < 15.5 && w > 90 && (ln.t || '').length >= 12;
+    });
+    if (lines.length < 3) return 1;
+    // sample middle of the page (body), skip openers
+    const sample = lines.slice(0, 16);
+    const ratios = [];
+    for (let i = 0; i < sample.length; i++) {
+      const ln = sample[i];
+      const fontSize = Math.max(7.5, ln.sz * baseScale * SIZE_SCALE);
+      const fontCss = weight + ' ' + fontSize + 'px ' + family;
+      const natural = measureWidth(fixNunPlaceholders(ln.t || ''), fontCss);
+      const boxW = (ln.x1 - ln.x0) * baseScale;
+      if (natural > 0 && boxW > 0) ratios.push(natural / boxW);
+    }
+    if (ratios.length < 3) return 1;
+    ratios.sort(function (a, b) { return a - b; });
+    const med = ratios[Math.floor(ratios.length / 2)];
+    // Dampen: full expand would look exaggerated; mix toward 1
+    let widen = 1 + (med - 1) * 0.9;
+    if (widen < 0.94) widen = 0.94;
+    if (widen > 1.32) widen = 1.32;
+    return widen;
+  }
+
+
+  function renderLineAbs(item, role, scales, cfg, colHints) {
+    const sx = scales.sx;
+    const sy = scales.sy;
+    let left = scaleX(item.x0, sx);
+    let boxW = Math.max(4, (item.x1 - item.x0) * sx);
+    const fontSize = scaleSz(item.sz, sy, role);
+    const top = scaleY(item.y, sy) - fontSize * BASELINE_F;
+    const font = role === 'gemara' ? cfg.fonts.gemara : cfg.fonts.comment;
+    const family = font.family;
+    const weight = (item.sz >= 28) ? (font.boldWeight || 700) : (font.weight || 400);
+    const raw = fixNunPlaceholders(item.t || '');
+    const isGemara = (role === 'gemara');
+    const sz = item.sz || 0;
+    const chars = Array.isArray(item.chars) ? item.chars : null;
+
+    // ── Per-letter placement when chars[] is present ──
+    // Glyphs keep their true PDF geometry, passed through ONE monotone x-map
+    // (scales.mapX, built in renderShasAmud): a uniform widen about the block
+    // centre plus an outward shift of the two outer commentary columns.
+    // Monotone ⇒ zones that don't overlap at LS 0 can never overlap at any LS;
+    // every line shares the same anchors (no per-line / per-letter drift).
+    if (chars && chars.length >= 2) {
+      const z = isGemara ? 3 : (role === 'rashi' ? 2 : 1);
+      const mapX = scales.mapX || function (x) { return scaleX(x, sx); };
+      const M = inkMetrics(family, weight);
+      const placed = placeInk(chars, fontSize, M, mapX, role, mapX(item.x0, role), mapX(item.x1, role),
+        item.freeL != null ? mapX(item.freeL, role) : null);
+      if (placed) {
+        const parts = placed.items.map(function (it) {
+          const st = [
+            'position:absolute',
+            'left:' + px(it.left),
+            'top:' + px(top),
+            'width:' + px(it.width),
+            'font-size:' + px(fontSize),
+            'font-family:' + family,
+            'font-weight:' + weight,
+            'line-height:1',
+            'white-space:nowrap',
+            'overflow:visible',
+            'direction:rtl',
+            'text-align:left',
+            'z-index:' + z,
+          ].join(';');
+          return '<span class="vl-ch" style="' + st + '">' + esc(it.c) + '</span>';
+        });
+        return '<div class="' + lineClass(item, role) + ' role-' + role +
+          ' has-chars" style="position:absolute;left:0;top:0;width:0;height:0;z-index:' + z +
+          '" data-role="' + role + '" data-sz="' + sz + '"' + (placed.over ? ' data-ovf="1"' : '') + '>' +
+          parts.join('') + '</div>';
+      }
+    }
+
+    // ── Line-level fallback (no chars) ──
+    // Force each stream into its touching column. Large Gemara openers
+    // (mishnah words) keep a centered box inside the gemara column.
+    const wordsProbe = raw.trim().split(/\s+/).filter(Boolean);
+    const isOpener =
+      wordsProbe.length <= 2 ||
+      (isGemara && (/^\s*גמ['\u05F3\u05F4']/.test(raw) || raw.indexOf("גמ'") >= 0));
+
+    let snapped = false;
+    if (colHints) {
+      if (role === 'gemara' && colHints.gLeft != null) {
+        if (sz >= 22) {
+          // Large mishnah word: center inside gemara column
+          const naturalGuess = Math.min(colHints.gRight - colHints.gLeft, Math.max(40, (item.x1 - item.x0) * sx));
+          left = colHints.gLeft + ((colHints.gRight - colHints.gLeft) - naturalGuess) / 2;
+          boxW = naturalGuess;
+          snapped = true;
+        } else if (!isOpener || sz >= 12) {
+          left = colHints.gLeft;
+          boxW = Math.max(4, colHints.gRight - colHints.gLeft);
+          snapped = true;
+        } else {
+          // short opener (גמ׳): center small box in gemara column
+          const w = Math.max(24, (item.x1 - item.x0) * sx);
+          left = colHints.gLeft + ((colHints.gRight - colHints.gLeft) - w) / 2;
+          boxW = w;
+          snapped = true;
+        }
+      } else if (role === 'rashi' && colHints.rLeft != null) {
+        left = colHints.rLeft;
+        boxW = Math.max(4, colHints.rRight - colHints.rLeft);
+        snapped = true;
+      } else if (role === 'tosafos' && colHints.tLeft != null) {
+        left = colHints.tLeft;
+        boxW = Math.max(4, colHints.tRight - colHints.tLeft);
+        snapped = true;
+      }
+    }
+
+    // Keep every line inside its OWN column (works for either Rashi side) and on the page.
+    if (colHints) {
+      let cl = null, cr = null;
+      if (role === 'gemara') { cl = colHints.gLeft; cr = colHints.gRight; }
+      else if (role === 'rashi') { cl = colHints.rLeft; cr = colHints.rRight; }
+      else { cl = colHints.tLeft; cr = colHints.tRight; }
+      if (cl != null && cr != null) {
+        if (left < cl) { boxW = Math.max(4, boxW - (cl - left)); left = cl; }
+        if (left + boxW > cr) boxW = Math.max(4, cr - left);
+      }
+      if (colHints.pageLeft != null && colHints.pageRight != null) {
+        if (left < colHints.pageLeft) {
+          boxW = Math.max(4, boxW - (colHints.pageLeft - left));
+          left = colHints.pageLeft;
+        }
+        if (left + boxW > colHints.pageRight) {
+          boxW = Math.max(4, colHints.pageRight - left);
+        }
+      }
+    }
+
+    const fontCss = weight + ' ' + fontSize + 'px ' + family;
+    const segs = lineSegments(raw, role);
+    const natural = measureSegments(segs, fontSize, family, weight, font.boldWeight);
+    const words = wordsProbe;
+    const wordGaps = Math.max(0, words.length - 1);
+    // CSS letter-spacing is added after every character (spaces included); the
+    // last one sits past the line end, so visible gaps = chars - 1.
+    const charGaps = Math.max(1, raw.trim().replace(/[\u0591-\u05C7]/g, '').length - 1);
+    let wordSp = 0;
+    let letterSp = 0;
+    let fitScale = 1;
+
+    const isShort = isOpener || (natural > 0 && natural < boxW * 0.35);
+    // Always fill-justify when appropriate. Letter Spacing widens the page
+    // (trackWiden); normal fit packs text into those wider margins.
+    const shouldJustify = !isShort && (snapped || natural >= boxW * 0.78 || natural > boxW * 1.01);
+
+    // Mild caps — stay inside the strict box
+    const tw = (scales && scales.trackWiden) || 1;
+    const LS_MAX = (snapped ? 2.0 : (isGemara ? 0.8 : 0.5)) * tw;
+    const LS_MIN = snapped ? -0.6 : (isGemara ? -0.4 : -0.3);
+    const WS_MAX = (snapped ? 6.0 : (isGemara ? 3.0 : 2.2)) * tw;
+    const WS_MIN = snapped ? -1.2 : (isGemara ? -0.8 : -0.6);
+
+    if (natural > 0 && boxW > 0 && shouldJustify) {
+      const delta = boxW - natural;
+      letterSp = delta / charGaps;
+      if (letterSp > LS_MAX) letterSp = LS_MAX;
+      if (letterSp < LS_MIN) letterSp = LS_MIN;
+
+      let projected = natural + letterSp * charGaps;
+      let leftover = boxW - projected;
+
+      if (wordGaps > 0 && Math.abs(leftover) > 0.2) {
+        wordSp = leftover / wordGaps;
+        if (wordSp > WS_MAX) wordSp = WS_MAX;
+        if (wordSp < WS_MIN) wordSp = WS_MIN;
+        projected = natural + letterSp * charGaps + wordSp * wordGaps;
+        leftover = boxW - projected;
+        if (Math.abs(leftover) > 0.15) {
+          letterSp += leftover / charGaps;
+          if (letterSp > LS_MAX + 0.2) letterSp = LS_MAX + 0.2;
+          if (letterSp < LS_MIN - 0.1) letterSp = LS_MIN - 0.1;
+          projected = natural + letterSp * charGaps + wordSp * wordGaps;
+          leftover = boxW - projected;
+        }
+      }
+
+      if (projected > 0 && Math.abs(leftover) > 0.3) {
+        fitScale = boxW / projected;
+        // Shrink-only: scaling UP pushes the line past its column edge into the
+        // neighbouring column (or off the page). Spacing does the stretching.
+        if (fitScale > 1) fitScale = 1;
+        if (fitScale < (snapped ? 0.92 : 0.94)) fitScale = snapped ? 0.92 : 0.94;
+      }
+    }
+
+    // Letter Spacing widens margins via trackWiden (page sx). Text is filled
+    // with the same justify math as usual — no extra per-letter bias here.
+    const htmlText = segmentsToHtml(segs);
+    const lh = isGemara ? 1.12 : 1.08;
+    const isDh = role === 'tosafos' && /class="dh-first"/.test(htmlText);
+    const z = isGemara ? 3 : (role === 'rashi' ? 2 : 1);
+
+    const style = [
+      'position:absolute',
+      'left:' + px(left),
+      'top:' + px(top),
+      'width:' + px(boxW),
+      'font-size:' + px(fontSize),
+      'font-family:' + family,
+      'font-weight:' + weight,
+      'line-height:' + lh,
+      'white-space:nowrap',
+      'overflow:hidden',
+      'direction:rtl',
+      'text-align:right',
+      'letter-spacing:' + letterSp.toFixed(3) + 'px',
+      'word-spacing:' + wordSp.toFixed(2) + 'px',
+      'transform-origin:right center',
+      'transform:scaleX(' + fitScale.toFixed(4) + ')',
+      'z-index:' + z,
+    ].join(';');
+
+    return '<div class="' + lineClass(item, role) + (isDh ? ' dh' : '') + ' role-' + role +
+      '" style="' + style + '" data-role="' + role + '" data-sz="' + sz +
+      '" data-box="' + boxW.toFixed(2) + '" data-j="' + (shouldJustify ? 1 : 0) +
+      '" data-cg="' + charGaps + '" data-wg="' + wordGaps +
+      '" data-lsmin="' + LS_MIN.toFixed(3) + '" data-lsmax="' + LS_MAX.toFixed(3) +
+      '" data-wsmin="' + WS_MIN.toFixed(3) + '" data-wsmax="' + WS_MAX.toFixed(3) + '">' +
+      '<span class="vl-in" style="display:inline-block;white-space:nowrap">' +
+      htmlText + '</span></div>';
+  }
+
+  function renderShasAmud(book, daf, amud, options) {
+    const cfg = mergeCfg(options);
+    amud = withSynthChars(amud, cfg);   // line-only masechtot get per-glyph slots (no-op if chars[] exist)
+
+    // Base scale. Letter Spacing only makes each column X% wider — same
+    // layout rules as at 0, just larger boxes, then normal fill-justify.
+    const pageW = (amud.page && amud.page.w) || SRC_PAGE_W;
+    const pageH = (amud.page && amud.page.h) || SRC_PAGE_H;
+    const baseScale = TARGET_W / pageW;
+    const faceWiden = estimateFaceWiden(amud, cfg, baseScale);
+    const lsBias = Math.min(40, Math.max(0, +cfg.letterSpacing || 0));   // px, same unit as the app's --ls
+    const sx = baseScale * faceWiden;
+    const sy = baseScale;
+    // Letter Spacing = extra px per character, exactly like the rest of the app
+    // (CSS letter-spacing: var(--ls)). Every line scales about the block centre by
+    // widen = 1 + ls / (average character advance), so on average each character
+    // slot grows by `ls` px and justified lines stay justified. The page grows with
+    // it (nothing is squeezed), always centered.
+    let bx0 = 1e9, bx1 = -1e9, advSum = 0, advN = 0;
+    [].concat(amud.tosafos || [], amud.rashi || [], amud.gemara || []).forEach(function (ln) {
+      if (ln.x0 < bx0) bx0 = ln.x0;
+      if (ln.x1 > bx1) bx1 = ln.x1;
+      const w = ln.x1 - ln.x0, n = (ln.t || '').length;
+      if (n >= 10 && w > 50) { advSum += (w * sx) / n; advN++; }
+    });
+    const avgAdv = advN ? advSum / advN : 5;
+    const baseBlockG = bx1 > bx0 ? (bx1 - bx0) * sx : pageW * sx * 0.7;
+    const widen = Math.min(3.5, 1 + lsBias / Math.max(2, avgAdv));
+    const grow = baseBlockG * (widen - 1);
+    const designW = pageW * sx + grow;
+    const designH = pageH * sy + 12;
+
+    const rashiSideRaw = (amud.rashi_side || 'right').toLowerCase();
+    const parts = [];
+
+    parts.push(
+      '<div class="vilna-daf-header">' +
+        '<span class="vilna-masechet">' + esc(book) + '</span>' +
+        '<span class="vilna-daf-ref">' + esc(daf) + '</span>' +
+      '</div>'
+    );
+
+    // ── Column widths at LS 0 ──
+    function medianBodyW(lines, lo, hi) {
+      const ws = (lines || []).filter(function (ln) {
+        const s = ln.sz || 0, w = ln.x1 - ln.x0;
+        return s >= lo && s < hi && w > 50 && w < 250;
+      }).map(function (ln) { return ln.x1 - ln.x0; }).sort(function (a, b) { return a - b; });
+      if (ws.length < 3) return null;
+      return ws[Math.floor(ws.length / 2)] * sx;
+    }
+    function meanX0(lines) {
+      const xs = (lines || []).filter(function (ln) {
+        const w = ln.x1 - ln.x0;
+        return w > 50 && w < 250;
+      }).map(function (ln) { return ln.x0; });
+      if (xs.length < 3) return null;
+      return xs.reduce(function (a, b) { return a + b; }, 0) / xs.length;
+    }
+    const pageInner = designW;
+    let gemW = medianBodyW(amud.gemara, 12, 15.5) || pageInner * 0.34;
+    let rasW = medianBodyW(amud.rashi, 9.5, 13) || pageInner * 0.28;
+    let tosW = medianBodyW(amud.tosafos, 9.5, 13) || pageInner * 0.28;
+
+    const maxBlock = Math.max(40, pageInner - EDGE_INSET * 2);
+    const trackWiden = widen;
+    let gutter = 0;
+    const scales = { sx: sx, sy: sy, faceWiden: faceWiden, trackWiden: trackWiden };
+    gemW *= trackWiden;
+    rasW *= trackWiden;
+    tosW *= trackWiden;
+
+    // Which side is Rashi on? Prefer the actual line positions; fall back to
+    // the JSON's rashi_side. (Rashi flips sides between amudim.)
+    const mR = meanX0(amud.rashi), mT = meanX0(amud.tosafos);
+    const rashiLeft = (mR != null && mT != null && Math.abs(mR - mT) > 20)
+      ? (mR < mT)
+      : (rashiSideRaw === 'left');
+    const rashiSide = rashiLeft ? 'left' : 'right';
+
+    // Glyph-level anchor map (used for every line that carries chars[]).
+    // ONE monotone map x' = centre + (x - centre) * sx * widen. Monotone, so zones
+    // that don't overlap at LS 0 can't overlap at any LS; the centre is the page
+    // centre, so the amud stays centered; the page grew by exactly the block's growth,
+    // so nothing leaves the page.
+    if (bx1 > bx0) {
+      const cPdf = (bx0 + bx1) / 2;
+      const cPage = (designW + EDGE_INSET * 2) / 2;
+      scales.mapX = function (x) { return cPage + (x - cPdf) * sx * widen; };
+    }
+
+    // Three columns (gutters open with LS), whole block centered on the page.
+    // Safety net: shrink columns AND gutters together if they ever exceed the page.
+    let blockW = tosW + gemW + rasW + 2 * gutter;
+    if (blockW > maxBlock) {
+      const shrink = maxBlock / blockW;
+      gemW *= shrink;
+      rasW *= shrink;
+      tosW *= shrink;
+      gutter *= shrink;
+      blockW = maxBlock;
+    }
+    const blockLeft = EDGE_INSET + (pageInner - blockW) / 2;
+    let tLeft, tRight, gLeft, gRight, rLeft, rRight;
+    if (!rashiLeft) {
+      // Tosafot | Gemara | Rashi
+      tLeft = blockLeft;       tRight = tLeft + tosW;
+      gLeft = tRight + gutter; gRight = gLeft + gemW;
+      rLeft = gRight + gutter; rRight = rLeft + rasW;
+    } else {
+      // Rashi | Gemara | Tosafot
+      rLeft = blockLeft;       rRight = rLeft + rasW;
+      gLeft = rRight + gutter; gRight = gLeft + gemW;
+      tLeft = gRight + gutter; tRight = tLeft + tosW;
+    }
+    const canvasW = designW + EDGE_INSET * 2;
+    const baseCanvasW = designW - grow + EDGE_INSET * 2;   // canvas width at LS 0
+    const colHints = {
+      gLeft: gLeft, gRight: gRight, gMedW: gemW / sx / Math.max(trackWiden, 1),
+      rLeft: rLeft, rRight: rRight, rMedW: rasW / sx / Math.max(trackWiden, 1),
+      tLeft: tLeft, tRight: tRight, tMedW: tosW / sx / Math.max(trackWiden, 1),
+      gutter: gutter,
+      pageLeft: blockLeft,
+      pageRight: blockLeft + blockW,
+    };
+    parts.push(
+      '<div class="vilna-body" style="position:relative;' +
+      'width:' + px(canvasW) + ';height:' + px(designH) + ';' +
+      'margin:0 auto;background:#fffef8;' +
+      'border:1px solid #cbbd9a;box-shadow:0 2px 8px rgba(0,0,0,.08);' +
+      'overflow:hidden">'
+    );
+
+    if (amud.gemara_box && cfg.debug) {
+      const gb = amud.gemara_box;
+      parts.push(
+        '<div class="vilna-gemara-box" style="position:absolute;left:' +
+        px(scaleX(gb.x0, sx)) + ';top:' + px(scaleY(gb.y0, sy)) +
+        ';width:' + px((gb.x1 - gb.x0) * sx) +
+        ';height:' + px((gb.y1 - gb.y0) * sy) +
+        ';border:1px dashed rgba(41,171,226,.35);pointer-events:none"></div>'
+      );
+    }
+
+    // Streams in paint order (tosafos → rashi → gemara so gemara sits on top if overlap)
+    (amud.tosafos || []).forEach((ln) => {
+      parts.push(renderLineAbs(ln, 'tosafos', scales, cfg, colHints));
+    });
+    (amud.rashi || []).forEach((ln) => {
+      parts.push(renderLineAbs(ln, 'rashi', scales, cfg, colHints));
+    });
+    (amud.gemara || []).forEach((ln) => {
+      parts.push(renderLineAbs(ln, 'gemara', scales, cfg, colHints));
+    });
+
+    parts.push('</div>'); // .vilna-body
+
+    // Catchword
+    if (amud.catchwords) {
+      const cw = amud.catchwords.tosafos || amud.catchwords.rashi || '';
+      if (cw) {
+        parts.push(
+          '<div class="vilna-catchword" style="text-align:left;font:italic 12.5px/1.3 ' +
+          cfg.fonts.comment.family + ';opacity:.7;margin-top:6px;padding-inline-start:6px">' +
+          esc(cw) + '</div>'
+        );
+      }
+    }
+
+    const face = (cfg.fonts && cfg.fonts.gemara && cfg.fonts.gemara.family)
+      ? cfg.fonts.gemara.family
+      : '"Rubik","Arial Hebrew","Noto Sans Hebrew",sans-serif';
+    const html =
+      '<div class="vilna-daf" data-ref="' + esc(book + ' ' + daf) +
+      '" data-source="shas_json" data-rashi-side="' + esc(rashiSide) +
+      '" data-face-widen="' + faceWiden.toFixed(3) +
+      '" data-base-w="' + baseCanvasW.toFixed(1) +
+      '" data-track-widen="' + trackWiden.toFixed(3) +
+      '" data-gutter="' + gutter.toFixed(2) +
+      '" data-ls-bias="' + lsBias +
+      '" style="--vilna-w:' + canvasW.toFixed(1) + 'px;--vilna-font:' + face.replace(/"/g, '\'') +
+      ';width:' + px(canvasW) +
+      ';position:relative;margin:0 auto ' + px(PAGE_PAD * 4) + '">' +
+      parts.join('') +
+      '</div>';
+
+    return {
+      html,
+      book,
+      daf,
+      source: 'shas_json',
+      page: amud.page,
+      designW: canvasW,
+      designH,
+      scale: sx,
+      scaleY: sy,
+      faceWiden: faceWiden,
+      rashi_side: rashiSide,
+      stats: {
+        gemaraLines: (amud.gemara || []).length,
+        rashiLines: (amud.rashi || []).length,
+        tosafosLines: (amud.tosafos || []).length,
+      },
+    };
+  }
+
+  /* ───────────────────────── Simple text fallback (no layout engine) ───────────────────────── */
+  // If a book has no shas_json we still try to show something useful instead of dying.
+  // Full Knuth-Plass lives in the previous generation of this file; here we keep a
+  // readable stacked view so the app never goes completely blank.
+
+  function flatStrings(cell) {
+    if (cell == null) return [];
+    if (typeof cell === 'string') return [cell];
+    if (Array.isArray(cell)) {
+      return cell.reduce((acc, c) => acc.concat(flatStrings(c)), []);
+    }
+    if (typeof cell === 'object') {
+      if (cell.text) return flatStrings(cell.text);
+      if (cell.he) return flatStrings(cell.he);
+    }
+    return [];
+  }
+
+  function normalizeText(s) {
+    return String(s || '')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function renderStackedFallback(book, daf, gemaraAmud, rashiAmud, tosafotAmud) {
+    const gLines = flatStrings(gemaraAmud).map(normalizeText).filter(Boolean);
+    const rLines = flatStrings(rashiAmud).map(normalizeText).filter(Boolean);
+    const tLines = flatStrings(tosafotAmud).map(normalizeText).filter(Boolean);
+
+    const block = (title, lines, cls) => {
+      if (!lines.length) return '';
+      return (
+        '<div class="vilna-fallback-block ' + cls + '">' +
+        '<div class="vilna-fallback-title">' + esc(title) + '</div>' +
+        lines.map((t) => '<div class="vl">' + esc(t) + '</div>').join('') +
+        '</div>'
+      );
+    };
+
+    const html =
+      '<div class="vilna-daf vilna-fallback" data-ref="' + esc(book + ' ' + daf) +
+      '" data-source="fallback" style="--vilna-w:' + TARGET_W + 'px;width:' + px(TARGET_W) +
+      ';margin:0 auto 2.5rem;padding:12px 16px">' +
+      '<div class="vilna-daf-header"><span class="vilna-masechet">' + esc(book) +
+      '</span><span class="vilna-daf-ref">' + esc(daf) + '</span></div>' +
+      '<div class="vilna-fallback-note" style="font-size:12px;opacity:.7;margin-bottom:10px">' +
+      'No coordinate layout yet for this masechta — showing stacked text.</div>' +
+      block('תוספות', tLines, 'tosafos') +
+      block('גמרא', gLines, 'gemara') +
+      block('רש״י', rLines, 'rashi') +
+      '</div>';
+
+    return {
+      html,
+      book,
+      daf,
+      source: 'fallback',
+      stats: { gemaraLines: gLines.length, rashiLines: rLines.length, tosafosLines: tLines.length },
+    };
+  }
+
+  /* ───────────────────────── DOM settle pass ─────────────────────────
+   * The canvas estimate in renderLineAbs can disagree with what the browser
+   * really paints (font not loaded yet, face differences, dibbur spans). Once
+   * the daf is in the DOM we measure each line's REAL width and re-solve the
+   * spacing, then shrink-to-fit as a last resort, so a line can never run past
+   * its column (overlap) or past the page edge. All scaling is from the right
+   * edge, which is where RTL text is anchored.
+   */
+  function clampN(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+  function solveSpacing(W0, boxW, cg, wg, c) {
+    let ls = clampN((boxW - W0) / cg, c.lsMin, c.lsMax);
+    let left = boxW - (W0 + ls * cg);
+    let ws = 0;
+    if (wg > 0 && Math.abs(left) > 0.2) {
+      ws = clampN(left / wg, c.wsMin, c.wsMax);
+      left = boxW - (W0 + ls * cg + ws * wg);
+      if (Math.abs(left) > 0.15) {
+        ls = clampN(ls + left / cg, c.lsMin - 0.1, c.lsMax + 0.2);
+      }
+    }
+    return { ls: ls, ws: ws };
+  }
+
+  function settle(daf, force) {
+    if (!daf || !daf.querySelectorAll || !daf.classList.contains('vilna-daf')) return;
+    if (daf.getAttribute('data-settled') && !force) return;
+    const canvasW = parseFloat(daf.style.width) || 0;
+    const rectW = daf.getBoundingClientRect().width;
+    if (!canvasW || !rectW) return;             // hidden / not laid out yet
+    const k = rectW / canvasW;                  // on-screen scale (fitToWidth)
+    const lines = Array.prototype.slice.call(daf.querySelectorAll('.vl[data-box]'));
+    const info = lines.map(function (ln) {
+      return {
+        ln: ln, inner: ln.firstElementChild,
+        box: parseFloat(ln.getAttribute('data-box')),
+        j: ln.getAttribute('data-j') === '1',
+        cg: Math.max(1, parseFloat(ln.getAttribute('data-cg')) || 1),
+        wg: parseFloat(ln.getAttribute('data-wg')) || 0,
+        c: {
+          lsMin: parseFloat(ln.getAttribute('data-lsmin')), lsMax: parseFloat(ln.getAttribute('data-lsmax')),
+          wsMin: parseFloat(ln.getAttribute('data-wsmin')), wsMax: parseFloat(ln.getAttribute('data-wsmax')),
+        },
+      };
+    }).filter(function (o) { return o.inner && o.box > 0; });
+
+    // A: reset (writes)
+    info.forEach(function (o) {
+      o.ln.style.letterSpacing = '0px';
+      o.ln.style.wordSpacing = '0px';
+      o.ln.style.transform = 'none';
+      o.inner.style.transform = 'none';
+    });
+    // B: read natural widths (reads)
+    info.forEach(function (o) { o.W0 = o.inner.getBoundingClientRect().width / k; });
+    // C: solve + apply (writes)
+    info.forEach(function (o) {
+      o.ls = 0; o.ws = 0;
+      if (o.j && o.W0 > 0) {
+        const r = solveSpacing(o.W0, o.box, o.cg, o.wg, o.c);
+        o.ls = r.ls; o.ws = r.ws;
+      }
+      o.ln.style.letterSpacing = o.ls.toFixed(3) + 'px';
+      o.ln.style.wordSpacing = o.ws.toFixed(2) + 'px';
+    });
+    // D: read final widths (reads). The trailing letter-spacing after the last
+    // glyph is blank space on the line's far end, not ink.
+    info.forEach(function (o) { o.W1 = o.inner.getBoundingClientRect().width / k - Math.max(0, o.ls); });
+    // E: shrink-to-fit anything still too wide (writes)
+    info.forEach(function (o) {
+      let sc = 1;
+      if (o.W1 > o.box + 0.4) sc = Math.max(0.5, o.box / o.W1);
+      // Scale the INNER span, not the line: the line's overflow:hidden would
+      // clip the overflowing glyphs before a line-level transform could shrink them.
+      o.inner.style.transformOrigin = 'right center';
+      o.inner.style.transform = sc < 0.9995 ? 'scaleX(' + sc.toFixed(4) + ')' : 'none';
+    });
+    daf.setAttribute('data-settled', '1');
+  }
+
+  // Auto-settle dafim as the app inserts them (the app only hands us HTML).
+  function installObserver() {
+    if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
+    if (global.__vilnaObserver) return;
+    const run = function (root) {
+      const nodes = [];
+      if (root.classList && root.classList.contains('vilna-daf')) nodes.push(root);
+      else if (root.querySelectorAll) {
+        Array.prototype.push.apply(nodes, root.querySelectorAll('.vilna-daf:not([data-settled])'));
+      }
+      if (!nodes.length) return;
+      const go = function () { nodes.forEach(function (n) { settle(n); }); };
+      (global.requestAnimationFrame || setTimeout)(go);
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(function () { nodes.forEach(function (n) { settle(n, true); }); });
+      }
+    };
+    const start = function () {
+      global.__vilnaObserver = new MutationObserver(function (muts) {
+        muts.forEach(function (m) {
+          Array.prototype.forEach.call(m.addedNodes, function (n) { if (n.nodeType === 1) run(n); });
+        });
+      });
+      global.__vilnaObserver.observe(document.body, { childList: true, subtree: true });
+      run(document.body);
+    };
+    if (document.body) start();
+    else document.addEventListener('DOMContentLoaded', start);
+  }
 
   /* ───────────────────────── Public build API ───────────────────────── */
+
   function parseRef(ref) {
     const m = String(ref || '').trim().match(/^(.+?)\s+(\d+[ab]?)$/i);
     return m ? { book: m[1].trim(), daf: m[2].toLowerCase() } : null;
   }
-  function missingCard(ref, detail) {
-    return '<div class="vilna-error" data-ref="' + esc(ref) + '"><div class="vilna-error-title">Missing local data</div>' +
-      '<div class="vilna-error-msg">' + esc(detail || ref) + '</div></div>';
-  }
 
-  /** Pure (no I/O): raw Sefaria cells in, layout + html out. Handy for tests. */
-  function buildDafFromData(book, daf, gemaraAmud, rashiAmud, tosafotAmud, options) {
-    const amud = LocalData.buildAmudBlocks(book, daf, gemaraAmud, rashiAmud, tosafotAmud);
-    const layout = layoutAmud(amud, options);
-    return Object.assign({}, layout, { stats: amud.stats, units: [layout], html: renderDaf(layout) });
+  function missingCard(ref, detail) {
+    return (
+      '<div class="vilna-error" data-ref="' + esc(ref) + '">' +
+      '<div class="vilna-error-title">Missing local data</div>' +
+      '<div class="vilna-error-msg">' + esc(detail || ref) + '</div>' +
+      '<button type="button" class="vilna-retry">Retry</button>' +
+      '</div>'
+    );
   }
 
   async function buildVilnaDaf(ref, options) {
     const parsed = parseRef(ref);
     if (!parsed) throw new Error('Bad daf ref: ' + ref);
     const { book, daf } = parsed;
+
+    // Fonts must be ready before measureWidth runs (else Hebrew metrics are wrong)
+    await ensureFonts(mergeCfg(options));
+
+    // 1) Prefer the new coordinate JSON
+    const shasAmud = await LocalData.getShasAmud(book, daf);
+    if (shasAmud) {
+      return renderShasAmud(book, daf, shasAmud, options);
+    }
+
+    // 2) Classic Sefaria-style local files → stacked fallback
     const idx = LocalData.dafIndex(daf);
     if (idx < 0) throw new Error('Bad daf label: ' + daf);
 
     let gemaraAll;
-    try { gemaraAll = await LocalData.loadBookText(book); }
-    catch (e) { const err = new Error('Missing local Gemara file for ' + book); err.missing = true; throw err; }
-    if (!Array.isArray(gemaraAll) || idx >= gemaraAll.length) {
-      const err = new Error('Missing local data for ' + book + ' ' + daf + ' (index ' + idx + ')'); err.missing = true; throw err;
+    try {
+      gemaraAll = await LocalData.loadBookText(book);
+    } catch (e) {
+      const err = new Error('Missing local Gemara file for ' + book + ' (and no shas_json)');
+      err.missing = true;
+      throw err;
     }
-    const [rashiAll, tosafotAll] = await Promise.all([LocalData.loadRashi(book), LocalData.loadTosafot(book)]);
+    if (!Array.isArray(gemaraAll) || idx >= gemaraAll.length) {
+      const err = new Error('Missing local data for ' + book + ' ' + daf);
+      err.missing = true;
+      throw err;
+    }
+    const [rashiAll, tosafotAll] = await Promise.all([
+      LocalData.loadRashi(book),
+      LocalData.loadTosafot(book),
+    ]);
     const g = gemaraAll[idx];
     if (!g || (Array.isArray(g) && !g.length)) {
-      const err = new Error('Missing local data for ' + book + ' ' + daf); err.missing = true; throw err;
+      const err = new Error('Empty amud for ' + book + ' ' + daf);
+      err.missing = true;
+      throw err;
     }
-    await ensureFonts(mergeCfg(options));
-    return buildDafFromData(book, daf, g, rashiAll && rashiAll[idx], tosafotAll && tosafotAll[idx], options);
+    return renderStackedFallback(
+      book,
+      daf,
+      g,
+      rashiAll && rashiAll[idx],
+      tosafotAll && tosafotAll[idx]
+    );
   }
 
   async function buildVilnaRange(bookTitle, dafLabels, options) {
     const parts = [];
     for (const label of dafLabels) {
       const ref = bookTitle + ' ' + label;
-      try { parts.push((await buildVilnaDaf(ref, options)).html); }
-      catch (e) { parts.push(missingCard(ref, e.message || String(e))); }
+      try {
+        parts.push((await buildVilnaDaf(ref, options)).html);
+      } catch (e) {
+        parts.push(missingCard(ref, e.message || String(e)));
+      }
     }
     return parts.join('');
   }
 
   async function listDafim(bookTitle) {
-    const text = await LocalData.loadBookText(bookTitle);
-    const labels = [];
-    for (let i = 0; i < text.length; i++) {
-      const a = text[i];
-      if (!a || (Array.isArray(a) && !a.length)) continue;
-      labels.push(LocalData.indexToDaf(i));
+    // Prefer the new shas_json keys when available
+    const shasLabels = await LocalData.listShasDafim(bookTitle);
+    if (shasLabels.length) return shasLabels;
+
+    // Fallback to classic text array length
+    try {
+      const text = await LocalData.loadBookText(bookTitle);
+      const labels = [];
+      for (let i = 0; i < text.length; i++) {
+        const a = text[i];
+        if (!a || (Array.isArray(a) && !a.length)) continue;
+        labels.push(LocalData.indexToDaf(i));
+      }
+      return labels;
+    } catch (e) {
+      return [];
     }
-    return labels;
   }
 
+  /**
+   * Scale a rendered .vilna-daf to fit its container width.
+   * Uses CSS transform so absolute coordinates stay consistent.
+   */
+  function fitToWidth(el) {
+    if (!el || !el.classList || !el.classList.contains('vilna-daf')) return;
+    settle(el);
+    const parent = el.parentElement;
+    if (!parent) return;
+    const pcs = getComputedStyle(parent);
+    const avail = (parent.clientWidth
+      - (parseFloat(pcs.paddingLeft) || 0) - (parseFloat(pcs.paddingRight) || 0)) || TARGET_W;
+    const design = parseFloat(getComputedStyle(el).getPropertyValue('--vilna-w')) || TARGET_W;
+    // Fit against the LS-0 width, so Letter Spacing makes the daf bigger instead of
+    // being scaled away again.
+    const base = parseFloat(el.getAttribute('data-base-w')) || design;
+    const s = Math.min(1, avail / base);
+    const visW = design * s;
+    el.style.transformOrigin = 'top left';
+    el.style.transform = s < 0.9995 ? 'scale(' + s.toFixed(4) + ')' : '';
+    // Horizontal placement. In an RTL viewer the START margin is margin-RIGHT (margin-left
+    // is the end margin and is ignored for a fixed-width box), so centering must go through
+    // margin-right, otherwise the daf stays glued to the right edge and only grows leftward.
+    const rtl = getComputedStyle(el).direction === 'rtl';
+    const spare = Math.max(0, (avail - visW) / 2);
+    if (rtl) {
+      // negative part collapses the unscaled layout width; spare pushes the box inward = centered
+      el.style.marginRight = ((visW - design) + spare).toFixed(2) + 'px';
+      el.style.marginLeft = '0px';
+    } else {
+      el.style.marginLeft = spare.toFixed(2) + 'px';
+      el.style.marginRight = (visW - design).toFixed(2) + 'px';
+    }
+    // Wider than the viewer (Letter Spacing): overflow can only scroll one way, so start the
+    // scroll in the middle. Both margins then extend equally and either side is reachable.
+    const over = visW - avail;
+    if (parent.scrollWidth > parent.clientWidth) {
+      parent.scrollLeft = over > 1 ? (rtl ? -over / 2 : over / 2) : 0;
+    }
+    const h = el.scrollHeight;
+    el.style.marginBottom = s < 0.9995 ? (((h * (s - 1)) + 24).toFixed(2) + 'px') : '';
+  }
+
+  // Font loading helper. Web fonts are split by unicode-range, and
+  // document.fonts.load(font) with no sample text only fetches the Latin subset,
+  // so the HEBREW glyphs were still unloaded when we measured (canvas used a
+  // fallback face, then the browser painted the real one: wrong widths ->
+  // overflow / overlap). Always pass a Hebrew sample, and load every face the
+  // font picker can set, not just Rubik.
+  const HEB_SAMPLE = 'אבגדהוזחטיכלמנסעפצקרשתךםןףץ';
+  async function ensureFonts(cfg) {
+    if (typeof document === 'undefined' || !document.fonts) return;
+    const c = cfg || DEFAULTS;
+    const fams = ['Rubik'];
+    ['gemara', 'comment'].forEach(function (r) {
+      const f = c.fonts && c.fonts[r] && c.fonts[r].family;
+      if (f && fams.indexOf(f) < 0) fams.push(f);
+    });
+    const jobs = [];
+    fams.forEach(function (f) {
+      [400, 500, 700].forEach(function (w) {
+        jobs.push(document.fonts.load(w + ' 18px ' + f, HEB_SAMPLE).catch(function () {}));
+      });
+    });
+    try { await Promise.all(jobs); await document.fonts.ready; } catch (_) { /* fall back to system faces */ }
+  }
+  async function waitForFonts(cfg) { return ensureFonts(cfg); }
+
+  /* ───────────────────────── Export ───────────────────────── */
   global.VilnaGemara = {
-    config, normalizeText, parseRich, wrapText, breakLines, hebNum, hebrewDafTitle,
-    layoutAmud, layoutUnitsFromAmud, renderDaf, fitToWidth, ensureFonts,
-    buildDafFromData, buildVilnaDaf, buildVilnaRange, listDafim, LocalData,
+    config: DEFAULTS,
+    DEFAULTS,
+    mergeCfg,
+    LocalData,
+    listDafim,
+    buildVilnaDaf,
+    buildVilnaRange,
+    fitToWidth,
+    ensureFonts,
+    waitForFonts,
+    settle,
+    solveSpacing,
+    relaxInk, placeInk, inkMetrics, withSynthChars,
+    // handy for debugging / tests
+    renderShasAmud,
+    TARGET_W,
+    PRINT_W,
+    SRC_PAGE_W,
+    SRC_PAGE_H,
   };
+  /* ───────────────────────── Print: centered, never clipped ─────────────────────────
+   * Print CSS forces transform:none / zoom:1 / max-width:100%, so a daf made wider by
+   * Letter Spacing was cut off on the left (right-anchored in RTL). Fix: just before
+   * printing, give each daf a --print-zoom that shrinks it to the printable width, and let
+   * CSS `zoom` apply it. Unlike transform, zoom shrinks the LAYOUT box too, so
+   * `margin: 0 auto` centers it exactly (equal left/right margins) on any paper size.
+   * Dafim that already fit are left at zoom 1 (no change to LS 0 printing).
+   */
+  function installPrintFit() {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+    if (global.__vilnaPrintFit) return;
+    global.__vilnaPrintFit = true;
+    const st = document.createElement('style');
+    st.id = 'vilna-print-fit';
+    st.textContent = '@media print{.vilna-daf{zoom:var(--print-zoom,1)!important;' +
+      'max-width:none!important;margin-left:auto!important;margin-right:auto!important;}}';
+    document.head.appendChild(st);
+    const dafs = function () { return document.querySelectorAll('.vilna-daf'); };
+    window.addEventListener('beforeprint', function () {
+      Array.prototype.forEach.call(dafs(), function (el) {
+        const w = parseFloat(el.style.width) || parseFloat(el.style.getPropertyValue('--vilna-w')) || 0;
+        const z = w > PRINT_W ? PRINT_W / w : 1;
+        el.style.setProperty('--print-zoom', z.toFixed(4));
+      });
+    });
+    window.addEventListener('afterprint', function () {
+      Array.prototype.forEach.call(dafs(), function (el) { el.style.removeProperty('--print-zoom'); });
+    });
+  }
+
+  installObserver();
+  installPrintFit();
 })(typeof window !== 'undefined' ? window : globalThis);

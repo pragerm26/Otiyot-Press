@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Otiyot+ Press</title>
-<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300;400;500;600;700&family=Frank+Ruhl+Libre:wght@400;500;700&family=Noto+Sans+Hebrew:wght@400;500;700&family=David+Libre:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
 :root {
   --sky: #29abe2;
@@ -302,6 +302,26 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
 .nk-row:last-child { border-bottom: none; }
 .nk-char { font-size: 16px; width: 28px; text-align: center; direction: rtl; }
 .nk-label { flex: 1; font-size: 11px; }
+/* Advanced niqqud switch + dropdown rows */
+.nk-adv-footer {
+  border-top: 1px solid var(--border);
+  background: rgba(13,35,64,.025);
+}
+.nk-adv-switch-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 11px; cursor: pointer; margin: 0;
+}
+.nk-adv-switch-row .row-body { flex: 1; min-width: 0; }
+.nk-adv-switch-row .row-title { font-size: 12.5px; font-weight: 500; line-height: 1.2; }
+.nk-adv-switch-row .row-sub { font-size: 10px; color: var(--muted); font-weight: 300; margin-top: 2px; }
+.nk-adv-rows { border-top: 1px solid var(--border); }
+.nk-adv-rows[hidden] { display: none !important; }
+.nk-adv-rows .nk-row { background: transparent; }
+/* When advanced is ON, give the footer a slight accent so it feels live */
+.nk-adv-footer.is-on {
+  background: linear-gradient(135deg, #fff 55%, rgba(41,171,226,.07));
+  border-top-color: rgba(41,171,226,.35);
+}
 .sh-color { display: flex; align-items: center; gap: 9px; font-size: 11px; }
 .note {
   font-size: 9.5px; color: var(--muted); font-weight: 300; line-height: 1.4;
@@ -451,63 +471,70 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
   border-color: rgba(41,171,226,.4);
   box-shadow: 0 0 0 3px rgba(41,171,226,.06);
 }
-/* Centered bar across the bottom of the sample / preview area */
+/* Floating preview pill: one compact notice + print action, bottom-centre of the sheet */
 .page-wrap { position: relative; }
 .preview-load-bar {
   position: absolute;
-  left: 0; right: 0; bottom: 0;
+  left: 50%; bottom: 28px;
+  transform: translateX(-50%);
   z-index: 20;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  padding: 18px 16px 22px;
-  pointer-events: none;
-  background: linear-gradient(to bottom, transparent, rgba(255,255,255,.92) 45%, rgba(255,255,255,.98));
+  display: flex; align-items: center; gap: 14px;
+  max-width: calc(100% - 32px);
+  padding: 7px 7px 7px 18px;
+  background: rgba(13,35,64,.96);
+  color: #fff;
+  border: 1px solid rgba(255,255,255,.08);
+  border-radius: 999px;
+  box-shadow: 0 12px 32px rgba(13,35,64,.28), 0 2px 6px rgba(13,35,64,.18);
+  direction: ltr;
+  animation: pillIn .28s cubic-bezier(.2,.8,.2,1);
 }
 .preview-load-bar[hidden] { display: none !important; }
-.preview-load-bar .btn-full-preview {
-  pointer-events: auto;
-  background: linear-gradient(135deg, #1a6bb5, #2980b9);
-  color: #fff;
-  border: 1px solid #1a6bb5;
-  font-weight: 700;
-  font-size: 15px;
-  padding: 14px 28px;
-  letter-spacing: .02em;
-  text-align: center;
-  justify-content: center;
-  border-radius: 14px;
-  box-shadow: 0 4px 18px rgba(26,107,181,.35);
-  min-width: 240px;
+@keyframes pillIn { from { opacity: 0; transform: translateX(-50%) translateY(8px); } }
+.preview-note {
+  display: flex; align-items: center; gap: 10px;
+  font-size: 12px; font-weight: 500; letter-spacing: .01em;
+  color: rgba(255,255,255,.8); white-space: nowrap; cursor: help;
 }
-.preview-load-bar .btn-full-preview:hover {
-  background: linear-gradient(135deg, #155a9a, #1f6fa3);
-  border-color: #155a9a;
-  box-shadow: 0 6px 22px rgba(26,107,181,.45);
-  color: #fff;
+.preview-badge {
+  font-size: 10.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase;
+  color: var(--gold);
+  border: 1.5px solid rgba(232,184,64,.75);
+  border-radius: 999px; padding: 3px 10px 3px 9px;
+  display: inline-flex; align-items: center; gap: 6px;
 }
-/* Preview-only state: banner + fade at bottom of viewer */
-.preview-banner {
-  display: flex; align-items: center; justify-content: center; gap: 10px;
-  margin: 0 0 12px;
-  padding: 8px 14px;
-  background: #fff3cd;
-  border: 1.5px dashed #d4a017;
-  border-radius: 10px;
-  color: #7a4f00;
-  font-size: 12px; font-weight: 600;
-  letter-spacing: .02em;
-  text-align: center;
+.preview-badge::before {
+  content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--gold);
+  animation: pvPulse 2s ease-in-out infinite;
 }
-.preview-banner .preview-badge {
-  background: #d4a017; color: #fff;
-  font-size: 10px; font-weight: 700;
-  padding: 2px 8px; border-radius: 999px;
-  text-transform: uppercase; letter-spacing: .06em;
+@keyframes pvPulse { 50% { opacity: .35; } }
+/* In-flow divider where the preview actually stops */
+.preview-end {
+  direction: ltr; display: flex; align-items: flex-start; gap: 16px;
+  margin: 1.8em 0 .6em; user-select: none;
 }
-.viewer.is-preview {
-  position: relative;
+.preview-end::before, .preview-end::after { content: ''; flex: 1; margin-top: 7px; border-top: 2px dotted var(--sky); opacity: .65; }
+.preview-end-text { text-align: center; }
+.preview-end-title {
+  font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--navy);
 }
+.preview-end-sub { font-size: 11.5px; font-weight: 400; color: var(--muted); margin-top: 3px; }
+.btn-full-preview {
+  display: inline-flex; align-items: center; gap: 8px;
+  font-family: inherit; font-size: 13px; font-weight: 600;
+  padding: 9px 16px 9px 14px;
+  background: var(--gold); color: var(--navy);
+  border: none; border-radius: 999px; cursor: pointer;
+  white-space: nowrap;
+  transition: transform .15s, box-shadow .15s, background .15s;
+}
+.btn-full-preview svg { width: 15px; height: 15px; flex-shrink: 0; }
+.btn-full-preview:hover { background: #f1c85a; transform: translateY(-1px); box-shadow: 0 4px 12px rgba(232,184,64,.4); }
+.btn-full-preview:active { transform: none; box-shadow: none; }
+.btn-full-preview:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+@media (max-width: 640px) { .preview-note .preview-sub { display: none; } }
+/* Keep the last lines of the preview clear of the floating pill */
+.viewer.is-preview { position: relative; padding-bottom: 104px; }
 .footer {
   padding: 2px 16px 12px; text-align: center;
   font-size: 9.5px; color: var(--muted); letter-spacing: .3px;
@@ -562,6 +589,15 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
   font-family: var(--hf, 'Rubik'), 'Arial Hebrew', David, sans-serif;
   font-size: var(--fs, 12pt);
   letter-spacing: var(--ls, 0);
+}
+/* Letter cluster. Niqqud-only mode stacks .nk-full under .top (Otiyot+ overlay). */
+.viewer .c { unicode-bidi: isolate; }
+/* Overlay layer is only shown by Niqqud-only mode (dyn CSS); otherwise it must never double the letter */
+.viewer .c.ob > .top { display: none; }
+.viewer .c.ob > .nk-full,
+.viewer .c.ob > .top {
+  font-synthesis: none !important;
+  text-shadow: none !important;
 }
 .viewer p, .viewer span.pasuk-unit { margin-bottom: .35em; break-inside: avoid; }
 .viewer span.pasuk-unit { display: inline; margin-bottom: 0; }
@@ -779,10 +815,27 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
 .pasuk-tosafot .comm-unit + .comm-unit {
   margin-top: .55em;
 }
-/* Vilna columns — same rule, higher specificity so it wins over body weight */
+/* Vilna columns — dibbur hamatchil (lemma) bold + slightly larger, classic look */
+/* Gemara section markers */
+.vilna-daf .gm-mark {
+  font-weight: 700 !important;
+  font-synthesis: weight !important;
+}
+/* Tosafot/Rashi dibbur: first word enlarged, rest of lemma bold */
+.vilna-daf .dh-first {
+  font-size: 1.12em; /* only slightly larger than body tosafot */
+  font-weight: 700 !important;
+  font-synthesis: weight !important;
+  line-height: 1;
+}
+/* Rest of dibbur lemma: same size as body, not bold */
+.vilna-daf .dh-rest {
+  font-size: 1em !important;
+  font-weight: 400 !important;
+}
 .vilna-daf .dh,
-.vilna-daf .vb.comm .dh,
-.vilna-daf .vb .dh {
+.vilna-daf .vl.dh,
+.vilna-daf .vl .dh {
   font-weight: 700 !important;
   font-synthesis: weight !important;
 }
@@ -1156,29 +1209,25 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
 .pdf-page-end {
   display: flex; align-items: center; gap: 10px;
   margin: 1.1em 0;
-  color: #8a4b00;
-  font-size: 10px; font-weight: 600; letter-spacing: .04em;
+  color: var(--muted);
+  font-size: 10px; font-weight: 500; letter-spacing: .05em;
   text-transform: uppercase; user-select: none;
-  pointer-events: none;
+  pointer-events: none; direction: ltr;
 }
 .pdf-page-end::before, .pdf-page-end::after {
   content: ''; flex: 1; height: 0;
-  border-top: 2px dashed #d4a017;
+  border-top: 1px dashed var(--border);
 }
 .pdf-page-end span {
   white-space: nowrap; padding: 2px 10px;
-  border: 1.5px dashed #d4a017; border-radius: 999px;
-  background: #fff8e8;
-  color: #8a4b00;
-}
-.pdf-page-end span::before {
-  content: 'Preview · ';
-  opacity: .75;
-  font-weight: 500;
+  border-radius: 999px;
+  background: var(--mist);
+  color: var(--muted);
 }
 
 @media print {
-  .sidebar, .bar, .bookbar, .utility, .print, .preview-banner, .preview-load-bar { display: none !important; }
+  .sidebar, .bar, .bookbar, .utility, .print, .preview-banner, .preview-end, .preview-load-bar { display: none !important; }
+  .viewer.is-preview::after { display: none !important; }
   body, .app, .stage, .work, .page-wrap {
     display: block; height: auto; overflow: visible; padding: 0; background: #fff;
   }
@@ -1199,7 +1248,7 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
   .viewer .tr-block, .viewer .ch { content-visibility: visible !important; }
   .virt-page-end { display: none !important; } /* don't force extra breaks from preview marks */
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  @page { margin: 12mm; }
+  @page { margin: 6mm; }
   .page-break {
     page-break-before: always;
     break-before: page;
@@ -1244,6 +1293,46 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
     grid-template-columns: 1.3fr 1fr;
     border-bottom: 0.4pt solid #ddd;
   }
+
+   /* Vilna daf print: clean, one amud per sheet.
+     Kill any screen fitToWidth transform; let the fixed design width centre
+     and fill the printable area without the old zoom:0.78 shrink. */
+  .vilna-body {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    outline: none !important;
+  }
+  .vilna-daf {
+    page-break-inside: avoid;
+    break-inside: avoid;
+    page-break-after: always;
+    break-after: page;
+    margin: 0 auto !important;
+    padding: 0 !important;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    transform: none !important;
+    zoom: 1 !important;
+    width: var(--vilna-w, 720px) !important;
+    max-width: 100%;
+  }
+  .vilna-daf:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+  .vilna-daf-header {
+    border: none !important;
+    border-bottom: none !important;
+    margin: 0 0 4px !important;
+    padding: 0 0 2px !important;
+    font-size: 13px !important;
+  }
+  .vilna-catchword { display: none !important; }
+  @page {
+    margin: 6mm;
+  }
 }
 
 .side-section-label {
@@ -1279,46 +1368,49 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
 @font-face {
   font-family: 'VilnaSquare';
   src: url('./fonts/Frank%20Ruehl.otf') format('opentype');
-  font-display: swap;
+  font-display: block; /* avoid painting with a fallback that may miss glyphs (e.g. nun) */
+  unicode-range: U+0590-05FF, U+FB1D-FB4F; /* Hebrew + presentation forms */
 }
 @font-face {
   font-family: 'VilnaRashi';
-  src: url('./fonts/Noto%20Rashi.otf') format('opentype');
-  font-display: swap;
+  src: url('./fonts/Rashi.otf') format('opentype');
+  font-display: block;
+  unicode-range: U+0590-05FF, U+FB1D-FB4F;
 }
 
-/* When showing Vilna, don't let viewer letter-spacing / size cascade into the daf. */
+/* When showing Vilna, isolate from viewer sidebar font/spacing controls. */
 .viewer.vilna-mode {
-  letter-spacing: 0 !important;
   font-size: medium !important;
   font-family: serif !important;
   line-height: normal !important;
+  /* do NOT force letter-spacing here — it inherits; each .vl sets its own inline */
+  overflow-x: auto; /* allow slight edge glyphs; fitToWidth still scales the daf */
+  padding-left: 20px;
+  padding-right: 20px;
 }
 
-/* Design width comes from --vilna-w set by vilna.js; fonts/sizes also via CSS vars.
-   CRITICAL: isolate from .viewer letter-spacing / font-size / font-family so the
-   pixel-measured 3-column layout is not stretched by sidebar controls. */
+/* Design width from --vilna-w (set by vilna.js). Keep resets mild so
+   per-line inline letter-spacing / word-spacing from JS still apply. */
 .vilna-daf {
-  width: var(--vilna-w, 940px);
+  width: var(--vilna-w, 720px);
   box-sizing: content-box;
   margin: 0 auto 1.5rem;
-  padding: 8px 4px 16px;
+  padding: 6px 2px 14px;
   background: transparent;
   color: var(--ink);
   direction: rtl;
   font-kerning: normal;
-  text-rendering: optimizeLegibility;
-  /* Reset parent (.viewer / .pane) overrides that break measured lines */
-  letter-spacing: 0 !important;
-  font-size: medium !important;
-  font-family: serif !important;
-  line-height: normal !important;
+  font-variant-ligatures: none; /* cleaner edge alignment for Hebrew */
+  text-rendering: geometricPrecision;
+  font-size: medium;
+  font-family: var(--vilna-font, "Rubik"), "Arial Hebrew", "Noto Sans Hebrew", sans-serif;
+  line-height: normal;
 }
 .vilna-daf-header {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  font: 700 20px/1.4 "VilnaSquare", "Frank Ruehl Libre", "Frank Ruhl Libre", serif;
+  font: 700 20px/1.4 var(--vilna-font, "Rubik"), "Arial Hebrew", "Noto Sans Hebrew", sans-serif;
   letter-spacing: 0;
   padding: 0 4px 8px;
   border-bottom: 1px solid var(--border, #dde8f2);
@@ -1326,12 +1418,19 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
 }
 .vilna-masechet { font-weight: 700; }
 .vilna-daf-ref { font-weight: 700; opacity: .9; }
-.vilna-body { position: relative; width: 100%; }
 
-/* One region = one band of the page; its blocks are absolutely placed in px. */
+/* Page canvas: relative so absolute .vl lines position correctly */
+.vilna-body {
+  position: relative;
+  width: 100%;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
 .vilna-region {
   position: relative;
-  width: var(--vilna-w, 940px);
+  width: var(--vilna-w, 720px);
   overflow: visible;
 }
 .vb {
@@ -1340,18 +1439,36 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
   box-sizing: border-box;
 }
 
-/* Every line is explicit: no browser wrapping, exact per-line word-spacing from the layout. */
+/*
+ * Each .vl is one measured line from shas_json (absolute left/top/width from vilna.js).
+ * JS sets inline: letter-spacing, word-spacing, font-size, transform.
+ * CSS must NOT zero letter-spacing or it fights the end-margin lock.
+ */
 .vl {
   white-space: nowrap;
+  /* Must stay visible: Rubik is wider than the PDF face; JS pads the box
+     and micro-scales, but final glyphs still need room past the measured edge.
+     Parent .vilna-body keeps the page border clean with overflow:hidden. */
   overflow: visible;
-  letter-spacing: 0;
-  text-align: justify;
-  text-align-last: justify;
+  box-sizing: border-box;
+  direction: rtl;
+  text-align: right;          /* RTL start = right edge of the box */
+  text-align-last: right;
+  /* progressive enhancement where supported (Firefox, new Chromium) */
+  text-justify: inter-character;
+  /* do not set letter-spacing or word-spacing here — vilna.js owns them per line */
 }
+.vl.role-gemara,
+.vl.role-rashi,
+.vl.role-tosafos {
+  /* face comes from inline style set by vilna.js (sidebar font picker) */
+  font-family: inherit;
+}
+
+/* Legacy band layout hooks (fallback path only) */
 .vb.gemara {
   font: var(--g-font);
   height: auto;
-  letter-spacing: 0;
 }
 .vb.gemara .vl {
   height: var(--g-lh);
@@ -1359,7 +1476,6 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
 }
 .vb.comm {
   font: var(--c-font);
-  letter-spacing: 0;
 }
 .vb.comm .vl {
   height: var(--c-lh);
@@ -1399,18 +1515,64 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
 .vilna-error-msg { font-size: 12.5px; color: #555; margin-bottom: 8px; }
 
 @media print {
+  /* Final print overrides for Vilna — no zoom shrink, keep design width, one amud per page */
+  .viewer.vilna-mode {
+    padding: 0 !important;
+    overflow: visible !important;
+  }
   .vilna-daf {
-    letter-spacing: 0 !important;
     font-size: medium !important;
-    zoom: .75 !important;            /* 948px design width -> fits a ~725px printable page */
+    zoom: 1 !important;
+    /* do not zero letter-spacing — lines need their inline tracking in print too */
+    width: var(--vilna-w, 720px) !important;
+    max-width: 100% !important;
+    margin: 0 auto !important;
+    background: #fff !important;
+    color: #000 !important;
+    box-shadow: none !important;
+    border: none !important;
+    page-break-after: always;
+    break-after: page;
+    page-break-inside: avoid;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  /* fitToWidth scale must not print — unscale for paper */
+  .vilna-daf[style*="scale"] {
     transform: none !important;
   }
-  .vilna-region {
-    page-break-inside: avoid;
-    position: relative !important;
+  .vilna-daf:last-of-type {
+    page-break-after: auto;
+    break-after: auto;
   }
-  .vb { position: absolute !important; }
-  .vilna-daf { background: transparent; color: #000; }
+  .vilna-region {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    position: relative !important;
+    overflow: visible !important;
+  }
+  .vb {
+    position: absolute !important;
+    overflow: visible !important;
+  }
+  .vl {
+    overflow: visible !important;
+    white-space: nowrap !important;
+    /* keep JS inline letter-spacing / word-spacing in print */
+  }
+  .vilna-body {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+  .vilna-debug { display: none !important; }
+  .vilna-daf-header {
+    page-break-after: avoid;
+    break-after: avoid;
+  }
+  @page {
+    margin: 6mm;
+  }
 }
 </style>
 <style id="dyn"></style>
@@ -1465,8 +1627,15 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
             <div class="row-sub">Bundled fonts load automatically</div>
           </div>
         </div>
-        <select id="font-picker"><option value="UserFont_Dyslex_Kriyah">Dyslex-Kriyah (Default)</option><option value="Rubik">Rubik</option></select>
+        <select id="font-picker">
+          <option value="UserFont_Dyslex_Kriyah">Dyslex-Kriyah (Default)</option>
+          <option value="Rubik">Rubik</option>
+          <option value="Frank Ruhl Libre">Frank Ruhl Libre</option>
+          <option value="Noto Sans Hebrew">Noto Sans Hebrew</option>
+          <option value="David Libre">David Libre</option>
+        </select>
         <div class="status" id="status-fonts">Default font active</div>
+        <div class="row-sub" style="margin-top:6px">Applies to Tanach and Vilna daf. Bundled fonts in ./fonts load automatically.</div>
       </div>
 <!-- Letter size -->
       <div class="row" id="row-size">
@@ -1527,11 +1696,25 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
               <button data-m="char">Niqqud only</button>
             </div>
             <div>
-              <div class="op-top"><span>Opacity</span><span id="nk-op-val">60%</span></div>
-              <input type="range" id="nk-op" min="10" max="100" value="60">
+              <div class="op-top"><span>Opacity</span><span id="nk-op-val">50%</span></div>
+              <input type="range" id="nk-op" min="10" max="100" value="50">
             </div>
           </div>
           <div id="nk-rows"></div>
+          <!-- Advanced switch at the bottom — turns on the 4 extra options -->
+          <div class="nk-adv-footer">
+            <label class="nk-adv-switch-row" for="nk-advanced">
+              <div class="row-body">
+                <div class="row-title">Advanced distinctions</div>
+                <div class="row-sub">Kamatz katan · ḥatafim</div>
+              </div>
+              <div class="switch">
+                <input type="checkbox" id="nk-advanced">
+                <span class="track"></span>
+              </div>
+            </label>
+            <div id="nk-adv-rows" class="nk-adv-rows" hidden></div>
+          </div>
         </div>
       </div>
 <!-- Shoresh Highlight -->
@@ -1540,7 +1723,7 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
           <div class="row-icon i-purple">🌱</div>
           <div class="row-body">
             <div class="row-title">Shoresh Highlight</div>
-            <div class="row-sub">Search a root, see it in the text</div>
+            <div class="row-sub">Approximate root match (heuristic)</div>
           </div>
           <div class="switch">
             <input type="checkbox" id="sh-on">
@@ -1565,13 +1748,13 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
               <span>Shoresh colour</span>
             </div>
             <div class="seg" id="sh-mode">
-              <button class="active" data-m="bar">Underline</button>
+              <button data-m="bar">Underline</button>
               <button data-m="char">Letters</button>
-              <button data-m="word">Whole word</button>
+              <button class="active" data-m="word">Whole word</button>
             </div>
             <div>
-              <div class="op-top"><span>Opacity</span><span id="sh-op-val">100%</span></div>
-              <input type="range" id="sh-op" min="10" max="100" value="100">
+              <div class="op-top"><span>Opacity</span><span id="sh-op-val">50%</span></div>
+              <input type="range" id="sh-op" min="10" max="100" value="50">
             </div>
             <div class="note">Matches words built on that root (prefixes, suffixes, weak letters allowed).</div>
           </div>
@@ -1604,12 +1787,12 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
               <button class="btn off" id="tp-all-off">✕ All off</button>
             </div>
             <div class="seg" id="tp-mode">
-              <button class="active" data-m="mark">Marks only</button>
-              <button data-m="char">Whole word</button>
+              <button data-m="mark">Marks only</button>
+              <button class="active" data-m="char">Whole word</button>
             </div>
             <div>
-              <div class="op-top"><span>Opacity</span><span id="tp-op-val">100%</span></div>
-              <input type="range" id="tp-op" min="10" max="100" value="100">
+              <div class="op-top"><span>Opacity</span><span id="tp-op-val">50%</span></div>
+              <input type="range" id="tp-op" min="10" max="100" value="50">
             </div>
           </div>
           <div id="tp-rows"></div>
@@ -1664,7 +1847,6 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
       </details>
       <button class="btn" id="ch-prev" title="Previous chapter" aria-label="Previous">◀</button>
       <button class="btn" id="ch-next" title="Next chapter" aria-label="Next">▶</button>
-      <button class="btn" id="btn-tools" title="Word &amp; root search" aria-label="Search">🔍</button>
       <div class="sp"></div>
       <div id="corpus-tools" class="tanach-tools">
         <span id="range-tools" class="range-tools" data-why="">
@@ -1698,8 +1880,15 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
             <div class="empty-sub">Pick a section and book above. On Tanach you can set a pasuk range and toggle Translation or Rashi.</div>
           </div>
         </div>
-        <div class="preview-load-bar" id="preview-load-bar" hidden>
-          <button type="button" class="btn btn-full-preview" id="btn-full-preview">📖 Load Full Preview</button>
+        <div class="preview-load-bar" id="preview-load-bar" role="status" hidden>
+          <span class="preview-note" title="Only the first portion is rendered on screen, so word and root search cover just this slice. Print opens the complete text.">
+            <span class="preview-badge">Preview only</span>
+            <span class="preview-sub">Showing the first part of the text</span>
+          </span>
+          <button type="button" class="btn-full-preview" id="btn-full-preview">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="7" rx="1"/></svg>
+            Print full text
+          </button>
         </div>
       </main>
 

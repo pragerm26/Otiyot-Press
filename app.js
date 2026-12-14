@@ -1,7 +1,8 @@
 // Otiyot+ Press — app logic. Plain JS, runs from file:// in Chrome/Edge.
 
 /* ───────── Pure logic (no DOM) ───────── */
-const NIKUD = [
+// Base niqqud always shown in the main panel
+const NIKUD_BASE = [
   { k: 'shva_na',   n: 'Shva Na',   c: '#cc0000', m: '\u05B0' },
   { k: 'shva_nach', n: 'Shva Nach', c: '#ff88aa', m: '\u05B0' },
   { k: 'hiriq',     n: 'Hiriq',     c: '#ff9900', m: '\u05B4' },
@@ -13,6 +14,14 @@ const NIKUD = [
   { k: 'kubutz',    n: 'Kubutz',    c: '#9900ff', m: '\u05BB' },
   { k: 'dagesh',    n: 'Dagesh',    c: '#ff00ff', m: '\u05BC' }
 ];
+// Advanced distinctions — only appear in the Advanced dropdown
+const NIKUD_ADV = [
+  { k: 'kamatz_katan', n: 'Kamatz Katan', c: '#1a5276', m: '\u05B8' }, // same mark; split by heuristic
+  { k: 'hataf_patach', n: 'Ḥataf Patach', c: '#4caf50', m: '\u05B2' },
+  { k: 'hataf_segol',  n: 'Ḥataf Segol',  c: '#8bc34a', m: '\u05B1' },
+  { k: 'hataf_kamatz', n: 'Ḥataf Kamatz', c: '#009688', m: '\u05B3' }
+];
+const NIKUD = [...NIKUD_BASE, ...NIKUD_ADV];
 const TROPES = [
   { k: 'etnachta',   n: 'Etnachta',    c: '#e5484d', m: '\u0591' },
   { k: 'segol_t',    n: 'Segol',       c: '#ff6d00', m: '\u0592' },
@@ -21,29 +30,41 @@ const TROPES = [
   { k: 'zaqef_g',    n: 'Zaqef Gadol', c: '#cccc00', m: '\u0595' },
   { k: 'tipcha',     n: 'Tipcha',      c: '#00cc00', m: '\u0596' },
   { k: 'revia',      n: 'Revia',       c: '#29abe2', m: '\u0597' },
+  { k: 'ole',        n: 'Ole',         c: '#c45c26', m: '\u0598' },
   { k: 'pashta',     n: 'Pashta',      c: '#6fa8dc', m: '\u0599' },
   { k: 'yetiv',      n: 'Yetiv',       c: '#6aa84f', m: '\u059A' },
   { k: 'tevir',      n: 'Tevir',       c: '#9900ff', m: '\u059B' },
   { k: 'geresh',     n: 'Geresh',      c: '#ff00ff', m: '\u059C' },
+  { k: 'geresh_m',   n: 'Geresh M.',   c: '#d500f9', m: '\u059D' },
   { k: 'gershayim',  n: 'Gershayim',   c: '#e8b840', m: '\u059E' },
+  { k: 'qarney',     n: 'Qarney Para', c: '#795548', m: '\u059F' },
   { k: 'telisha_g',  n: 'Telisha G.',  c: '#6f42c1', m: '\u05A0' },
   { k: 'pazer',      n: 'Pazer',       c: '#00bcd4', m: '\u05A1' },
+  { k: 'atnah_h',    n: 'Atnah Haf.',  c: '#e91e63', m: '\u05A2' },
   { k: 'munach',     n: 'Munach',      c: '#a3d977', m: '\u05A3' },
   { k: 'mahpach',    n: 'Mahpach',     c: '#ff88aa', m: '\u05A4' },
   { k: 'mercha',     n: 'Mercha',      c: '#cc0000', m: '\u05A5' },
+  { k: 'mercha_k',   n: 'Mercha Kef.', c: '#b71c1c', m: '\u05A6' },
   { k: 'darga',      n: 'Darga',       c: '#555555', m: '\u05A7' },
   { k: 'qadma',      n: 'Qadma',       c: '#0000ff', m: '\u05A8' },
   { k: 'telisha_q',  n: 'Telisha Q.',  c: '#999999', m: '\u05A9' },
+  { k: 'yerach',     n: 'Yerach',      c: '#607d8b', m: '\u05AA' },
+  { k: 'ole_v',      n: 'Ole veYored', c: '#ff5722', m: '\u05AB' },
+  { k: 'iluy',       n: 'Iluy',        c: '#009688', m: '\u05AC' },
+  { k: 'dehi',       n: 'Dehi',        c: '#3f51b5', m: '\u05AD' },
   { k: 'zarqa',      n: 'Zarqa',       c: '#0d2340', m: '\u05AE' }
 ];
 const MARK_KEY = {
-  '\u05B1': 'segol', '\u05B2': 'patach', '\u05B3': 'kamatz', '\u05B4': 'hiriq', '\u05B5': 'tsere',
+  '\u05B1': 'hataf_segol', '\u05B2': 'hataf_patach', '\u05B3': 'hataf_kamatz',
+  '\u05B4': 'hiriq', '\u05B5': 'tsere',
   '\u05B6': 'segol', '\u05B7': 'patach', '\u05B8': 'kamatz', '\u05C7': 'kamatz',
   '\u05B9': 'holam', '\u05BA': 'holam', '\u05BB': 'kubutz', '\u05BC': 'dagesh'
 };
 const TROPE_KEY = Object.fromEntries(TROPES.map(t => [t.m, t.k]));
-const LONG = new Set(['tsere', 'kamatz', 'holam']);
+const LONG = new Set(['tsere', 'kamatz', 'holam']); // kamatz_katan is short, so deliberately excluded
 const FINAL = { 'ך': 'כ', 'ם': 'מ', 'ן': 'נ', 'ף': 'פ', 'ץ': 'צ' };
+/** When true, clusterKeys splits kamatz → kamatz / kamatz_katan via the closed-syllable heuristic. */
+let useAdvancedNikud = false;
 const normRoot = s => [...s].map(c => FINAL[c] || c).join('');
 const WORD_RE = /(?:[\u05D0-\u05EA][\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7]*)+/g;
 const CL_RE = /([\u05D0-\u05EA])([\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7]*)/g;
@@ -54,35 +75,101 @@ const stripMarks = s => s.replace(/[\u0591-\u05C7]/g, '');
 
 function clusters(word) { return [...word.matchAll(CL_RE)].map(m => ({ b: m[1], marks: [...m[2]] })); }
 
+/**
+ * Classic 5 rules for sheva na (mobile), plus one high-frequency Tanakh special case.
+ * 1. Beginning of the word.
+ * 2. First of two consecutive shevas → nach; second of two consecutive shevas → na.
+ * 3. Under the first of two consecutive identical letters (e.g. הִלְּלוּ).
+ * 4. After a long vowel (tsere / kamatz gadol / holam) or shuruk.
+ * 5. (covered by 2) + the special וַיְ / וַיְ pattern which is extremely common.
+ * Final sheva is always nach.
+ */
 function shvaKey(cl, i) {
   const sv = j => cl[j] && cl[j].marks.includes('\u05B0');
+  // Rule 1: beginning of word
   if (i === 0) return 'shva_na';
+  // Final sheva, or first of two consecutive shevas → nach
   if (i === cl.length - 1 || sv(i + 1)) return 'shva_nach';
+  // Rule 3: two consecutive identical letters → sheva under the first is na
+  if (cl[i + 1] && cl[i].b === cl[i + 1].b) return 'shva_na';
+  // Rule 2 (second half): previous letter also has sheva → this one is na
   if (sv(i - 1)) return 'shva_na';
   const p = cl[i - 1];
-  const pk = p.marks.map(m => MARK_KEY[m]).find(k => k && k !== 'dagesh');
+  const pk = p.marks.map(m => MARK_KEY[m]).find(k => k && k !== 'dagesh' && k !== 'kamatz_katan');
+  // Special high-frequency case: וַיְהִי / וַיְדַבֵּר etc. — the yod sheva is na
+  if (p.b === 'ו' && (p.marks.includes('\u05B7') || p.marks.includes('\u05B8')) &&
+      cl[i].b === 'י') return 'shva_na';
+  // Rule 4: after long vowel or shuruk → na
   const shuruk = !pk && p.b === 'ו' && p.marks.includes('\u05BC');
   return (LONG.has(pk) || shuruk) ? 'shva_na' : 'shva_nach';
 }
+
+/**
+ * Approximate kamatz-katan detection (closed syllable heuristic).
+ * A kamatz is treated as katan when the syllable is closed (next letter has no
+ * full vowel of its own). This is the main pedagogical rule; stress is ignored
+ * because reliable stress detection needs full trope analysis. When advanced
+ * mode is off the distinction is never made.
+ */
+function kamatzKey(cl, i) {
+  if (i >= cl.length - 1) return 'kamatz'; // final kamatz stays gadol in this approximation
+  const next = cl[i + 1];
+  // If the next cluster has a full vowel (not just sheva/dagesh), this syllable is open → gadol.
+  // If next has only sheva / dagesh / nothing, the syllable is closed → katan.
+  const nextFull = next.marks.some(m => {
+    const k = MARK_KEY[m];
+    return k && k !== 'dagesh' && k !== 'shva_na' && k !== 'shva_nach';
+  });
+  return nextFull ? 'kamatz' : 'kamatz_katan';
+}
+
 function clusterKeys(cl) {
   cl.forEach((c, i) => {
     let key = null;
-    for (const m of c.marks) { const k = MARK_KEY[m]; if (k && k !== 'dagesh') { key = k; break; } }
+    for (const m of c.marks) {
+      const k = MARK_KEY[m];
+      if (k && k !== 'dagesh') { key = k; break; }
+    }
     if (!key && c.marks.includes('\u05B0')) key = shvaKey(cl, i);
-    if (!key && c.marks.includes('\u05BC')) key = 'dagesh';
+    // Shuruk: וּ (vav + dagesh, no other vowel) → kubutz color, not dagesh
+    if (!key && c.marks.includes('\u05BC')) {
+      key = (c.b === 'ו') ? 'kubutz' : 'dagesh';
+    }
+    if (useAdvancedNikud) {
+      // Advanced: split kamatz → kamatz / kamatz_katan
+      if (key === 'kamatz') key = kamatzKey(cl, i);
+      // ḥatafim keep their own keys (already set via MARK_KEY)
+    } else {
+      // Advanced off: collapse ḥatafim back to their parent vowels
+      if (key === 'hataf_patach') key = 'patach';
+      else if (key === 'hataf_segol') key = 'segol';
+      else if (key === 'hataf_kamatz') key = 'kamatz';
+      // kamatz_katan is never emitted when advanced is off
+    }
     c.key = key;
   });
 }
 
-// Shoresh search: does this consonant string contain `target` as a root? Returns letter indexes or null.
-// Allows prefixes (ו ש ה ב כ ל מ), common suffixes, and extra letters inside the stem.
-// Weak letters (אהוינתמי) are preferred; non-weak extras are allowed but cost more so
-// tight / morphological matches still win (e.g. בראשית → ברא, כתובים → כתב).
-const PRE = new Set([...'ושהבכלמ']);
-const SUF = new Set(['', 'ה', 'ו', 'י', 'כ', 'ם', 'ן', 'ת', 'ים', 'ות', 'הו', 'הם', 'הן', 'ני', 'נו', 'כם', 'כן',
-  'תי', 'תם', 'תן', 'יו', 'יה', 'ינו', 'יהם', 'יהן', 'תיו']);
+// ── Shoresh matching ──────────────────────────────────────────────────────
+// Two layers:
+//   1. Exact form→root index built from Root-Binyan Examples CSV (primary).
+//   2. Improved heuristic subsequence matcher (fallback for unseen forms).
+//
+// The heuristic fixes the old SUF bug (finals were never normalized), tightens
+// scoring, respects prefix order, and adds weak-root patterns (missing first /
+// middle / last radical).
+
+const PRE_LETTERS = new Set([...'ושהבכלמאיתנ']); // + imperfect subject prefixes איתנ
+// Ordered prefixes: ו then ש/כש then article/prep (ה ב כ ל מ). We allow any
+// subset in that relative order, up to 3 letters.
+const SUF_RAW = ['', 'ה', 'ו', 'י', 'כ', 'ם', 'ן', 'ת', 'ים', 'ות', 'הו', 'הם', 'הן',
+  'ני', 'נו', 'כם', 'כן', 'תי', 'תם', 'תן', 'יו', 'יה', 'ינו', 'יהם', 'יהן', 'תיו',
+  'תה', 'תיך', 'תינו', 'תיכם', 'תיהם', 'ך', 'נו', 'כם', 'כן', 'הן'];
+// Normalize finals so ם/ן/ך etc. match the consonant skeleton we store in data-c
+const SUF = new Set(SUF_RAW.map(s => [...s].map(c => FINAL[c] || c).join('')));
 const WEAK = new Set([...'אהוינתמי']);
-const MAX_EXTRA = 5; // was 2 — derived nouns often carry more than two added letters
+const MAX_EXTRA = 2; // tightened from 3 — fewer false positives
+const MAX_SCORE = 10; // reject matches whose best score exceeds this
 function combos(n, L, cb) {
   const idx = [];
   (function go(s) {
@@ -90,61 +177,273 @@ function combos(n, L, cb) {
     for (let i = s; i < n; i++) { idx.push(i); go(i + 1); idx.pop(); }
   })(0);
 }
-const _rootCache = new Map();
-const ROOT_CACHE_MAX = 200000;
-function rootHits(cons, t) {
-  const k = t + '|' + cons;
-  let r = _rootCache.get(k);
-  if (r !== undefined) return r;
-  r = rootHitsRaw(cons, t);
-  if (_rootCache.size >= ROOT_CACHE_MAX) _rootCache.clear();
-  _rootCache.set(k, r);
-  return r;
+
+/** Is the prefix slice a legal ordered prefix sequence? */
+function legalPrefix(pref) {
+  if (!pref) return true;
+  // Canonical order: ו → ש → {ה ב כ ל מ}. Allow כש as a unit (כ before ש is ok
+  // when they form the compound relative). Reject pure repeats (ללל) and letters
+  // outside the prefix set.
+  const order = { 'ו': 0, 'א': 0, 'י': 0, 'ת': 0, 'נ': 0, 'ש': 1, 'ה': 2, 'ב': 2, 'כ': 2, 'ל': 2, 'מ': 2 };
+  let last = -1;
+  let seen = new Set();
+  for (let i = 0; i < pref.length; i++) {
+    const c = pref[i];
+    if (!PRE_LETTERS.has(c)) return false;
+    // Special: כש compound — treat as a single unit at the ש level
+    if (c === 'כ' && i + 1 < pref.length && pref[i + 1] === 'ש') {
+      if (last > 1) return false;
+      last = 1;
+      seen.add('כ'); seen.add('ש');
+      i++; // skip the ש
+      continue;
+    }
+    const o = order[c] ?? 9;
+    if (o < last) return false;
+    // No pure repeated prefix letter (לל, ממ) except inside כש handled above
+    if (seen.has(c) && o === last) return false;
+    seen.add(c);
+    last = o;
+  }
+  return true;
 }
-function rootHitsRaw(cons, t) {
+
+/**
+ * Classify a root into traditional weak categories based on its letters.
+ * Only these categories generate dropped-radical variants — strong roots never do.
+ */
+function weakClasses(t) {
+  const cls = new Set();
+  if (t.length < 3) return cls;
+  const a = t[0], b = t[1], c = t[t.length - 1];
+  if (a === 'נ') cls.add('pn');           // פ"נ
+  if (a === 'י' || a === 'ו') cls.add('py'); // פ"י / פ"ו
+  if (t.length === 3 && (b === 'ו' || b === 'י')) cls.add('ay'); // ע"ו / ע"י
+  if (c === 'ה' || c === 'א') cls.add('lh'); // ל"ה / ל"א
+  if (t.length === 3 && b === c) cls.add('aa'); // ע"ע
+  return cls;
+}
+
+/**
+ * Weak-root patterns: ONLY for roots that actually have the relevant weak letter.
+ * Strong roots return null immediately. Returns letter indexes into `cons` or null.
+ */
+function weakRootHits(cons, t) {
+  const cls = weakClasses(t);
+  if (!cls.size) return null; // strong root — no dropped-radical variants
+
+  const variants = [];
+  // פ"נ / פ"י: drop first radical
+  if (cls.has('pn') || cls.has('py')) variants.push(t.slice(1));
+  // ע"ו / ע"י: drop middle
+  if (cls.has('ay') && t.length === 3) variants.push(t[0] + t[2]);
+  // ל"ה / ל"א: drop last
+  if (cls.has('lh')) variants.push(t.slice(0, -1));
+  // ע"ע: doubled ayin → two-letter form
+  if (cls.has('aa')) variants.push(t[0] + t[1]);
+
+  let best = null, bs = 1e9;
+  for (const raw of variants) {
+    const v = normRoot(raw); // cons is always final-normalized
+    if (v.length < 2) continue;
+    const hit = rootHitsHeuristic(cons, v, /*allowWeak*/ false);
+    if (!hit) continue;
+    // 2-letter weak stubs: require that after stripping one prefix letter,
+    // the remaining stem is exactly the stub (or stub + one weak letter).
+    // This kills פלא/אבן/פלט false positives while keeping יפל/קם/סב.
+    if (v.length === 2) {
+      const hitSet = new Set(hit);
+      // Strip the longest legal prefix that isn't part of the highlight (up to 2 letters: ו+י etc.)
+      let start = 0;
+      for (let len = Math.min(2, cons.length); len >= 1; len--) {
+        const pref = cons.slice(0, len);
+        const prefIdx = Array.from({length: len}, (_, i) => i);
+        if (prefIdx.every(i => !hitSet.has(i)) && legalPrefix(pref)) { start = len; break; }
+      }
+      // Prefer longer suffix strip first. Only strip if remaining span stays ≥ stub length.
+      let end = cons.length;
+      if (end - start > v.length && end >= 2 && SUF.has(cons.slice(end - 2)) && !hitSet.has(end - 1) && !hitSet.has(end - 2)) end -= 2;
+      else if (end - start > v.length && SUF.has(cons.slice(end - 1)) && !hitSet.has(end - 1)) end--;
+      const leftover = [];
+      for (let i = start; i < end; i++) if (!hitSet.has(i)) leftover.push(cons[i]);
+      if (leftover.length > 0) continue;
+      // Form must be short (≤4) or carry a verbal subject prefix (י ת נ ו).
+      // Blocks תפלה/נפל (ת is prefix but form has leftover radical feel via length+ה).
+      if (cons.length > 4) continue;
+      if (cons.length === 4 && start === 1 && cons[0] === 'ת' && cons[3] === 'ה') continue; // ת…ה pattern (תפלה)
+      if (cons.length === 3 && start === 1 && !'יתנו'.includes(cons[0])) continue;
+    }
+    const sc = 20 + (3 - v.length) * 2 + (v.length === 2 ? 5 : 0);
+    if (sc < bs) { bs = sc; best = hit; }
+  }
+  return best;
+}
+
+/**
+ * Core heuristic: ordered-prefix + normalized-suffix + subsequence with scoring.
+ * Returns letter indexes into `cons` or null.
+ */
+function rootHitsHeuristic(cons, t, allowWeak = true) {
+  t = normRoot(t);
   const n = cons.length, L = t.length;
-  if (L < 2 || L > 5 || n < L) return null;
-  // Quick reject: the target letters must appear in order inside the word, or no match is possible.
-  { let j = 0; for (let i = 0; i < n && j < L; i++) if (cons[i] === t[j]) j++; if (j < L) return null; }
+  if (L < 2 || L > 5 || n < 2) return null;
+
+  // Quick reject: target letters must appear in order somewhere
+  { let j = 0; for (let i = 0; i < n && j < L; i++) if (cons[i] === t[j]) j++; if (j < L) {
+    // Full subsequence impossible — try weak-root patterns
+    return allowWeak ? weakRootHits(cons, t) : null;
+  }}
+
   let best = null, bs = 1e9;
   for (let p = 0; p <= 3 && p < n; p++) {
-    if (p > 0 && !PRE.has(cons[p - 1])) break;
-    for (let s = 0; s <= 4 && n - s - p >= L; s++) {
+    const pref = cons.slice(0, p);
+    if (!legalPrefix(pref)) continue;
+    for (let s = 0; s <= 5 && n - s - p >= 2; s++) {
       if (!SUF.has(cons.slice(n - s))) continue;
       const stem = cons.slice(p, n - s);
       const extra = stem.length - L;
-      if (extra > MAX_EXTRA) continue;
-      // Fast path: exact match (no extras)
+      if (extra < 0 || extra > MAX_EXTRA) continue;
+
       if (extra === 0) {
         if (stem === t) {
-          const sc = p + s;
-          if (sc < bs) { bs = sc; best = Array.from({length: L}, (_, i) => i + p); }
+          const sc = p + s; // prefer fewer affixes
+          if (sc < bs) { bs = sc; best = Array.from({ length: L }, (_, i) => i + p); }
         }
         continue;
       }
       combos(stem.length, L, idx => {
         if (idx.some((si, j) => stem[si] !== t[j])) return;
-        // Prefer weak extras; still allow non-weak (score them higher)
         let nonWeak = 0;
+        const extras = [];
         for (let i = 0; i < stem.length; i++) {
-          if (!idx.includes(i) && !WEAK.has(stem[i])) nonWeak++;
+          if (!idx.includes(i)) {
+            extras.push(stem[i]);
+            if (!WEAK.has(stem[i])) nonWeak++;
+          }
         }
-        const sc = extra * 2 + nonWeak * 4 + p + s;
+        // No affix (p=0,s=0) + internal extras: only allow if every extra is ו/י
+        // sitting between radicals (hollow-verb pattern). Blocks בינה/בנה, כתר/כתב.
+        if (p === 0 && s === 0 && extras.length > 0) {
+          // Only a single ו between radicals is a plausible hollow-verb infix.
+          // Blocks בינה/בנה (י), כתר/כתב (ר is already nonWeak), etc.
+          if (!(extras.length === 1 && extras[0] === 'ו')) return;
+        }
+        const sc = extra * 3 + nonWeak * 6 + p + s;
         if (sc < bs) { bs = sc; best = idx.map(i => i + p); }
       });
     }
   }
-  return best;
+  if (best && bs <= MAX_SCORE) return best;
+  return allowWeak ? weakRootHits(cons, t) : null;
+}
+
+// ── Exact form→root index (from Root-Binyan Examples) ─────────────────────
+/** Map: normalized consonant skeleton → Set of root strings */
+const formRootIndex = new Map();
+/** Map: root → Set of normalized forms that realize it (for suggestions / stats) */
+const rootFormIndex = new Map();
+
+function indexForm(formCons, root) {
+  if (!formCons || formCons.length < 2 || !root || root.length < 2) return;
+  let set = formRootIndex.get(formCons);
+  if (!set) { set = new Set(); formRootIndex.set(formCons, set); }
+  set.add(root);
+  let rs = rootFormIndex.get(root);
+  if (!rs) { rs = new Set(); rootFormIndex.set(root, rs); }
+  rs.add(formCons);
+}
+
+/**
+ * Strip OSHB-style word_text (may contain / for morpheme boundaries and niqqud)
+ * down to a pure consonant skeleton compatible with data-c.
+ */
+function formToCons(wordText) {
+  if (!wordText) return '';
+  // Drop everything after the first space (verse noise), split on / (morpheme boundary)
+  const core = wordText.split(/\s+/)[0];
+  // Join morphemes, strip niqqud + cantillation + maqaf, normalize finals
+  const letters = [...core.replace(/\//g, '')]
+    .filter(c => c >= '\u05D0' && c <= '\u05EA')
+    .map(c => FINAL[c] || c);
+  return letters.join('');
+}
+
+const _rootCache = new Map();
+const ROOT_CACHE_MAX = 200000;
+
+/**
+ * Primary entry point. Returns letter indexes into `cons` for highlighting, or null.
+ * Prefers exact index hits; falls back to improved heuristic.
+ */
+function rootHits(cons, t) {
+  if (!cons || !t || t.length < 2) return null;
+  t = normRoot(t);
+  const k = t + '|' + cons;
+  let r = _rootCache.get(k);
+  if (r !== undefined) return r;
+
+  // 1. Exact index: form is known to realize this root
+  const roots = formRootIndex.get(cons);
+  if (roots && roots.has(t)) {
+    // Prefer full-root subsequence highlight; if a radical dropped (ויבן/בנה),
+    // fall through to weak/heuristic so we still light the letters that remain.
+    r = highlightIndexes(cons, t);
+    if (r) {
+      _rootCache.set(k, r);
+      return r;
+    }
+    // Index confirmed the form — try weak highlight, then heuristic
+    r = weakRootHits(cons, t) || rootHitsHeuristic(cons, t, false);
+    if (r) {
+      _rootCache.set(k, r);
+      return r;
+    }
+    // Last resort: light every letter that belongs to the root (any order subset)
+    r = highlightIndexesLoose(cons, t);
+    _rootCache.set(k, r);
+    return r;
+  }
+
+  // 2. Heuristic fallback (includes gated weak patterns)
+  r = rootHitsHeuristic(cons, t, true);
+  if (_rootCache.size >= ROOT_CACHE_MAX) _rootCache.clear();
+  _rootCache.set(k, r);
+  return r;
+}
+
+/** Pick letter indexes in `cons` that realize `t` as a subsequence (leftmost greedy). */
+function highlightIndexes(cons, t) {
+  const idx = [];
+  let j = 0;
+  for (let i = 0; i < cons.length && j < t.length; i++) {
+    if (cons[i] === t[j]) { idx.push(i); j++; }
+  }
+  return j === t.length ? idx : null;
+}
+
+/** Highlight every consonant in `cons` that appears in `t` (multiset, left-to-right).
+ *  Used only when the index confirmed the form but no ordered subsequence exists
+ *  (should be rare after weak patterns). Never invents letters. */
+function highlightIndexesLoose(cons, t) {
+  const need = new Map();
+  for (const c of t) need.set(c, (need.get(c) || 0) + 1);
+  const idx = [];
+  for (let i = 0; i < cons.length; i++) {
+    const n = need.get(cons[i]) || 0;
+    if (n > 0) { idx.push(i); need.set(cons[i], n - 1); }
+  }
+  return idx.length ? idx : null;
 }
 
 const _wordCache = new Map();
 const WORD_CACHE_MAX = 80000;
 function wordHTML(word) {
-  let h = _wordCache.get(word);
+  const cacheKey = (useAdvancedNikud ? '1|' : '0|') + word;
+  let h = _wordCache.get(cacheKey);
   if (h !== undefined) return h;
   h = wordHTMLRaw(word);
   if (_wordCache.size >= WORD_CACHE_MAX) _wordCache.clear();
-  _wordCache.set(word, h);
+  _wordCache.set(cacheKey, h);
   return h;
 }
 function wordHTMLRaw(word) {
@@ -156,17 +455,33 @@ function wordHTMLRaw(word) {
   const letterSpans = cl.map(c => {
     const tropKeys = c.marks.filter(m => TROPE_RE.test(m)).map(m => TROPE_KEY[m]).filter(Boolean);
     tropKeys.forEach(k => wordTropes.add(k));
-    const inner = c.b + c.marks.map(m => {
-      if (TROPE_RE.test(m)) {
-        const tk = TROPE_KEY[m];
-        return tk ? `<span class="tr k-${tk}">${m}</span>` : `<span class="tr">${m}</span>`;
-      }
-      const k = m === '\u05B0' ? (c.key && c.key.startsWith('shva') ? c.key : null) : MARK_KEY[m];
-      return k ? `<span class="nk k-${k}">${m}</span>` : m;
-    }).join('');
-    // Keep per-letter tp- classes for the old "letter" look if ever needed; main highlight now lives on .w
+    // Full slice = base + all marks as ONE text node (font anchors marks correctly).
+    // Otiyot+ overlay technique — Chrome paints combining marks with the base letter's
+    // colour, so marks cannot be coloured by wrapping them alone:
+    //   .nk-full  letter+all marks (coloured bottom layer)
+    //   .top-nv   letter + tropes + shin/sin (no vowels) — ink top for Niqqud-only
+    //   .top-nt   letter + vowels + shin/sin (no tropes) — ink top for Trope marks-only
+    // CSS picks which top layer is visible; block/word modes hide both.
+    const slice = c.b + c.marks.join('');
+    let topNv = c.b; // no vowels
+    let topNt = c.b; // no tropes
+    for (const m of c.marks) {
+      if (TROPE_RE.test(m) || m === '\u05C1' || m === '\u05C2' || m === '\u05BF') topNv += m;
+      if (!TROPE_RE.test(m)) topNt += m;
+    }
     const tpClass = tropKeys.length ? ' tp' + tropKeys.map(k => ' tp-' + k).join('') : '';
-    return `<span class="c${c.key ? ' k-' + c.key : ''}${tpClass}">${inner}</span>`;
+    const keyClass = c.key ? ' k-' + c.key : '';
+    // Holam / shuruk on ו: colour the whole letter (Otiyot+ isColoredVav) — no niqqud overlay
+    const colorWhole = c.b === 'ו' && (c.key === 'holam' || c.key === 'kubutz');
+    const needOb = (c.key && !colorWhole) || tropKeys.length;
+    if (!needOb) {
+      return `<span class="c${keyClass}${tpClass}">${slice}</span>`;
+    }
+    return `<span class="c ob${keyClass}${tpClass}">` +
+      `<span class="nk-full">${slice}</span>` +
+      `<span class="top top-nv" aria-hidden="true">${topNv}</span>` +
+      `<span class="top top-nt" aria-hidden="true">${topNt}</span>` +
+      `</span>`;
   }).join('');
   const wordTpClass = wordTropes.size ? ' tp' + [...wordTropes].map(k => ' tp-' + k).join('') : '';
   return `<span class="w${wordTpClass}" data-c="${cons}">` + letterSpans + '</span>';
@@ -175,7 +490,7 @@ function wordHTMLRaw(word) {
 const _textHtmlCache = new Map();
 const TEXT_HTML_CACHE_MAX = 4000;
 function textHTML(t) {
-  const key = t;
+  const key = (useAdvancedNikud ? '1|' : '0|') + t;
   let hit = _textHtmlCache.get(key);
   if (hit !== undefined) return hit;
   let out = '', last = 0;
@@ -386,13 +701,24 @@ function toSiddurChapters(node, path = [], depth = 0) {
 }
 
 const cleanVerse = s => s
+  .replace(/<br\s*\/?>/gi, ' ')          // preserve word separation across <br>
+  .replace(/<sup[^>]*>[\s\S]*?<\/sup>/gi, '') // drop footnote markers/text
+  // Ketiv/qere: keep qere (reading) and drop ketiv when both are present
+  .replace(/<span[^>]*class="[^"]*mam-kq[^"]*"[^>]*>[\s\S]*?<span[^>]*class="[^"]*ketiv[^"]*"[^>]*>[\s\S]*?<\/span>[\s\S]*?<span[^>]*class="[^"]*qere[^"]*"[^>]*>([\s\S]*?)<\/span>[\s\S]*?<\/span>/gi, '$1')
+  .replace(/<span[^>]*class="[^"]*qere[^"]*"[^>]*>([\s\S]*?)<\/span>/gi, '$1')
+  .replace(/<span[^>]*class="[^"]*ketiv[^"]*"[^>]*>[\s\S]*?<\/span>/gi, '')
   .replace(/<[^>]*>/g, '')
   .replace(/&nbsp;|&thinsp;/g, ' ')
   .replace(/&amp;/g, '&')
+  .replace(/&quot;/g, '"')
+  .replace(/&#39;|&apos;/g, "'")
+  .replace(/&lt;/g, '<')
+  .replace(/&gt;/g, '>')
   // Parasha markers: placeholders survive textHTML escaping, then become gap spans
   // {פ} = petucha (open) → four-finger-sized gap; {ס} = setuma (closed) → smaller gap
   .replace(/\{פ\}/g, '§PETUCHA§')
   .replace(/\{ס\}/g, '§SETUMA§')
+  .replace(/\s+/g, ' ')
   .trim();
 
 /**
@@ -428,9 +754,20 @@ function splitDibbur(plain) {
 function commentaryHTML(raw, opts = {}) {
   const pieces = Array.isArray(raw) ? raw.filter(Boolean) : [raw];
   return pieces.map(p => {
-    const plain = cleanVerse(String(p));
+    const src = String(p || '');
+    // Prefer explicit <b>…</b> as dibbur when present in the source
+    const boldMatch = src.match(/^[\s\S]{0,20}?<b[^>]*>([\s\S]+?)<\/b>\s*([\s\S]*)$/i);
+    let plain, dh, rest;
+    if (boldMatch && boldMatch[1].trim()) {
+      dh = cleanVerse(boldMatch[1]);
+      rest = cleanVerse(boldMatch[2] || '');
+      plain = dh + (rest ? ' ' + rest : '');
+    } else {
+      plain = cleanVerse(src);
+      if (!plain) return '';
+      ({ dh, rest } = splitDibbur(plain));
+    }
     if (!plain) return '';
-    const { dh, rest } = splitDibbur(plain);
     if (!dh) {
       // No clear dibbur — still enlarge first word for Tosafot
       let body = textHTML(plain);
@@ -509,13 +846,24 @@ const $ = id => document.getElementById(id);
 const DYSLEX_FONT = 'UserFont_Dyslex_Kriyah';
 const newProfile = () => ({
   content: 'full', font: DYSLEX_FONT, ls: 0, fs: 12,
-  nk: { on: true, mode: 'block', op: 60, keys: Object.fromEntries(NIKUD.map(n => [n.k, { on: true, color: n.c }])) },
-  sh: { on: false, mode: 'bar', op: 100, color: '#e8b840', root: '' },
-  tp: { on: false, mode: 'mark', op: 100, keys: Object.fromEntries(TROPES.map(t => [t.k, { on: true, color: t.c }])) }
+  // Opacity is per mode everywhere:
+  //   block / whole-word / underline  → op    (default 50%)
+  //   marks-only / letters            → *Op   (default 100%)
+  nk: { on: true, mode: 'block', op: 50, charOp: 100, advanced: false,
+        keys: Object.fromEntries(NIKUD.map(n => [n.k, { on: true, color: n.c }])) },
+  // Shoresh: underline (barOp) 100%, whole-word (op) 50%, letters (charOp) 100%
+  sh: { on: false, mode: 'word', op: 50, barOp: 100, charOp: 100, color: '#e8b840', root: '' },
+  tp: { on: false, mode: 'char', op: 50, markOp: 100, keys: Object.fromEntries(TROPES.map(t => [t.k, { on: true, color: t.c }])) }
 });
 const profiles = { R: newProfile(), L: newProfile() };
 let side = 'R', tikkun = false;
 const P = () => profiles[side];
+/** Active opacity for the current mode of each feature. */
+const nkOp = p => (p.nk.mode === 'char' ? (p.nk.charOp ?? 100) : p.nk.op);
+const shOp = p => p.sh.mode === 'char' ? (p.sh.charOp ?? 100)
+  : p.sh.mode === 'bar' ? (p.sh.barOp ?? 100)
+  : p.sh.op;
+const tpOp = p => (p.tp.mode === 'mark' ? (p.tp.markOp ?? 100) : p.tp.op);
 let library = { tanach: [], mishna: [], gemara: [], siddur: [] }, chapters = [], corpus = 'tanach', rootRows = [], rootOcc = new Map(), fonts = [];
 let libraryMode = null;
 /** Map of book title → FileSystemFileHandle for Rashi Hebrew (folder-picker / offline mode) */
@@ -552,6 +900,13 @@ function toast(msg, kind = '') {
 }
 const showFolderFallback = () => { /* folder picker removed — library is always ./texts */ };
 const mix = (c, op) => `color-mix(in srgb, ${c} ${op}%, transparent)`;
+/** Hex + 0–100 opacity → rgba() (Otiyot+ style; more reliable on marks than color-mix alone). */
+function hexToRgba(hex, op) {
+  const h = String(hex || '').replace('#', '');
+  if (h.length < 6) return hex;
+  const r = parseInt(h.slice(0, 2), 16), g = parseInt(h.slice(2, 4), 16), b = parseInt(h.slice(4, 6), 16);
+  return `rgba(${r},${g},${b},${(Math.max(0, Math.min(100, op)) / 100).toFixed(2)})`;
+}
 const setSeg = (id, m) => [...$(id).children].forEach(x => x.classList.toggle('active', x.dataset.m === m));
 const setSwatch = (id, c) => { $(id).dataset.v = c; $(id).style.background = c; };
 function seg(id, cb) {
@@ -565,26 +920,60 @@ function panel(strip, pnl, chev) {
 function sideCSS(id, p) {
   const pre = `#pane-${id} `;
   let css = '';
+  // Shared overlay layer metrics (niqqud-only + trope marks-only)
+  const obLayer = `display:block!important;grid-area:1/1;` +
+    `font-family:var(--hf,'Rubik'),'Arial Hebrew',David,sans-serif!important;` +
+    `font-size:inherit;font-weight:inherit;font-style:inherit;line-height:inherit;` +
+    `letter-spacing:inherit;font-kerning:none;font-feature-settings:normal;` +
+    `font-variant-ligatures:none;font-synthesis:none;text-rendering:geometricPrecision`;
+  const inkTop = `color:var(--ink,#1a2f4a);-webkit-text-stroke:.03em var(--ink,#1a2f4a);paint-order:stroke fill;pointer-events:none;-webkit-user-select:none;user-select:none`;
+
   if (p.nk.on && p.content === 'full') NIKUD.forEach(n => {
     const k = p.nk.keys[n.k]; if (!k.on) return;
-    css += p.nk.mode === 'block' ? `${pre}.c.k-${n.k}{background-color:${mix(k.color, p.nk.op)}}` : `${pre}.nk.k-${n.k}{color:${mix(k.color, p.nk.op)}}`;
+    const rgba = hexToRgba(k.color, nkOp(p));
+    if (p.nk.mode === 'block') {
+      // Block: tinted background on the whole letter (Otiyot+ default)
+      css += `${pre}.c.k-${n.k}{background-color:${rgba}}`;
+      css += `${pre}.c.k-${n.k}.ob{display:inline}`;
+      css += `${pre}.c.k-${n.k}.ob>.top{display:none!important}`;
+      css += `${pre}.c.k-${n.k}.ob>.nk-full{display:inline;color:inherit;background:transparent}`;
+    } else {
+      // Niqqud only: colour bottom layer; show top-nv (no vowels) in ink
+      css += `${pre}.c.k-${n.k}.ob{display:inline-grid;justify-items:start;white-space:nowrap;background:transparent}`;
+      css += `${pre}.c.k-${n.k}.ob>.nk-full,${pre}.c.k-${n.k}.ob>.top-nv{${obLayer}}`;
+      css += `${pre}.c.k-${n.k}.ob>.top-nt{display:none!important}`;
+      css += `${pre}.c.k-${n.k}.ob>.nk-full{color:${rgba}}`;
+      css += `${pre}.c.k-${n.k}.ob>.top-nv{${inkTop}}`;
+      css += `${pre}.c.k-${n.k}:not(.ob){color:${rgba}}`;
+      css += `${pre}.c.k-${n.k}.ob-bad{display:inline}`;
+      css += `${pre}.c.k-${n.k}.ob-bad>.top{display:none!important}`;
+      css += `${pre}.c.k-${n.k}.ob-bad>.nk-full{display:inline;color:${rgba}}`;
+    }
   });
   if (p.sh.on && p.sh.root) {
-    const c = mix(p.sh.color, p.sh.op);
+    const c = mix(p.sh.color, shOp(p));
     css += p.sh.mode === 'bar' ? `${pre}.c.sh{background-image:linear-gradient(to top,${c} .16em,transparent .16em)}`
       : p.sh.mode === 'char' ? `${pre}.c.sh{color:${c};font-weight:600}` : `${pre}.w.rm{background-color:${c};border-radius:4px}`;
   }
   if (p.tp.on && p.content === 'full') {
     TROPES.forEach(t => {
       const k = p.tp.keys[t.k]; if (!k || !k.on) return;
-      const c = mix(k.color, p.tp.op);
+      const rgba = hexToRgba(k.color, tpOp(p));
       if (p.tp.mode === 'mark') {
-        // Color only the trope mark itself
-        css += `${pre}.tr.k-${t.k}{color:${c};font-weight:600}`;
+        // Marks only: same overlay as niqqud-only, but top-nt hides tropes
+        css += `${pre}.c.tp-${t.k}.ob{display:inline-grid;justify-items:start;white-space:nowrap;background:transparent}`;
+        css += `${pre}.c.tp-${t.k}.ob>.nk-full,${pre}.c.tp-${t.k}.ob>.top-nt{${obLayer}}`;
+        css += `${pre}.c.tp-${t.k}.ob>.top-nv{display:none!important}`;
+        css += `${pre}.c.tp-${t.k}.ob>.nk-full{color:${rgba}}`;
+        css += `${pre}.c.tp-${t.k}.ob>.top-nt{${inkTop}}`;
+        // Clusters with a trope but no overlay wrapper
+        css += `${pre}.c.tp-${t.k}:not(.ob){color:${rgba}}`;
+        css += `${pre}.c.tp-${t.k}.ob-bad{display:inline}`;
+        css += `${pre}.c.tp-${t.k}.ob-bad>.top{display:none!important}`;
+        css += `${pre}.c.tp-${t.k}.ob-bad>.nk-full{display:inline;color:${rgba}}`;
       } else {
-        // Whole-word highlight (background tint + bold the actual mark)
-        css += `${pre}.w.tp-${t.k}{background-color:${c};border-radius:4px}`;
-        css += `${pre}.w.tp-${t.k} .tr.k-${t.k}{font-weight:600}`;
+        // Whole word
+        css += `${pre}.w.tp-${t.k}{background-color:${rgba};border-radius:4px}`;
       }
     });
   }
@@ -598,7 +987,12 @@ function applyStyles() {
     pane.style.setProperty('--fs', p.fs + 'pt'); pane.style.setProperty('--ls', p.ls + 'px'); pane.style.setProperty('--hf', p.font);
   });
   const p = P();
-  [...$('nk-dots').children].forEach((d, i) => { const k = p.nk.keys[NIKUD[i].k]; d.style.background = k.color; d.classList.toggle('off', !k.on || !p.nk.on); });
+  [...$('nk-dots').children].forEach((d, i) => {
+    const n = NIKUD_BASE[i]; if (!n) return;
+    const k = p.nk.keys[n.k];
+    d.style.background = k ? k.color : '#ccc';
+    d.classList.toggle('off', !k || !k.on || !p.nk.on);
+  });
   $('sh-dot').style.background = p.sh.color; $('sh-dot').classList.toggle('off', !p.sh.on);
   const tpDots = $('tp-dots');
   if (tpDots) [...tpDots.children].forEach((d, i) => {
@@ -606,6 +1000,45 @@ function applyStyles() {
     d.style.background = k ? k.color : '#ccc';
     d.classList.toggle('off', !k || !k.on || !p.tp.on);
   });
+  // After CSS is applied, check overlay alignment (font-dependent) on next frame
+  requestAnimationFrame(verifyOverlays);
+}
+
+/**
+ * Otiyot+ overlay safety net: some fonts swap glyphs when marks attach (or lack
+ * niqqud entirely, so the mark falls back to another face). If the two layers
+ * don't line up, mark the cluster .ob-bad so CSS hides the top layer and the
+ * whole letter takes the highlight colour — no fringe, no guessing.
+ * Non-destructive (class only) so switching fonts/modes can recover.
+ */
+function verifyOverlays() {
+  const v = $('text-viewer');
+  if (!v) return;
+  const obs = v.querySelectorAll('.c.ob');
+  for (const ob of obs) {
+    const pane = ob.closest('.pane');
+    const id = pane && pane.id === 'pane-L' ? 'L' : 'R';
+    const p = profiles[id];
+    // Active mark-only overlay: niqqud-only uses .top-nv, trope marks-only uses .top-nt
+    const nkChar = p && p.nk.on && p.nk.mode === 'char' && p.content === 'full';
+    const tpMark = p && p.tp.on && p.tp.mode === 'mark' && p.content === 'full';
+    if (!nkChar && !tpMark) {
+      ob.classList.remove('ob-bad');
+      continue;
+    }
+    const nk = ob.querySelector(':scope > .nk-full');
+    const top = ob.querySelector(nkChar ? ':scope > .top-nv' : ':scope > .top-nt');
+    if (!nk || !top) continue;
+    const prev = top.style.display;
+    top.style.display = 'block';
+    const a = nk.getBoundingClientRect();
+    const b = top.getBoundingClientRect();
+    top.style.display = prev;
+    const bad = Math.abs(a.width - b.width) > 0.6 ||
+                Math.abs(a.left - b.left) > 0.6 ||
+                Math.abs(a.top - b.top) > 0.6;
+    ob.classList.toggle('ob-bad', bad);
+  }
 }
 
 /* ───────── Reading area ───────── */
@@ -718,17 +1151,18 @@ function toRashiChapters(root) {
   });
 }
 
-/** Remap commentary chapters to match current chapter labels by order (Gemara daf, etc.). */
+/** Remap commentary chapters to match current chapter labels by order (Gemara daf, etc.).
+ *  Do NOT filter empty commentary — an amud with no Tosafot must keep its slot so later
+ *  amudim stay aligned. Zip by the same array index as the primary text. */
 function alignCommentaryLabels(commentary) {
   if (!commentary || !chapters.length) return commentary;
   // If labels already match, keep as-is
   const labels = new Set(chapters.map(c => String(c.label)));
   if (commentary.some(c => labels.has(String(c.label)))) return commentary;
-  // Otherwise zip by index (skip empty commentary sections)
-  const filled = commentary.filter(c => c.verses && c.verses.some(v => v && String(v).trim()));
+  // Zip by index without dropping empty slots
   return chapters.map((ch, i) => ({
     label: ch.label,
-    verses: (filled[i] && filled[i].verses) || []
+    verses: (commentary[i] && commentary[i].verses) || []
   }));
 }
 
@@ -822,11 +1256,14 @@ async function loadSideText(bookTitle, kind, origTitle, preUrl, rashiHandle) {
 const trCache = new Map();
 /** Map our clean book title → Sefaria API path for English. */
 function sefariaRef(bookTitle, label, idx) {
-  const t = (bookTitle || '').trim();
+  let t = (bookTitle || '').trim();
+  // Sefaria uses plain Pirkei_Avot (not Mishnah_Pirkei_Avot) and Taanit (not Ta'anit)
   if (corpus === 'mishna') {
+    if (/^Pirkei\s*Avot$/i.test(t) || /^Avot$/i.test(t)) t = 'Pirkei_Avot';
+    else if (/^Ta['']?anit$/i.test(t)) t = 'Taanit';
+    else t = 'Mishnah_' + t.replace(/\s+/g, '_');
     const ch = label || String(idx + 1);
-    // "Berakhot" → Mishnah_Berakhot.1
-    return `Mishnah_${t.replace(/\s+/g, '_')}.${ch}`;
+    return `${t}.${ch}`;
   }
   if (corpus === 'gemara') {
     // label is already "2a" / "3b"
@@ -841,6 +1278,7 @@ async function loadEnglishTranslation(bookTitle, chaps) {
   try {
     const out = new Array(chaps.length);
     let next = 0;
+    let failed = 0;
     // At most 4 Sefaria requests in flight, instead of one per chapter all at once.
     const worker = async () => {
       while (next < chaps.length) {
@@ -850,8 +1288,10 @@ async function loadEnglishTranslation(bookTitle, chaps) {
         if (!trCache.has(key)) {
           const api = `https://www.sefaria.org/api/texts/${encodeURIComponent(ref)}?context=0`;
           const res = await fetch(api);
-          if (!res.ok) { trCache.set(key, []); }
-          else {
+          if (!res.ok) {
+            trCache.set(key, []);
+            failed++;
+          } else {
             const data = await res.json();
             const eng = data.text || data.en || [];
             trCache.set(key, Array.isArray(eng) ? eng.map(v => (Array.isArray(v) ? v.join(' ') : String(v))) : []);
@@ -861,9 +1301,13 @@ async function loadEnglishTranslation(bookTitle, chaps) {
       }
     };
     await Promise.all(Array.from({ length: Math.min(4, chaps.length) }, worker));
+    if (failed > 0 && failed === chaps.length) {
+      toast('Translation unavailable for this book (Sefaria)', 'warn');
+    }
     return out;
   } catch (e) {
     console.warn('English translation unavailable (offline?)', e);
+    toast('Translation needs internet (Sefaria)', 'warn');
     return null;
   }
 }
@@ -955,12 +1399,20 @@ function updateTanachToolsVisibility() {
     }
   }
 
+  // Per-book: some masechtot (Tamid, etc.) have no Rashi/Tosafot in the catalog
+  const titleSel = $('select-title');
+  const item = (library[corpus] || [])[titleSel && titleSel.value !== '' ? +titleSel.value : -1];
+  const bookTitle = item ? item.title : '';
+  const noRashiBooks = /^(Tamid|Middot|Kinnim)$/i;
+  const hasRashi = (isTanach || isGemara) && !noRashiBooks.test(bookTitle);
+  const hasTosafot = isGemara && !noRashiBooks.test(bookTitle);
+
   // Lock controls that don't apply to the current tab (grayed out + disabled)
   setToolAvail($('range-tools'), isText, 'Range is for Tanach / Mishna / Gemara');
   setToolAvail($('lab-translation') || ($('opt-translation') && $('opt-translation').closest('label')), isText && !showVilna, isSiddur ? 'Not on Siddur' : 'Not available here');
-  setToolAvail($('lab-rashi'), isText && !showVilna, isSiddur ? 'Not on Siddur' : 'Not available here');
+  setToolAvail($('lab-rashi'), hasRashi && !showVilna, isMishna ? 'No Rashi on Mishnah' : (noRashiBooks.test(bookTitle) ? 'No Rashi for this masechta' : 'Not available here'));
   setToolAvail($('lab-rashi-en'), isTanach && !showVilna, 'Rashi EN is only for Tanach');
-  setToolAvail($('lab-tosafot'), isGemara && !showVilna, 'Tosafot is only for Gemara');
+  setToolAvail($('lab-tosafot'), hasTosafot && !showVilna, noRashiBooks.test(bookTitle) ? 'No Tosafot for this masechta' : 'Tosafot is only for Gemara');
   setToolAvail($('lab-vilna'), isGemara, 'Vilna layout is only for Gemara');
   setToolAvail($('lab-pdf-breaks') || ($('opt-pdf-breaks') && $('opt-pdf-breaks').closest('label')), true);
   setToolAvail($('lab-line-break') || ($('opt-line-break') && $('opt-line-break').closest('label')), isText || isSiddur, 'Not available on this tab');
@@ -1073,7 +1525,8 @@ function getVisibleChapters() {
 function getSource() {
   if (!chapters.length) return [{ label: '', verses: SAMPLE, num: false, verseNums: null }];
   if (corpus === 'siddur') {
-    return chapters.filter((c, i) => siddurSel.has(i)).map(c => ({ ...c, num: true }));
+    // Siddur sections are not numbered verses — suppress the "1" badge
+    return chapters.filter((c, i) => siddurSel.has(i)).map(c => ({ ...c, num: false }));
   }
   let src = getVisibleChapters();
   const sel = $('select-chapter') ? $('select-chapter').value : 'all';
@@ -1115,8 +1568,44 @@ function applyRoots() {
   const ids = tikkun ? ['R', 'L'] : ['R'];
   ids.forEach(applyRoot);
 }
+/** Closest listed shoreshim for an unknown query (edit-distance ≤ 1, or shared 2-letter stem). */
+function nearRoots(t, limit = 3) {
+  if (!rootRows.length || t.length < 2) return [];
+  const scored = [];
+  for (const r of rootRows) {
+    if (r.root === t) continue;
+    let s = 99;
+    // 1-char substitution / insertion / deletion
+    if (Math.abs(r.root.length - t.length) <= 1) {
+      let i = 0, j = 0, diff = 0;
+      while (i < r.root.length && j < t.length) {
+        if (r.root[i] === t[j]) { i++; j++; }
+        else { diff++; if (r.root.length > t.length) i++; else if (r.root.length < t.length) j++; else { i++; j++; } if (diff > 1) break; }
+      }
+      diff += (r.root.length - i) + (t.length - j);
+      if (diff <= 1) s = Math.min(s, diff);
+    }
+    // shared first 2 letters
+    if (r.root.slice(0, 2) === t.slice(0, 2)) s = Math.min(s, 2);
+    if (s < 99) scored.push({ r, s, occ: +r.occ || 0 });
+  }
+  scored.sort((a, b) => a.s - b.s || b.occ - a.occ);
+  const seen = new Set();
+  const out = [];
+  for (const x of scored) {
+    const label = x.r.display || x.r.root;
+    if (seen.has(label)) continue;
+    seen.add(label);
+    out.push(label);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
 function updateCount() {
-  const t = normRoot(stripMarks(P().sh.root).replace(/\s/g, '')), el = $('sh-count');
+  const raw = stripMarks(P().sh.root).replace(/\s/g, '');
+  const t = normRoot(raw);
+  const el = $('sh-count');
   // Always re-apply so clearing the root (or typing <2 letters) removes old highlights.
   // Both columns are refreshed so each keeps its own independent root highlight in tikkun mode.
   applyRoots();
@@ -1128,9 +1617,18 @@ function updateCount() {
   // Count matches in the active column only (the one whose settings are showing)
   const pane = $('pane-' + side);
   const n = pane ? pane.querySelectorAll('.w.rm').length : 0;
+  const shown = raw || t; // prefer what the user typed
+
   if (rootRows.length && !rootOcc.has(t)) {
     el.classList.add('note-warn');
-    el.textContent = `No shoresh “${t}” in the Tanakh root list` + (n ? ` · ${n} possible match${n === 1 ? '' : 'es'} in this view` : '');
+    const near = nearRoots(t);
+    const nearTxt = near.length ? ` · did you mean ${near.join(', ')}?` : '';
+    if (n) {
+      // Clear contradiction: "no shoresh" + highlights
+      el.textContent = `“${shown}” is not in the Tanakh root list · ${n} possible match${n === 1 ? '' : 'es'} (heuristic)${nearTxt}`;
+    } else {
+      el.textContent = `“${shown}” is not in the Tanakh root list${nearTxt}`;
+    }
     return;
   }
   el.textContent = `${n} word${n === 1 ? '' : 's'} in this view` + (rootOcc.has(t) ? ` · ${rootOcc.get(t)} in Tanakh (CSV)` : '');
@@ -1153,12 +1651,19 @@ function renderShSuggest(q) {
     inp.setAttribute('aria-expanded', 'true');
     return;
   }
-  // Prefer prefix matches, then contains; exact first
+  // Prefer prefix matches, then contains; exact first. Fuzzy near-matches last.
   const scored = [];
   for (const r of rootRows) {
     if (r.root === t) scored.push({ r, s: 0 });
     else if (r.root.startsWith(t)) scored.push({ r, s: 1 });
     else if (r.root.includes(t)) scored.push({ r, s: 2 });
+  }
+  // If nothing exact-ish, add near roots (e.g. דון → דין)
+  if (!scored.length) {
+    for (const label of nearRoots(t, 8)) {
+      const r = rootRows.find(x => (x.display || x.root) === label || x.root === normRoot(label));
+      if (r) scored.push({ r, s: 3 });
+    }
   }
   scored.sort((a, b) => a.s - b.s || (+b.r.occ || 0) - (+a.r.occ || 0));
   const top = scored.slice(0, 12);
@@ -1168,12 +1673,13 @@ function renderShSuggest(q) {
     inp.setAttribute('aria-expanded', 'true');
     return;
   }
-  box.innerHTML = top.map(({ r }, i) =>
-    `<div class="sh-suggest-item${i === 0 ? ' active' : ''}" role="option" data-r="${esc(r.root)}" tabindex="-1">` +
-    `<span class="root">${esc(r.root)}</span>` +
+  box.innerHTML = top.map(({ r }, i) => {
+    const label = r.display || r.root;
+    return `<div class="sh-suggest-item${i === 0 ? ' active' : ''}" role="option" data-r="${esc(label)}" tabindex="-1">` +
+    `<span class="root">${esc(label)}</span>` +
     `<span class="occ">${esc(String(r.occ || ''))}× in Tanakh</span>` +
-    `</div>`
-  ).join('');
+    `</div>`;
+  }).join('');
   box.hidden = false;
   inp.setAttribute('aria-expanded', 'true');
 }
@@ -1211,6 +1717,21 @@ async function loadGemaraDafListFromSefaria(bookTitle) {
   return dafLabelsFromLength(len);
 }
 
+
+/** CSS font-family stack for Vilna from the sidebar font picker value. */
+function vilnaFontStack(name) {
+  const n = String(name || '').trim();
+  if (!n || n === 'Rubik') {
+    return '"Rubik","Arial Hebrew","Noto Sans Hebrew",sans-serif';
+  }
+  // UserFont_* from ./fonts or folder scan — quote the face name
+  if (/^UserFont_/.test(n) || n.indexOf(' ') >= 0) {
+    return '"' + n.replace(/"/g, '') + '","Rubik","Arial Hebrew","Noto Sans Hebrew",sans-serif';
+  }
+  // Named web/system faces
+  return '"' + n.replace(/"/g, '') + '","Rubik","Arial Hebrew","Noto Sans Hebrew",sans-serif';
+}
+
 async function renderVilnaGemara() {
   const v = $('text-viewer');
   if (!v) return;
@@ -1240,23 +1761,33 @@ async function renderVilnaGemara() {
   // Prefer local Otiyot fonts; fall back to the engine defaults.
   // Char budgets INCLUDE spaces (medium targets).
   // Tuned: Rashi +4; Gemara −6 total from prior pass (−2 then −4).
+  // Coordinate engine only uses font family/weight from opts.
+  // Line sizes come from the shas_json measured boxes (sz), not from these numbers.
+  // Use the sidebar Hebrew Font for both Gemara and commentary.
+  // Line sizes still come from shas_json (sz); only the face changes.
+  const face = vilnaFontStack(P().font);
   const vilnaOpts = {
-    ignorePunct: true,
-    chars: {
-      gemara:  { short: 25, normal: 37, wide: 49 },
-      comment: { short: 24, normal: 32, wide: 46 },
-    },
     fonts: {
-      gemara:  { family: '"VilnaSquare","Frank Ruehl Libre","Noto Serif Hebrew","Times New Roman",serif', size: 20, lineHeight: 28, weight: 400, boldWeight: 700, bigScale: 1.3 },
-      comment: { family: '"VilnaRashi","Noto Rashi Hebrew","Frank Ruehl Libre","Times New Roman",serif', size: 15, lineHeight: 19, weight: 400, boldWeight: 700, bigScale: 1.35 },
+      gemara:  { family: face, weight: 400, boldWeight: 700 },
+      comment: { family: face, weight: 400, boldWeight: 700 },
     },
+    letterSpacing: +P().ls || 0,
   };
+  // Ensure the chosen face is ready before measuring lines
+  try {
+    if (document.fonts && document.fonts.load) {
+      await Promise.all([
+        document.fonts.load('400 18px ' + (P().font || 'Rubik')),
+        document.fonts.load('700 18px ' + (P().font || 'Rubik')),
+      ]);
+    }
+  } catch (_) { /* proceed with fallback metrics */ }
   try {
     const html = await VilnaGemara.buildVilnaRange(bookTitle, use, vilnaOpts);
     v.innerHTML = html;
     v.classList.remove('has-rashi', 'tikkun');
     v.classList.add('vilna-mode');
-    // Scale each daf to the viewer width (design width stays constant for measurement).
+    // Scale each daf to the viewer width (preserves trackWiden — see fitToWidth)
     if (typeof VilnaGemara.fitToWidth === 'function') {
       v.querySelectorAll('.vilna-daf').forEach(VilnaGemara.fitToWidth);
     }
@@ -1345,11 +1876,16 @@ function render() {
   // Each unit is a thunk, so HTML for off-screen verses is not even generated until its turn.
   const jobs = ids.map(id => {
     const stam = profiles[id].content === 'stam';
+    // Honour this column's advanced-niqqud setting while generating its HTML
+    useAdvancedNikud = !!(profiles[id].nk && profiles[id].nk.advanced);
     const pieces = [];
     src.forEach((c, ci) => {
       if (c.label) pieces.push(() => `<div class="ch">${esc(String(c.label))}</div>`);
       const verseNums = c.verseNums || null;
+      const isGemara = corpus === 'gemara';
       (c.verses || []).forEach((txt, i) => pieces.push(() => {
+        // Re-assert in case another column's job ran in between (chunked)
+        useAdvancedNikud = !!(profiles[id].nk && profiles[id].nk.advanced);
         const vnRaw = verseNums ? verseNums[i] : (i + 1);
         const vn = (corpus === 'tanach' || corpus === 'mishna') ? toGimatria(vnRaw) : vnRaw;
         const body = stam ? cleanVerse(txt).replace(STAM_RE, '') : cleanVerse(txt);
@@ -1369,8 +1905,10 @@ function render() {
           }
         }
 
+        // For non-Gemara (Tanach/Mishnah): pair Rashi by verse index.
+        // For Gemara: Rashi/Tosafot are comment lists, not per-segment — dump after the daf.
         let rhHtml = '';
-        if (showRashi && rashiChapters) {
+        if (!isGemara && showRashi && rashiChapters) {
           const rc = rashiChapters.find(x => x.label === c.label) || rashiChapters[ci];
           if (rc && rc.verses) {
             const rh = rc.verses[idx];
@@ -1391,18 +1929,39 @@ function render() {
             }
           }
         }
-        if (showTosafot && tosafotChapters) {
-          const tc = tosafotChapters.find(x => x.label === c.label) || tosafotChapters[ci];
-          if (tc && tc.verses) {
-            const th = tc.verses[idx];
-            const hasTh = Array.isArray(th) ? th.some(Boolean) : !!th;
-            if (hasTh) {
-              rhHtml += `<div class="pasuk-tosafot"><span class="layer-label">תוספות</span><div class="rashi-body">${commentaryHTML(th, { tosafot: true })}</div></div>`;
-            }
-          }
-        }
         return main + trHtml + rhHtml;
       }));
+      // Gemara: append all Rashi + Tosafot for this amud after its segments
+      if (isGemara && (showRashi || showTosafot)) {
+        pieces.push(() => {
+          let html = '';
+          if (showRashi && rashiChapters) {
+            const rc = rashiChapters.find(x => x.label === c.label) || rashiChapters[ci];
+            if (rc && rc.verses) {
+              const allRh = (rc.verses || []).filter(v => {
+                if (Array.isArray(v)) return v.some(Boolean);
+                return !!v && String(v).trim();
+              });
+              if (allRh.length) {
+                html += `<div class="pasuk-rashi"><span class="layer-label">רש״י</span><div class="rashi-body">${allRh.map(rh => commentaryHTML(rh)).join('')}</div></div>`;
+              }
+            }
+          }
+          if (showTosafot && tosafotChapters) {
+            const tc = tosafotChapters.find(x => x.label === c.label) || tosafotChapters[ci];
+            if (tc && tc.verses) {
+              const allTh = (tc.verses || []).filter(v => {
+                if (Array.isArray(v)) return v.some(Boolean);
+                return !!v && String(v).trim();
+              });
+              if (allTh.length) {
+                html += `<div class="pasuk-tosafot"><span class="layer-label">תוספות</span><div class="rashi-body">${allTh.map(th => commentaryHTML(th, { tosafot: true })).join('')}</div></div>`;
+              }
+            }
+          }
+          return html;
+        });
+      }
     });
     return { id, pieces, pos: 0 };
   });
@@ -1432,18 +1991,9 @@ function render() {
   const setPreviewUI = (isPreview) => {
     v.classList.toggle('is-preview', isPreview);
     if (loadBar) loadBar.hidden = !isPreview;
-    // Banner at the top of the first pane
+    // Notice + print action live in the floating #preview-load-bar (no in-flow banner)
     const firstPane = $('pane-' + ids[0]);
-    if (firstPane) {
-      const old = firstPane.querySelector('.preview-banner');
-      if (old) old.remove();
-      if (isPreview) {
-        const b = document.createElement('div');
-        b.className = 'preview-banner';
-        b.innerHTML = `<span class="preview-badge">Preview</span> Only the first portion is shown on screen. <strong>Load Full Preview</strong> / Print opens the full text in the print dialog.`;
-        firstPane.insertBefore(b, firstPane.firstChild);
-      }
-    }
+    if (firstPane) { const old = firstPane.querySelector('.preview-banner'); if (old) old.remove(); }
   };
   const finish = () => {
     if (done || token !== _renderToken) return;
@@ -1529,22 +2079,35 @@ function markPdfPageBreaks() {
 }
 
 
+function makeNikudRow(n, p) {
+  // Ensure key exists (older profiles / first run)
+  if (!p.nk.keys[n.k]) p.nk.keys[n.k] = { on: true, color: n.c };
+  const k = p.nk.keys[n.k];
+  const row = document.createElement('div');
+  row.className = 'nk-row';
+  row.innerHTML = `<button class="swatch" style="background:${k.color}" aria-label="${n.n} colour"></button><span class="nk-char">ב${n.m}</span><span class="nk-label">${n.n}</span>` +
+    `<label class="switch sm"><input type="checkbox" ${k.on ? 'checked' : ''}><span class="track"></span></label>`;
+  const col = row.children[0], sw = row.querySelector('input');
+  col.onclick = () => openPicker({ title: n.n + ' colour', preview: 'ב' + n.m, color: k.color, def: n.c, all: true,
+    onApply: c => { k.color = c; col.style.background = c; applyStyles(); } });
+  sw.onchange = () => { k.on = sw.checked; applyStyles(); };
+  row._sw = sw;
+  return row;
+}
 function buildNikud() {
   const p = P();
-  $('nk-dots').innerHTML = NIKUD.map(() => '<div class="dot"></div>').join('');
-  $('nk-rows').innerHTML = '';
-  NIKUD.forEach(n => {
-    const k = p.nk.keys[n.k], row = document.createElement('div');
-    row.className = 'nk-row';
-    row.innerHTML = `<button class="swatch" style="background:${k.color}" aria-label="${n.n} colour"></button><span class="nk-char">ב${n.m}</span><span class="nk-label">${n.n}</span>` +
-      `<label class="switch sm"><input type="checkbox" ${k.on ? 'checked' : ''}><span class="track"></span></label>`;
-    const col = row.children[0], sw = row.querySelector('input');
-    col.onclick = () => openPicker({ title: n.n + ' colour', preview: 'ב' + n.m, color: k.color, def: n.c, all: true,
-      onApply: c => { k.color = c; col.style.background = c; applyStyles(); } });
-    sw.onchange = () => { k.on = sw.checked; applyStyles(); };
-    row._sw = sw;
-    $('nk-rows').appendChild(row);
-  });
+  // Dots only for the base set (keeps the strip compact)
+  $('nk-dots').innerHTML = NIKUD_BASE.map(() => '<div class="dot"></div>').join('');
+  const baseBox = $('nk-rows');
+  const advBox = $('nk-adv-rows');
+  if (baseBox) {
+    baseBox.innerHTML = '';
+    NIKUD_BASE.forEach(n => baseBox.appendChild(makeNikudRow(n, p)));
+  }
+  if (advBox) {
+    advBox.innerHTML = '';
+    NIKUD_ADV.forEach(n => advBox.appendChild(makeNikudRow(n, p)));
+  }
 }
 function buildTropes() {
   const p = P();
@@ -1568,12 +2131,20 @@ function buildTropes() {
 }
 function loadControls() {
   const p = P();
-  $('nk-on').checked = p.nk.on; setSeg('nk-mode', p.nk.mode); $('nk-op').value = p.nk.op; $('nk-op-val').textContent = p.nk.op + '%';
+  $('nk-on').checked = p.nk.on; setSeg('nk-mode', p.nk.mode);
+  { const op = nkOp(p); $('nk-op').value = op; $('nk-op-val').textContent = op + '%'; }
+  if ($('nk-advanced')) {
+    $('nk-advanced').checked = !!p.nk.advanced;
+    const rows = $('nk-adv-rows');
+    const foot = rows && rows.closest('.nk-adv-footer');
+    if (rows) rows.hidden = !p.nk.advanced;
+    if (foot) foot.classList.toggle('is-on', !!p.nk.advanced);
+  }
   buildNikud();
   $('sh-on').checked = p.sh.on; $('sh-root').value = p.sh.root; setSeg('sh-mode', p.sh.mode); setSwatch('sh-color', p.sh.color);
-  $('sh-op').value = p.sh.op; $('sh-op-val').textContent = p.sh.op + '%';
+  { const op = shOp(p); $('sh-op').value = op; $('sh-op-val').textContent = op + '%'; }
   $('tp-on').checked = p.tp.on; setSeg('tp-mode', p.tp.mode);
-  $('tp-op').value = p.tp.op; $('tp-op-val').textContent = p.tp.op + '%';
+  { const op = tpOp(p); $('tp-op').value = op; $('tp-op-val').textContent = op + '%'; }
   buildTropes();
   p.ls = Math.round(+p.ls) || 0;
   $('font-picker').value = p.font; $('ls').value = p.ls; $('ls-val').textContent = p.ls + 'px'; $('fs').value = p.fs;
@@ -1587,7 +2158,14 @@ function setHighlight(key, on) {
   $(HL_SW[key]).checked = on;
   applyRoots(); applyStyles(); updateCount();
 }
-function setAll(on) { NIKUD.forEach(n => P().nk.keys[n.k].on = on); [...$('nk-rows').children].forEach(r => r._sw.checked = on); applyStyles(); }
+function setAll(on) {
+  NIKUD.forEach(n => { if (P().nk.keys[n.k]) P().nk.keys[n.k].on = on; });
+  const boxes = [$('nk-rows'), $('nk-adv-rows')];
+  boxes.forEach(box => {
+    if (box) [...box.children].forEach(r => { if (r._sw) r._sw.checked = on; });
+  });
+  applyStyles();
+}
 function setAllTropes(on) {
   TROPES.forEach(t => { if (P().tp.keys[t.k]) P().tp.keys[t.k].on = on; });
   const rows = $('tp-rows');
@@ -1882,6 +2460,7 @@ function fillBooks() {
   chapters = [];
   siddurSel = new Set();
   buildSiddurPicker(); updateChapterUI();
+  render(); // clear stale text from previous book/section
 }
 
 const CH_WORD = { tanach: 'Chapter ', mishna: 'Chapter ', gemara: 'Daf ', siddur: '' };
@@ -2030,6 +2609,7 @@ async function applyTanachOptions() {
   const titleSel = $('select-title');
   const item = (library[corpus] || [])[titleSel && titleSel.value !== '' ? +titleSel.value : -1];
   const bookTitle = item ? item.title : null;
+  const loadToken = ++_renderToken; // cancel if user switches book while we await
 
   pasukRange = parseRangeFromBoxes();
   if (($('range-from') && $('range-from').value.trim() || $('range-to') && $('range-to').value.trim()) && !pasukRange) {
@@ -2039,12 +2619,14 @@ async function applyTanachOptions() {
   // Only fetch what is newly needed; layers already loaded stay in memory so toggling is instant.
   if (showRashi && bookTitle && !rashiChapters) {
     toast('Loading Rashi…');
-    rashiChapters = await loadSideText(
+    const loaded = await loadSideText(
       bookTitle, 'rashi-he',
       item && item.origTitle,
       item && item.rashiUrl,
       item && item.rashiHandle
     );
+    if (loadToken !== _renderToken) return; // user switched sefer
+    rashiChapters = loaded;
     if (!rashiChapters) {
       const viaFile = location.protocol === 'file:';
       toast(viaFile
@@ -2060,12 +2642,16 @@ async function applyTanachOptions() {
     const enUrl = item && item.rashiUrl
       ? item.rashiUrl.replace('Rashi%20Hebrew', 'Rashi%20English').replace('Rashi Hebrew', 'Rashi English')
       : null;
-    rashiEnChapters = await loadSideText(bookTitle, 'rashi-en', item && item.origTitle, enUrl, null);
+    const loadedEn = await loadSideText(bookTitle, 'rashi-en', item && item.origTitle, enUrl, null);
+    if (loadToken !== _renderToken) return;
+    rashiEnChapters = loadedEn;
     if (!rashiEnChapters) toast('No English Rashi for ' + bookTitle, 'warn');
   }
   if (showTosafot && bookTitle && corpus === 'gemara' && !tosafotChapters) {
     toast('Loading Tosafot…');
-    tosafotChapters = await loadSideText(bookTitle, 'tosafot-he', item && item.origTitle, null, null);
+    const loadedTos = await loadSideText(bookTitle, 'tosafot-he', item && item.origTitle, null, null);
+    if (loadToken !== _renderToken) return;
+    tosafotChapters = loadedTos;
     if (!tosafotChapters) toast('No Tosafot for ' + bookTitle, 'warn');
     else {
       tosafotChapters = alignCommentaryLabels(tosafotChapters);
@@ -2073,9 +2659,11 @@ async function applyTanachOptions() {
     }
   }
 
+  if (loadToken !== _renderToken) return;
   // Rebuild chapter list from the active range (one section shown at a time)
   fillChapterSelect();
   if (showTranslation && bookTitle) { toast('Loading translation…'); await ensureTranslation(); }
+  if (loadToken !== _renderToken) return;
   render();
 
   if (pasukRange) {
@@ -2115,7 +2703,7 @@ const openBook = guard(async () => {
       if (typeof VilnaGemara !== 'undefined' && VilnaGemara.listDafim) {
         labels = await VilnaGemara.listDafim(item.title);
       } else {
-        // Fallback: derive labels from local Gemara file length
+        // Fallback: derive labels from local Gemara file using real array indexes
         const res = await fetch('./texts/03_Gemara/' + encodeURIComponent(item.title + ' Gemara Hebrew.json'));
         if (!res.ok) throw new Error('Missing local Gemara for ' + item.title);
         const j = await res.json();
@@ -2160,14 +2748,14 @@ const openBook = guard(async () => {
 
   const root = j.text ?? (j.versions && j.versions[0] && j.versions[0].text) ?? j.he ?? j;
   if (corpus === 'gemara' && Array.isArray(root) && root.some(Array.isArray)) {
-    let dafIdx = 0;
+    // Use real array index so gaps and non-2a starts (e.g. Tamid 25b) label correctly
     chapters = [];
-    root.forEach(seg => {
+    root.forEach((seg, i) => {
       const verses = toChapters(seg).flatMap(c => c.verses).filter(Boolean);
       if (!verses.length) return;
-      const label = `${Math.floor(dafIdx / 2) + 2}${dafIdx % 2 ? 'b' : 'a'}`;
+      const x = i + 2;
+      const label = Math.floor(x / 2) + (x % 2 === 0 ? 'a' : 'b');
       chapters.push({ label, verses });
-      dafIdx++;
     });
   } else if (corpus === 'siddur') {
     chapters = toSiddurChapters(root).filter(c => c.verses && c.verses.length);
@@ -2187,12 +2775,26 @@ const openBook = guard(async () => {
 });
 
 const onChapterChange = guard(async () => {
+  // Choosing a specific chapter clears any active range so the dropdown works
+  if (pasukRange) {
+    pasukRange = null;
+    if ($('range-from')) $('range-from').value = '';
+    if ($('range-to')) $('range-to').value = '';
+    if ($('pasuk-range')) $('pasuk-range').value = '';
+  }
   render();
   if (showTranslation && await ensureTranslation()) render();
 });
 function stepChapter(d) {
   const s = $('select-chapter');
   if (!s || !s.options.length) return;
+  // Clear range so arrows navigate chapters instead of being overridden
+  if (pasukRange) {
+    pasukRange = null;
+    if ($('range-from')) $('range-from').value = '';
+    if ($('range-to')) $('range-to').value = '';
+    if ($('pasuk-range')) $('pasuk-range').value = '';
+  }
   const i = s.selectedIndex + d;
   if (i >= 0 && i < s.options.length) {
     s.selectedIndex = i;
@@ -2211,17 +2813,45 @@ function parseCSV(text) {
     const row = []; let q = false, cur = '';
     for (const ch of line) { if (ch === '"') q = !q; else if (ch === ',' && !q) { row.push(cur); cur = ''; } else cur += ch; }
     row.push(cur);
-    const root = normRoot((row[0] || '').trim()); if (!root) return;
+    const display = (row[0] || '').trim();
+    const root = normRoot(display); if (!root) return;
     rootOcc.set(root, row[2]);
-    rootRows.push({ root, occ: row[2], ex: (row[53] || '').trim() });
+    rootRows.push({ root, display, occ: row[2], ex: (row[53] || '').trim() });
   });
 }
+
+/** Parse Root-Binyan Examples CSV → form→root index for exact shoresh hits. */
+function parseExamplesCSV(text) {
+  formRootIndex.clear();
+  rootFormIndex.clear();
+  let n = 0;
+  text.replace(/^\uFEFF/, '').split('\n').slice(1).forEach(line => {
+    if (!line.trim()) return;
+    const row = []; let q = false, cur = '';
+    for (const ch of line) { if (ch === '"') q = !q; else if (ch === ',' && !q) { row.push(cur); cur = ''; } else cur += ch; }
+    row.push(cur);
+    // columns: root,binyan,osis_id,book,chapter,verse,word_id,word_text,...
+    const root = normRoot((row[0] || '').trim());
+    const wordText = (row[7] || '').trim();
+    if (!root || !wordText) return;
+    const cons = formToCons(wordText);
+    if (cons.length >= 2) { indexForm(cons, root); n++; }
+  });
+  _rootCache.clear();
+  return formRootIndex.size; // unique forms, not row count
+}
+
 async function scanRoots(dir) {
   const csvs = []; for await (const f of walkFiles(dir)) if (/\.csv$/i.test(f.name)) csvs.push(f);
   const pick = csvs.find(f => /master/i.test(f.name)) || csvs[0];
   if (!pick) throw new Error('No .csv file found in that folder.');
   parseCSV(await (await pick.getFile()).text());
-  setStatus('status-csv', `${pick.name} (${rootRows.length} roots)`);
+  const ex = csvs.find(f => /example/i.test(f.name) || /binyan/i.test(f.name));
+  let indexed = 0;
+  if (ex) indexed = parseExamplesCSV(await (await ex.getFile()).text());
+  const parts = [`${rootRows.length} roots`];
+  if (indexed) parts.push(`${indexed} indexed forms`);
+  setStatus('status-csv', `${pick.name} (${parts.join(' · ')})`);
   updateCount();
 }
 async function scanFonts(dir) {
@@ -2242,6 +2872,9 @@ async function scanFonts(dir) {
       opts += `<option value="${esc(dyslex.name)}">${esc(dyslex.label || 'Dyslex-Kriyah')} (Default)</option>`;
     }
     opts += '<option value="Rubik">Rubik</option>';
+    opts += '<option value="Frank Ruhl Libre">Frank Ruhl Libre</option>';
+    opts += '<option value="Noto Sans Hebrew">Noto Sans Hebrew</option>';
+    opts += '<option value="David Libre">David Libre</option>';
     opts += others.map(f => `<option value="${esc(f.name)}">${esc(f.label || fontLabel(f.file))}</option>`).join('');
     $('font-picker').innerHTML = opts;
     if (dyslex && (P().font === 'Rubik' || P().font === DYSLEX_FONT || !fonts.some(f => f.name === P().font))) {
@@ -2308,6 +2941,9 @@ async function tryAutoFonts() {
         opts += `<option value="${esc(dyslex.name)}">${esc(dyslex.label || 'Dyslex-Kriyah')} (Default)</option>`;
       }
       opts += '<option value="Rubik">Rubik</option>';
+    opts += '<option value="Frank Ruhl Libre">Frank Ruhl Libre</option>';
+    opts += '<option value="Noto Sans Hebrew">Noto Sans Hebrew</option>';
+    opts += '<option value="David Libre">David Libre</option>';
       opts += others.map(f => `<option value="${esc(f.name)}">${esc(f.label || fontLabel(f.file))}</option>`).join('');
       sel.innerHTML = opts;
       // Prefer Dyslex-Kriyah as default when available
@@ -2323,19 +2959,40 @@ async function tryAutoFonts() {
 }
 
 async function tryAutoRoots() {
-  const candidates = [
+  const masterCandidates = [
     './rootcvs/Tanakh Root Master CSV.csv',
     './rootcvs/Tanakh%20Root%20Master%20CSV.csv'
   ];
-  for (const url of candidates) {
+  const exampleCandidates = [
+    './rootcvs/Root-Binyan Examples CSV.csv',
+    './rootcvs/Root-Binyan%20Examples%20CSV.csv'
+  ];
+  let loadedMaster = false;
+  for (const url of masterCandidates) {
     try {
       const res = await fetch(url);
       if (!res.ok) continue;
       parseCSV(await res.text());
-      setStatus('status-csv', `Root CSV (${rootRows.length} roots)`, true);
-      updateCount();
-      return true;
+      loadedMaster = true;
+      break;
     } catch (e) { /* try next */ }
+  }
+  let indexed = 0;
+  for (const url of exampleCandidates) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) continue;
+      indexed = parseExamplesCSV(await res.text());
+      break;
+    } catch (e) { /* try next */ }
+  }
+  if (loadedMaster || indexed) {
+    const parts = [];
+    if (loadedMaster) parts.push(`${rootRows.length} roots`);
+    if (indexed) parts.push(`${indexed} indexed forms`);
+    setStatus('status-csv', `Root data (${parts.join(' · ')})`, true);
+    updateCount();
+    return true;
   }
   return false;
 }
@@ -2378,15 +3035,76 @@ function init() {
   $('nk-on').onchange = e => setHighlight('nk', e.target.checked);
   $('sh-on').onchange = e => setHighlight('sh', e.target.checked);
   $('tp-on').onchange = e => setHighlight('tp', e.target.checked);
+  if ($('nk-advanced')) {
+    const syncAdvUI = (on) => {
+      const rows = $('nk-adv-rows');
+      const foot = rows && rows.closest('.nk-adv-footer');
+      if (rows) rows.hidden = !on;
+      if (foot) foot.classList.toggle('is-on', !!on);
+    };
+    $('nk-advanced').onchange = e => {
+      const p = P();
+      p.nk.advanced = e.target.checked;
+      // Ensure all advanced keys exist (older profiles / first run)
+      NIKUD_ADV.forEach(n => {
+        if (!p.nk.keys[n.k]) p.nk.keys[n.k] = { on: true, color: n.c };
+      });
+      useAdvancedNikud = p.nk.advanced;
+      syncAdvUI(p.nk.advanced);
+      _wordCache.clear();
+      _textHtmlCache.clear();
+      buildNikud();
+      render();
+      applyStyles();
+    };
+    // Initial state
+    syncAdvUI(!!P().nk.advanced);
+  }
   $('nk-all-on').onclick = () => setAll(true); $('nk-all-off').onclick = () => setAll(false);
   if ($('tp-all-on')) $('tp-all-on').onclick = () => setAllTropes(true);
   if ($('tp-all-off')) $('tp-all-off').onclick = () => setAllTropes(false);
-  seg('nk-mode', m => { P().nk.mode = m; applyStyles(); });
-  seg('sh-mode', m => { P().sh.mode = m; applyStyles(); });
-  seg('tp-mode', m => { P().tp.mode = m; applyStyles(); });
-  $('nk-op').oninput = e => { P().nk.op = +e.target.value; $('nk-op-val').textContent = e.target.value + '%'; applyStylesSoon(); };
-  $('sh-op').oninput = e => { P().sh.op = +e.target.value; $('sh-op-val').textContent = e.target.value + '%'; applyStylesSoon(); };
-  $('tp-op').oninput = e => { P().tp.op = +e.target.value; $('tp-op-val').textContent = e.target.value + '%'; applyStylesSoon(); };
+  seg('nk-mode', m => {
+    P().nk.mode = m;
+    // Slider shows the opacity for the active mode (block vs niqqud-only are independent)
+    const op = nkOp(P());
+    $('nk-op').value = op;
+    $('nk-op-val').textContent = op + '%';
+    applyStyles();
+  });
+  seg('sh-mode', m => {
+    P().sh.mode = m;
+    const op = shOp(P());
+    $('sh-op').value = op;
+    $('sh-op-val').textContent = op + '%';
+    applyStyles();
+  });
+  seg('tp-mode', m => {
+    P().tp.mode = m;
+    const op = tpOp(P());
+    $('tp-op').value = op;
+    $('tp-op-val').textContent = op + '%';
+    applyStyles();
+  });
+  $('nk-op').oninput = e => {
+    const v = +e.target.value;
+    if (P().nk.mode === 'char') P().nk.charOp = v; else P().nk.op = v;
+    $('nk-op-val').textContent = v + '%';
+    applyStylesSoon();
+  };
+  $('sh-op').oninput = e => {
+    const v = +e.target.value;
+    if (P().sh.mode === 'char') P().sh.charOp = v;
+    else if (P().sh.mode === 'bar') P().sh.barOp = v;
+    else P().sh.op = v;
+    $('sh-op-val').textContent = v + '%';
+    applyStylesSoon();
+  };
+  $('tp-op').oninput = e => {
+    const v = +e.target.value;
+    if (P().tp.mode === 'mark') P().tp.markOp = v; else P().tp.op = v;
+    $('tp-op-val').textContent = v + '%';
+    applyStylesSoon();
+  };
 
   // Shoresh search: typing a root turns the highlight on and marks it in the active column only.
   // Each tikkun column has its own independent root / colour / mode.
@@ -2451,8 +3169,28 @@ function init() {
     loadControls(); // refreshes the input + re-applies highlight for the active side
   };
 
-  $('ls').oninput = e => { P().ls = +e.target.value; $('ls-val').textContent = e.target.value + 'px'; applyStylesSoon(); };
-  $('font-picker').onchange = e => { P().font = e.target.value; applyStyles(); };
+  let _lsVilnaTimer = null;
+  const applyLs = (v) => {
+    P().ls = +v;
+    $('ls-val').textContent = v + 'px';
+    applyStylesSoon();
+    // Vilna paints letter-spacing inline — rebuild daf after a short debounce
+    if (corpus === 'gemara' && showVilna) {
+      clearTimeout(_lsVilnaTimer);
+      _lsVilnaTimer = setTimeout(() => render(), 120);
+    }
+  };
+  $('ls').oninput = e => applyLs(e.target.value);
+  $('ls').onchange = e => applyLs(e.target.value);
+  $('font-picker').onchange = e => {
+    P().font = e.target.value;
+    // Rebuild HTML so overlay layers are fresh for the new face (verifyOverlays
+    // may have stripped .top on the previous font).
+    _wordCache.clear();
+    _textHtmlCache.clear();
+    applyStyles();
+    render();
+  };
   const setSize = v => {
     let n = parseFloat(String(v).replace(',', '.'));
     if (!isFinite(n)) n = P().fs;
@@ -2496,6 +3234,18 @@ function init() {
       render();
     }
   });
+  // Re-fit Vilna dafim when the window is resized
+  let _vilnaResizeTimer = null;
+  window.addEventListener('resize', () => {
+    if (!showVilna || corpus !== 'gemara') return;
+    clearTimeout(_vilnaResizeTimer);
+    _vilnaResizeTimer = setTimeout(() => {
+      const v = $('text-viewer');
+      if (v && typeof VilnaGemara !== 'undefined' && typeof VilnaGemara.fitToWidth === 'function') {
+        v.querySelectorAll('.vilna-daf').forEach(VilnaGemara.fitToWidth);
+      }
+    }, 120);
+  });
   $('btn-print').onclick = () => window.print();
   // Load Full Preview = same as Print / Ctrl+P (no separate "load into preview" step)
   const fullPrev = $('btn-full-preview');
@@ -2530,6 +3280,7 @@ function init() {
     if (chapSel) chapSel.innerHTML = '<option value="">Chapter</option>';
     updateTanachToolsVisibility();
     fillSections();
+    // fillBooks (via fillSections) calls render() to clear stale text
   };
   $('select-category').onchange = fillBooks; $('select-title').onchange = openBook;
   $('select-chapter').onchange = onChapterChange;
@@ -2626,7 +3377,11 @@ function init() {
   if ($('opt-vilna')) $('opt-vilna').onchange = e => {
     showVilna = e.target.checked;
     updateTanachToolsVisibility();
-    render();
+    // Chapters may have been built as placeholders (verses: ['']) for Vilna;
+    // re-open the book so non-Vilna gets real text (or Vilna gets labels).
+    const titleSel = $('select-title');
+    if (titleSel && titleSel.value !== '') openBook();
+    else render();
   };
   if ($('opt-pdf-breaks')) $('opt-pdf-breaks').onchange = e => {
     showPdfBreaks = e.target.checked;
@@ -2635,6 +3390,10 @@ function init() {
   if ($('opt-line-break')) $('opt-line-break').onchange = e => {
     lineBreakPostPasuk = e.target.checked;
     render();
+  };
+  if ($('opt-edit')) $('opt-edit').onchange = e => {
+    const v = $('text-viewer');
+    if (v) v.contentEditable = e.target.checked ? 'true' : 'false';
   };
 
   $('ch-prev').onclick = () => stepChapter(-1); $('ch-next').onclick = () => stepChapter(1);
