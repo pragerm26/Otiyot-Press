@@ -50,6 +50,10 @@
     // Global letter-spacing bias from the app sidebar (px). Added on top of
     // per-line fit tracking. faceWiden already handles font-width differences.
     letterSpacing: 0,
+    // Niqqud overlay (shas_niqqud/<M>.json.gz, built from Sefaria by tools/add-niqqud.js).
+    // Vowels attach to the Gemara's own glyphs; only "." and "," are added.
+    niqqud: false,
+    niqqudLeading: 1.4,   // vertical line spacing factor when niqqud is on (vowels need room)
     debug: false,
   };
 
@@ -300,6 +304,17 @@
       return amud;
     },
 
+    /** Niqqud/punctuation overlay for one masechta (null if not built). */
+    _nqCache: new Map(),
+    async loadNiqqud(book) {
+      const url = this.shasUrl(book).replace('./shas_json/', './shas_niqqud/') + '.gz';
+      if (this._nqCache.has(url)) return this._nqCache.get(url);
+      let j = null;
+      try { j = await this.fetchGzJson(url); } catch (_) { j = null; }
+      this._nqCache.set(url, j);
+      return j;
+    },
+
     // Classic Sefaria path (kept for books that don't have shas_json yet)
     async loadBookText(book) {
       const d = await this.fetchJson(this.gemaraUrl(book));
@@ -410,6 +425,7 @@
   const HEB_LETTERS = '\u05D0\u05D1\u05D2\u05D3\u05D4\u05D5\u05D6\u05D7\u05D8\u05D9\u05DB\u05DA\u05DC\u05DE\u05DD\u05E0\u05DF\u05E1\u05E2\u05E4\u05E3\u05E6\u05E5\u05E7\u05E8\u05E9\u05EA';
   const INK_EXTRA = '.:,;\'"()[]-\u2013\u05BE\u05F3\u05F4!?0123456789';
   const GAP_MIN_EM = 0.025, GAP_MAX_EM = 0.08, GAP_FLOOR_EM = 0.012;
+  const PUNCT_SPACE_EM = 0.26;   // a word space kept between an added "." / "," and the next word
   const _inkCache = new Map();
   function inkMetrics(family, weight) {
     const key = weight + '|' + family;
@@ -579,14 +595,16 @@
   /** Place one line's glyphs by ink; returns { items:[{c,left,width}], over }. */
   function placeInk(chars, fontSize, M, mapX, role, boxL, boxR, freeL) {
     const g0 = M.gap * fontSize;
-    const gl = chars.map(function (ch) {
+    const gl = chars.map(function (ch, gi) {
       const c = fixNunPlaceholders(ch.c || '');
-      return { c: c, ink: inkOf(M, c), x0: mapX(ch.x0, role), x1: mapX(ch.x1, role) };
+      // added punctuation keeps a word space on its left (before the next word)
+      const pad = ch.punct ? PUNCT_SPACE_EM * fontSize : 0;
+      return { c: c, gi: ch.punct ? -1 : gi, punct: !!ch.punct, pad: pad, ink: inkOf(M, c.charAt(0)), x0: mapX(ch.x0, role), x1: mapX(ch.x1, role) };
     }).filter(function (o) { return o.c && !/\s/.test(o.c); });
     if (gl.length < 2) return null;
     gl.sort(function (a, b) { return (a.x0 + a.x1) - (b.x0 + b.x1); });
     const t = gl.map(function (o) { return (o.x0 + o.x1) / 2; });
-    const w = gl.map(function (o) { return (o.ink.r - o.ink.l) * fontSize; });
+    const w = gl.map(function (o) { return (o.ink.r - o.ink.l) * fontSize + o.pad; });
     // Hard clamp: a line may NEVER leave its own box (abutting zones in the lower daf have ~0 gap).
     const allowed = (boxR - boxL) + 0.02 * fontSize;
     let p = null, span = 0, over = false;
@@ -619,7 +637,7 @@
       over: over,
       items: gl.map(function (o, j) {
         const cx = p[j] + shift;
-        return { c: o.c, left: cx - ((o.ink.l + o.ink.r) / 2) * fontSize, width: o.ink.adv * fontSize };
+        return { c: o.c, gi: o.gi, punct: o.punct, ink: o.ink, left: cx + o.pad / 2 - ((o.ink.l + o.ink.r) / 2) * fontSize, width: o.ink.adv * fontSize };
       })
     };
   }
@@ -697,20 +715,36 @@
   }
 
 
-  function renderLineAbs(item, role, scales, cfg, colHints) {
+  function renderLineAbs(item, role, scales, cfg, colHints, nq) {
     const sx = scales.sx;
     const sy = scales.sy;
     let left = scaleX(item.x0, sx);
     let boxW = Math.max(4, (item.x1 - item.x0) * sx);
     const fontSize = scaleSz(item.sz, sy, role);
-    const top = scaleY(item.y, sy) - fontSize * BASELINE_F;
+    // Positions may be spread vertically (niqqud leading); font size never changes.
+    const top = scaleY(item.y, scales.syPos || sy) - fontSize * BASELINE_F;
     const font = role === 'gemara' ? cfg.fonts.gemara : cfg.fonts.comment;
     const family = font.family;
     const weight = (item.sz >= 28) ? (font.boldWeight || 700) : (font.weight || 400);
     const raw = fixNunPlaceholders(item.t || '');
     const isGemara = (role === 'gemara');
     const sz = item.sz || 0;
-    const chars = Array.isArray(item.chars) ? item.chars : null;
+    let chars = Array.isArray(item.chars) ? item.chars : null;
+    // Niqqud: append Sefaria's vowel marks to the matching glyphs (letters stay the Vilna's own)
+    if (chars && nq && nq.m) {
+      chars = chars.map(function (ch, gi) {
+        const mk = nq.m[gi];
+        return mk ? { c: fixNunPlaceholders(ch.c || '') + mk, x0: ch.x0, x1: ch.x1 } : ch;
+      });
+      // "." / "," after a word: a glyph in the word gap, left of the word's last letter.
+      // placeInk makes room by nudging letters; the line keeps its own box.
+      if (nq.p) nq.p.forEach(function (pp) {
+        const last = item.chars[pp[0]];
+        if (!last) return;
+        const x1 = last.x0 - 0.15, x0 = x1 - 0.25 * (item.sz || 13);
+        chars.push({ c: pp[1], x0: x0, x1: x1, punct: true });
+      });
+    }
 
     // ── Per-letter placement when chars[] is present ──
     // Glyphs keep their true PDF geometry, passed through ONE monotone x-map
@@ -741,7 +775,7 @@
             'text-align:left',
             'z-index:' + z,
           ].join(';');
-          return '<span class="vl-ch" style="' + st + '">' + esc(it.c) + '</span>';
+          return '<span class="vl-ch' + (it.punct ? ' vl-punct' : '') + '" style="' + st + '">' + esc(it.c) + '</span>';
         });
         return '<div class="' + lineClass(item, role) + ' role-' + role +
           ' has-chars" style="position:absolute;left:0;top:0;width:0;height:0;z-index:' + z +
@@ -904,8 +938,9 @@
       htmlText + '</span></div>';
   }
 
-  function renderShasAmud(book, daf, amud, options) {
+  function renderShasAmud(book, daf, amud, options, nqAmud) {
     const cfg = mergeCfg(options);
+    const nqOn = !!(cfg.niqqud && nqAmud);
     amud = withSynthChars(amud, cfg);   // line-only masechtot get per-glyph slots (no-op if chars[] exist)
 
     // Base scale. Letter Spacing only makes each column X% wider — same
@@ -934,7 +969,8 @@
     const widen = Math.min(3.5, 1 + lsBias / Math.max(2, avgAdv));
     const grow = baseBlockG * (widen - 1);
     const designW = pageW * sx + grow;
-    const designH = pageH * sy + 12;
+    const lead = nqOn ? Math.max(1, Math.min(2.5, +cfg.niqqudLeading || 1.4)) : 1;
+    const designH = pageH * sy * lead + 12;
 
     const rashiSideRaw = (amud.rashi_side || 'right').toLowerCase();
     const parts = [];
@@ -971,7 +1007,7 @@
     const maxBlock = Math.max(40, pageInner - EDGE_INSET * 2);
     const trackWiden = widen;
     let gutter = 0;
-    const scales = { sx: sx, sy: sy, faceWiden: faceWiden, trackWiden: trackWiden };
+    const scales = { sx: sx, sy: sy, syPos: sy * lead, faceWiden: faceWiden, trackWiden: trackWiden };
     gemW *= trackWiden;
     rasW *= trackWiden;
     tosW *= trackWiden;
@@ -1055,8 +1091,8 @@
     (amud.rashi || []).forEach((ln) => {
       parts.push(renderLineAbs(ln, 'rashi', scales, cfg, colHints));
     });
-    (amud.gemara || []).forEach((ln) => {
-      parts.push(renderLineAbs(ln, 'gemara', scales, cfg, colHints));
+    (amud.gemara || []).forEach((ln, li) => {
+      parts.push(renderLineAbs(ln, 'gemara', scales, cfg, colHints, nqOn ? nqAmud[li] : null));
     });
 
     parts.push('</div>'); // .vilna-body
@@ -1084,6 +1120,7 @@
       '" data-track-widen="' + trackWiden.toFixed(3) +
       '" data-gutter="' + gutter.toFixed(2) +
       '" data-ls-bias="' + lsBias +
+      '" data-niqqud="' + (nqOn ? '1' : '0') +
       '" style="--vilna-w:' + canvasW.toFixed(1) + 'px;--vilna-font:' + face.replace(/"/g, '\'') +
       ';width:' + px(canvasW) +
       ';position:relative;margin:0 auto ' + px(PAGE_PAD * 4) + '">' +
@@ -1310,7 +1347,12 @@
     // 1) Prefer the new coordinate JSON
     const shasAmud = await LocalData.getShasAmud(book, daf);
     if (shasAmud) {
-      return renderShasAmud(book, daf, shasAmud, options);
+      let nq = null;
+      if (options && options.niqqud) {
+        const all = await LocalData.loadNiqqud(book);
+        nq = (all && all.amudim && all.amudim[String(daf).toLowerCase()]) || null;
+      }
+      return renderShasAmud(book, daf, shasAmud, options, nq);
     }
 
     // 2) Classic Sefaria-style local files → stacked fallback

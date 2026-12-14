@@ -869,7 +869,7 @@ let libraryMode = null;
 /** Map of book title → FileSystemFileHandle for Rashi Hebrew (folder-picker / offline mode) */
 const rashiHandles = new Map();
 let pasukRange = null; // { from:{ch,v}, to:{ch,v} } or null
-let showTranslation = false, showRashi = false, showRashiEn = false, showTosafot = false, showPdfBreaks = true, showVilna = false;
+let showTranslation = false, showRashi = false, showRashiEn = false, showTosafot = false, showPdfBreaks = true, showVilna = false, showVilnaNiqqud = false;
 /** When true, each pasuk/mishnah is its own block (line break after). When false, verses flow continuously. */
 let lineBreakPostPasuk = false;
 let siddurSel = new Set();
@@ -1350,6 +1350,7 @@ function setToolAvail(el, on, why = '') {
         if (input.id === 'opt-rashi-en') showRashiEn = false;
         if (input.id === 'opt-tosafot') showTosafot = false;
         if (input.id === 'opt-vilna') showVilna = false;
+        if (input.id === 'opt-vilna-nk') showVilnaNiqqud = false;
         if (input.id === 'opt-line-break') lineBreakPostPasuk = false;
       }
     }
@@ -1414,6 +1415,7 @@ function updateTanachToolsVisibility() {
   setToolAvail($('lab-rashi-en'), isTanach && !showVilna, 'Rashi EN is only for Tanach');
   setToolAvail($('lab-tosafot'), hasTosafot && !showVilna, noRashiBooks.test(bookTitle) ? 'No Tosafot for this masechta' : 'Tosafot is only for Gemara');
   setToolAvail($('lab-vilna'), isGemara, 'Vilna layout is only for Gemara');
+  setToolAvail($('lab-vilna-nk'), isGemara && showVilna, 'Niqqud on the daf needs Vilna layout');
   setToolAvail($('lab-pdf-breaks') || ($('opt-pdf-breaks') && $('opt-pdf-breaks').closest('label')), true);
   setToolAvail($('lab-line-break') || ($('opt-line-break') && $('opt-line-break').closest('label')), isText || isSiddur, 'Not available on this tab');
 
@@ -1772,6 +1774,7 @@ async function renderVilnaGemara() {
       comment: { family: face, weight: 400, boldWeight: 700 },
     },
     letterSpacing: +P().ls || 0,
+    niqqud: showVilnaNiqqud,   // Sefaria niqqud + . , on the Gemara (shas_niqqud/)
   };
   // Ensure the chosen face is ready before measuring lines
   try {
@@ -3383,6 +3386,10 @@ function init() {
     if (titleSel && titleSel.value !== '') openBook();
     else render();
   };
+  if ($('opt-vilna-nk')) $('opt-vilna-nk').onchange = e => {
+    showVilnaNiqqud = e.target.checked;
+    render();
+  };
   if ($('opt-pdf-breaks')) $('opt-pdf-breaks').onchange = e => {
     showPdfBreaks = e.target.checked;
     markPdfPageBreaks();
@@ -3410,6 +3417,7 @@ function init() {
   document.addEventListener('click', e => { const d = $('siddur-picker'); if (d && d.open && !d.contains(e.target)) d.open = false; });
   // Sync checkbox UI to JS defaults
   if ($('opt-vilna')) $('opt-vilna').checked = showVilna;
+  if ($('opt-vilna-nk')) $('opt-vilna-nk').checked = showVilnaNiqqud;
   if ($('opt-pdf-breaks')) $('opt-pdf-breaks').checked = showPdfBreaks;
   if ($('opt-line-break')) $('opt-line-break').checked = lineBreakPostPasuk;
   if ($('opt-translation')) $('opt-translation').checked = showTranslation;
