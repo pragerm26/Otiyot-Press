@@ -913,7 +913,15 @@ function seg(id, cb) {
   $(id).onclick = e => { const b = e.target.closest('button'); if (b) { setSeg(id, b.dataset.m); cb(b.dataset.m); } };
 }
 function panel(strip, pnl, chev) {
-  $(strip).onclick = () => { const o = $(pnl).classList.toggle('open'); $(chev).textContent = o ? '▲' : '▼'; };
+  const el = $(strip);
+  const toggle = () => {
+    const o = $(pnl).classList.toggle('open');
+    $(chev).textContent = o ? '▲' : '▼';
+    el.setAttribute('aria-expanded', String(o));
+  };
+  el.onclick = toggle;
+  // Keyboard: the strip is a role=button div, so Enter/Space must work too
+  el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } };
 }
 
 /* ───────── Styles (scoped per column) ───────── */
@@ -1973,8 +1981,20 @@ function render() {
   };
   const more = sliceInto(FIRST_BUDGET);
   applyStyles();
+  // "Show more": render one more preview-sized chunk on screen (bounded work per click)
+  const moreBtn = $('btn-more-preview');
+  if (moreBtn) moreBtn.onclick = () => {
+    if (token !== _renderToken) return;
+    if (sliceInto(FIRST_BUDGET)) {
+      updateCount();
+      applyStyles();
+      requestAnimationFrame(() => { if (token === _renderToken) markPdfPageBreaks(); });
+    } else {
+      finish(); // everything is on screen now — drop the preview pill
+    }
+  };
   if (more) {
-    // Stay locked on the first chunk. Print expands only for the print job, then restores.
+    // Stay locked on the first chunk(s). Print expands only for the print job, then restores.
     setPreviewUI(true);
     _pendingFlush = () => {
       // Expand for print only — afterprint will re-render the locked preview
@@ -2241,7 +2261,7 @@ function finishLibraryLoad(label) {
     const first = ['tanach', 'mishna', 'gemara', 'siddur'].find(c => n(c));
     if (first) {
       corpus = first;
-      document.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x.dataset.c === first));
+      document.querySelectorAll('.tab').forEach(x => { const on = x.dataset.c === first; x.classList.toggle('active', on); x.setAttribute('aria-pressed', String(on)); });
     }
   }
   updateTanachToolsVisibility(); updateChapterUI();
@@ -3202,7 +3222,7 @@ function init() {
   $('tabs').onclick = e => {
     const tab = e.target.closest('.tab'); if (!tab || tab.disabled) return;
     corpus = tab.dataset.c;
-    document.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x === tab));
+    document.querySelectorAll('.tab').forEach(x => { x.classList.toggle('active', x === tab); x.setAttribute('aria-pressed', String(x === tab)); });
     chapters = [];
     rashiChapters = null;
     translationChapters = null;
