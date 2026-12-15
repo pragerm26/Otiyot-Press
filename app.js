@@ -1158,6 +1158,28 @@ const _rashiJsonCache = new Map();  // url -> parsed commentary chapters
 const _missingUrls = new Set();     // commentary urls known to 404
 const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { if (e.name !== 'AbortError') { console.error(e); alert('Error: ' + e.message); } } };
 const setStatus = (id, txt, ok = true) => { const e = $(id); e.textContent = txt; e.classList.toggle('ok', ok); };
+/** The page before a text is chosen: how to start. */
+const EMPTY_PAGE = `<div class="empty-state">
+  <div class="empty-icon">ספר</div>
+  <div class="empty-title">Choose a text to begin</div>
+  <ol class="empty-steps">
+    <li><span><b>Pick</b> Tanach, Mishna, Gemara or Siddur at the top.</span></li>
+    <li><span><b>Choose</b> a book and a chapter, or type a range.</span></li>
+    <li><span><b>Set</b> the font, spacing and colours in the reading tools.</span></li>
+    <li><span><b>Print</b> it, or save it as a PDF, with the button at the top.</span></li>
+  </ol>
+</div>`;
+/** Why the texts did not load, shown on the page (it stays until they do) and in a toast. */
+let loadProblem = '';
+const problemPage = msg => `<div class="empty-state"><div class="empty-icon">⚠</div>
+  <div class="empty-title">The texts could not load</div><div class="empty-sub">${esc(msg)}</div></div>`;
+function showLoadProblem(msg) {
+  loadProblem = msg;
+  setStatus('status-texts', msg, false);
+  const v = $('text-viewer');
+  if (v) v.innerHTML = problemPage(msg);
+  toast(msg, 'warn');
+}
 let toastTimer;
 function toast(msg, kind = '') {
   const t = $('toast'); if (!t) return;
@@ -1604,11 +1626,14 @@ async function ensureTranslation() {
 }
 
 /** Lock / unlock a control for the current tab. Locked = grayed out + disabled (not clickable). */
-function setToolAvail(el, on, why = '') {
+/** Show a book-bar option as usable or greyed out (`why` says what blocks it) — or, with `hide`, not at
+ *  all while it is off: for an option this tab or book never has. */
+function setToolAvail(el, on, why = '', hide = false) {
   if (!el) return;
-  el.hidden = false; // keep in layout so the bar doesn't jump
+  el.hidden = hide && !on;
+  if (el.dataset.tip === undefined) el.dataset.tip = el.title || '';   // the markup's own tooltip
   el.classList.toggle('unavailable', !on);
-  el.title = on ? '' : (why || 'Not available on this tab');
+  el.title = on ? el.dataset.tip : (why || 'Not available on this tab');
   if (el.tagName === 'LABEL' || el.classList.contains('chk')) {
     el.dataset.why = on ? '' : (why || 'Not available on this tab');
     const input = el.querySelector('input');
@@ -1680,27 +1705,29 @@ function updateTanachToolsVisibility() {
   const hasRashi = (isTanach || isGemara) && !noRashiBooks.test(bookTitle);
   const hasTosafot = isGemara && !noRashiBooks.test(bookTitle);
 
-  // Lock controls that don't apply to the current tab (grayed out + disabled)
-  setToolAvail($('range-tools'), isText, 'Range is for Tanach / Mishna / Gemara');
-  setToolAvail($('lab-translation') || ($('opt-translation') && $('opt-translation').closest('label')), isText && !showVilna, isSiddur ? 'Not on Siddur' : 'Not available here');
-  setToolAvail($('lab-rashi'), hasRashi && !showVilna, isMishna ? 'No Rashi on Mishnah' : (noRashiBooks.test(bookTitle) ? 'No Rashi for this masechta' : 'Not available here'));
-  setToolAvail($('lab-rashi-en'), isTanach && !showVilna, 'Rashi EN is only for Tanach');
-  setToolAvail($('lab-tosafot'), hasTosafot && !showVilna, noRashiBooks.test(bookTitle) ? 'No Tosafot for this masechta' : 'Tosafot is only for Gemara');
-  setToolAvail($('lab-vilna'), isGemara, 'Vilna layout is only for Gemara');
-  setToolAvail($('lab-vilna-nk'), isGemara && showVilna, 'Niqqud on the daf needs Vilna layout');
-  // The Vilna daf keeps the page's own letter sizes and is one page: no font size, no Tikkun columns
+  // Options this tab or book never has are hidden; the ones the Vilna daf already holds are greyed, saying so
   const vilnaOn = isGemara && showVilna;
+  setToolAvail($('range-tools'), isText, '', true);
+  setToolAvail($('lab-translation') || ($('opt-translation') && $('opt-translation').closest('label')), isText && !vilnaOn, 'Not on the Vilna daf', !isText);
+  setToolAvail($('lab-rashi'), hasRashi && !vilnaOn, 'The Vilna daf already has Rashi', !hasRashi);
+  setToolAvail($('lab-rashi-en'), isTanach, '', true);
+  setToolAvail($('lab-tosafot'), hasTosafot && !vilnaOn, 'The Vilna daf already has Tosafot', !hasTosafot);
+  setToolAvail($('lab-vilna'), isGemara, '', true);
+  setToolAvail($('lab-vilna-nk'), vilnaOn, '', true);
+  // The Vilna daf keeps the page's own letter sizes and is one page: no font size, no Tikkun columns
   ['fs', 'fs-minus', 'fs-plus'].forEach(id => {
     const e = $(id); if (!e) return;
     e.disabled = vilnaOn; e.title = vilnaOn ? 'The Vilna daf keeps the page\'s own letter sizes' : '';
   });
   const tk = $('btn-tikkun');
   if (tk) {
-    if (vilnaOn && tikkun) { tikkun = false; side = 'R'; if ($('side-card')) $('side-card').style.display = 'none'; tk.textContent = '📖 Two-column Tikkun layout'; }
-    tk.disabled = vilnaOn; tk.title = vilnaOn ? 'Tikkun columns are not available on the Vilna daf' : '';
+    if (vilnaOn && tikkun) { tikkun = false; side = 'R'; if ($('side-card')) $('side-card').style.display = 'none'; }
+    tk.setAttribute('aria-pressed', String(tikkun));
+    tk.disabled = vilnaOn;
+    tk.title = vilnaOn ? 'Tikkun columns are not available on the Vilna daf' : 'Tikkun: two columns side by side, each with its own settings';
   }
   setToolAvail($('lab-pdf-breaks') || ($('opt-pdf-breaks') && $('opt-pdf-breaks').closest('label')), true);
-  setToolAvail($('lab-line-break') || ($('opt-line-break') && $('opt-line-break').closest('label')), isText || isSiddur, 'Not available on this tab');
+  setToolAvail($('lab-line-break') || ($('opt-line-break') && $('opt-line-break').closest('label')), (isText || isSiddur) && !vilnaOn, 'The Vilna daf keeps the page\'s own lines');
 
   // Label for the line-break toggle — match the unit of the current tab
   const labBreak = $('lab-line-break');
@@ -1714,8 +1741,10 @@ function updateTanachToolsVisibility() {
     // rebuild label text while keeping the checkbox
     labBreak.innerHTML = '';
     if (input) labBreak.appendChild(input);
-    labBreak.appendChild(document.createTextNode(` Line break after ${unit}`));
-    labBreak.title = `When on, each ${unit} starts on a new line. When off, text flows continuously.`;
+    const txt = document.createElement('span');
+    txt.textContent = `Each ${unit} on a new line`;
+    labBreak.appendChild(txt);
+    if (!vilnaOn) labBreak.title = `When on, each ${unit} starts on a new line. When off, text flows continuously.`;
   }
 
   // Sidebar: nikud / shoresh stay available for all text corpora (including Gemara Vilna);
@@ -1992,7 +2021,9 @@ function updateCount() {
   }
   // Count matches in the active column only (the one whose settings are showing)
   const pane = $('pane-' + side);
-  const n = pane ? pane.querySelectorAll('.w.rm').length : 0;
+  const daf = !pane && document.querySelector('#text-viewer.vilna-mode');   // the Vilna daf: letters grouped by word number
+  const n = pane ? pane.querySelectorAll('.w.rm').length
+    : daf ? new Set([...daf.querySelectorAll('.vl-ch.rm')].map(e => e.dataset.w)).size : 0;
   const shown = raw || t; // prefer what the user typed
 
   const total = formRootTotal(t);   // words with this shoresh in Tanach (answer key), or null
@@ -2238,16 +2269,12 @@ function render() {
 
   if (corpus === 'siddur' && hasReal && !src.length) {
     v.innerHTML = `<div class="empty-state"><div class="empty-icon">☑</div><div class="empty-title">Tick one or more sections</div><div class="empty-sub">Use the Sections menu above.</div></div>`;
-    applyStyles(); return;
+    applyStyles(); updateCount(); return;   // the count must not describe the page that was here before
   }
   // Empty state when no book loaded (sample only if nothing chosen)
   if (!hasReal && !src.some(c => c.verses && c.verses.length && c.num)) {
-    v.innerHTML = `<div class="empty-state">
-      <div class="empty-icon">ספר</div>
-      <div class="empty-title">Choose a book to begin</div>
-      <div class="empty-sub">Pick a section and book above. On Tanach you can set a pasuk range and toggle Translation or Rashi.</div>
-    </div>`;
-    applyStyles();
+    v.innerHTML = loadProblem ? problemPage(loadProblem) : EMPTY_PAGE;
+    applyStyles(); updateCount();
     return;
   }
 
@@ -2686,6 +2713,7 @@ function cleanTitle(raw, c) {
 }
 
 function finishLibraryLoad(label) {
+  loadProblem = '';
   const n = c => (library[c] || []).length;
   const total = n('tanach') + n('mishna') + n('gemara') + n('siddur');
   setStatus('status-texts',
@@ -2711,11 +2739,9 @@ async function tryAutoLoad() {
   try {
     const catRes = await fetch(`${LIB_BASE}/00_Catalog_Index.json`);
     if (!catRes.ok) {
-      setStatus('status-texts',
-        location.protocol === 'file:'
-          ? 'Serve the app (npx serve) so ./texts can load'
-          : 'Could not load ./texts/00_Catalog_Index.json',
-        false);
+      showLoadProblem(location.protocol === 'file:'
+        ? 'Serve the app (npx serve) so ./texts can load'
+        : 'Could not load ./texts/00_Catalog_Index.json');
       return false;
     }
     const catalog = await catRes.json();
@@ -2747,15 +2773,12 @@ async function tryAutoLoad() {
     }
     libraryMode = 'fetch';
     finishLibraryLoad('Library (auto)');
-    toast('Library ready', 'ok');
     return (library.tanach.length + library.mishna.length + library.gemara.length + library.siddur.length) > 0;
   } catch (e) {
     console.warn('Auto-load failed (open via local server, or pick the texts folder):', e);
-    setStatus('status-texts',
-      location.protocol === 'file:'
-        ? 'Serve the app (npx serve) so ./texts can load'
-        : ('Could not load ./texts: ' + (e.message || e)),
-      false);
+    showLoadProblem(location.protocol === 'file:'
+      ? 'Serve the app (npx serve) so ./texts can load'
+      : ('Could not load ./texts: ' + (e.message || e)));
     return false;
   }
 }
@@ -2851,6 +2874,7 @@ function fillSections() {
 
   if (!items.length) {
     cat.innerHTML = '<option value="">No books loaded</option>';
+    cat.hidden = false;
     titleSel.innerHTML = '<option value="">Book</option>';
     if (chapSel) chapSel.innerHTML = '<option value="">Chapter</option>';
     return;
@@ -2864,6 +2888,7 @@ function fillSections() {
   });
 
   cat.innerHTML = secs.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+  cat.hidden = secs.length < 2;   // the Siddur has one section: no menu for it
   // Ensure a section is selected
   if (!cat.value && secs.length) cat.value = secs[0];
   fillBooks();
@@ -3322,7 +3347,7 @@ async function scanFonts(dir) {
     }
     $('font-picker').value = P().font;
   }
-  setStatus('status-fonts', `${fonts.length} font(s) loaded` + (bad ? `, ${bad} skipped` : ''), fonts.length > 0);
+  setStatus('status-fonts', fonts.length ? `${fonts.length} fonts loaded` + (bad ? `, ${bad} skipped` : '') : 'The bundled fonts could not load', fonts.length > 0);
 }
 const FOLDERS = { texts: { scan: scanTexts, st: 'status-texts' }, roots: { scan: scanRoots, st: 'status-csv' }, fonts: { scan: scanFonts, st: 'status-fonts' } };
 const idb = () => new Promise((res, rej) => { const r = indexedDB.open('otiyot-press', 1); r.onupgradeneeded = () => r.result.createObjectStore('h'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
@@ -3392,7 +3417,7 @@ async function tryAutoFonts() {
       }
       sel.value = P().font;
     }
-    setStatus('status-fonts', `${fonts.length} font(s) loaded`, fonts.length > 0);
+    setStatus('status-fonts', fonts.length ? `${fonts.length} fonts loaded` : 'The bundled fonts could not load', fonts.length > 0);
   }
   return loaded > 0;
 }
@@ -3457,18 +3482,56 @@ async function autoReconnect() {
 }
 
 /* ───────── Search panels ───────── */
+/** The words on the page. The Vilna daf places each letter alone, so its words are rebuilt from the letters. */
+function pageWords() {
+  const v = $('text-viewer');
+  const letters = v.querySelectorAll('.vl-ch[data-w]');
+  if (letters.length) {
+    const words = new Map();
+    letters.forEach(e => { const k = e.dataset.w; (words.get(k) || words.set(k, []).get(k))[+e.dataset.wi] = e; });
+    return [...words.values()].map(gl => gl.map(e => e ? (e.querySelector('.nk-full') || e).textContent : '').join(''));
+  }
+  // Text view: one entry per word span (its coloured layer holds the pointed letters), so a pasuk
+  // number never sticks to the words beside it. English and other text split on spaces.
+  const out = [...v.querySelectorAll('.w')].map(w =>
+    [...w.querySelectorAll('.c')].map(c => (c.querySelector('.nk-full') || c).textContent).join('') || w.textContent);
+  const rest = document.createTreeWalker(v, NodeFilter.SHOW_TEXT, {
+    acceptNode: n => n.parentElement.closest('.w, .vn, .layer-label, [aria-hidden="true"]') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+  });
+  for (let n; (n = rest.nextNode());) out.push(...n.data.split(/\s+/));
+  return out.filter(Boolean);
+}
 function wordSearch() {
   const q = stripMarks($('word-search-input').value.trim()), out = $('word-search-results');
   if (!q) { out.innerHTML = ''; return; }
-  const hits = [...new Set($('text-viewer').innerText.split(/\s+/).filter(w => stripMarks(w).includes(q)))].slice(0, 20);
-  out.innerHTML = hits.map(h => `<div>${esc(h)}</div>`).join('') || '<div style="color:var(--muted)">No matches</div>';
+  const hits = [...new Set(pageWords().filter(w => stripMarks(w).includes(q)))].slice(0, 20);
+  out.innerHTML = hits.map(h => `<div dir="auto">${esc(h)}</div>`).join('') || '<div style="color:var(--muted)">No matches on this page</div>';
+}
+/** The CSV's example cell, "1Chr.10.4 | word: וַ/יֹּאמֶר | morph: …", as a word and a reference ("1 Chr 10:4"). */
+function rootExample(ex) {
+  const parts = String(ex || '').split('|').map(s => s.trim());
+  const ref = (parts[0] || '').replace(/^(\d?)([A-Za-z]+)\.(\d+)\.(\d+)$/, (_, n, b, c, v) => `${n ? n + ' ' : ''}${b} ${c}:${v}`);
+  const w = parts.find(s => s.startsWith('word:'));
+  return { ref, word: w ? w.slice(5).trim().replace(/\//g, '') : '' };
 }
 function rootSearch() {
   const q = rootKeyOf($('root-search-input').value.trim()), out = $('root-search-results');
   if (!q) { out.innerHTML = ''; return; }
   const m = rootRows.filter(r => r.root === q);
-  out.innerHTML = m.map(r => `<div data-r="${r.root}" title="Click to highlight this root in the text"><strong>${esc(r.root)}</strong> · ${esc(r.occ)} occurrences<br><small>${esc(r.ex)}</small></div>`).join('')
-    || `<div style="color:var(--muted)">${rootRows.length ? 'No root data for this root' : 'Load the Root CSV first'}</div>`;
+  if (!m.length) {
+    out.innerHTML = `<div style="color:var(--muted)">${rootRows.length ? 'Not in the Tanach root list' : 'The root list is still loading'}</div>`;
+    return;
+  }
+  // One entry per shoresh (the list can hold a root more than once), counted as the Shoresh card counts it
+  const g = formRootTotal(q), csv = +rootOcc.get(q) || 0;
+  const times = g === null ? (csv ? `${csv.toLocaleString('en-US')} times in Tanach` : '')
+    : g ? `${g.toLocaleString('en-US')} times in Tanach` : 'In Tanach only in names';
+  const ex = rootExample((m.find(r => r.ex) || {}).ex);
+  const label = [...new Set(m.map(r => r.display || r.root))].join(' / ');
+  out.innerHTML = `<div class="rs-hit" data-r="${esc(q)}" title="Click to light up this shoresh in the text">` +
+    `<div class="rs-top"><span class="rs-root" dir="rtl">${esc(label)}</span><span class="rs-occ">${esc(times)}</span></div>` +
+    (ex.word ? `<div class="rs-ex">e.g. <span dir="rtl">${esc(ex.word)}</span>${ex.ref ? ' · ' + esc(ex.ref) : ''}</div>` : '') +
+    `</div>`;
 }
 
 /* ───────── Init ───────── */
@@ -3648,7 +3711,7 @@ function init() {
   $('btn-tikkun').onclick = () => {
     tikkun = !tikkun; $('side-card').style.display = tikkun ? '' : 'none';
     if (!tikkun) side = 'R';
-    $('btn-tikkun').textContent = tikkun ? '📖 Back to single column' : '📖 Two-column Tikkun layout';
+    $('btn-tikkun').setAttribute('aria-pressed', String(tikkun));
     loadControls(); render();
   };
   // Switching the active column loads that column’s independent settings into the sidebar
@@ -3720,7 +3783,23 @@ function init() {
     if (open === undefined) open = !util.classList.contains('open');
     util.classList.toggle('open', open);
     util.hidden = !open;
+    if ($('btn-tools')) $('btn-tools').setAttribute('aria-pressed', String(open));
+    if (open && $('word-search-input')) $('word-search-input').focus();
   };
+  // Narrow screens: the reading tools slide in from the left
+  const appEl = document.querySelector('.app');
+  const setDrawer = open => {
+    appEl.classList.toggle('drawer-open', open);
+    if ($('btn-drawer')) $('btn-drawer').setAttribute('aria-expanded', String(open));
+    if ($('drawer-scrim')) $('drawer-scrim').hidden = !open;
+  };
+  if ($('btn-drawer')) $('btn-drawer').onclick = () => setDrawer(!appEl.classList.contains('drawer-open'));
+  if ($('btn-drawer-close')) $('btn-drawer-close').onclick = () => setDrawer(false);
+  if ($('drawer-scrim')) $('drawer-scrim').onclick = () => setDrawer(false);
+  // Esc closes the drawer, unless a colour picker is open in it (it closes first; capture runs before its handler)
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && appEl.classList.contains('drawer-open') && !$('cp-overlay').classList.contains('open')) setDrawer(false);
+  }, true);
   if ($('btn-tools')) $('btn-tools').onclick = () => toggleTools();
   if ($('btn-tools-close')) $('btn-tools-close').onclick = () => toggleTools(false);
   $('tabs').onclick = e => {
@@ -3772,6 +3851,7 @@ function init() {
     if (el) el.onkeydown = e => { if (e.key === 'Enter') applyRange(); };
   });
   if ($('btn-range-clear')) $('btn-range-clear').onclick = guard(async () => {
+    if ($('more-menu')) $('more-menu').open = false;
     if ($('range-from')) {
       $('range-from').value = '';
       $('range-from').disabled = false;
@@ -3875,7 +3955,10 @@ function init() {
   };
   $('siddur-all').onclick = () => { chapters.forEach((_, i) => siddurSel.add(i)); buildSiddurPicker(); render(); };
   $('siddur-none').onclick = () => { siddurSel.clear(); buildSiddurPicker(); render(); };
-  document.addEventListener('click', e => { const d = $('siddur-picker'); if (d && d.open && !d.contains(e.target)) d.open = false; });
+  // The Siddur sections and More menus close on a click anywhere else
+  document.addEventListener('click', e => {
+    ['siddur-picker', 'more-menu'].forEach(id => { const d = $(id); if (d && d.open && !d.contains(e.target)) d.open = false; });
+  });
   // Sync checkbox UI to JS defaults
   if ($('opt-vilna')) $('opt-vilna').checked = showVilna;
   if ($('opt-vilna-nk')) $('opt-vilna-nk').checked = showVilnaNiqqud;

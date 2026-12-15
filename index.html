@@ -453,24 +453,38 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
 }
 .cp-resetall:hover { color: var(--ink); }
 
-/* ── Print / footer ── */
-.print {
-  padding: 4px 12px 8px;
-  display: flex; flex-direction: column; gap: 6px;
+/* ── Top bar: Tools (narrow screens) · tabs · Search, Tikkun, Print ── */
+.topbar { gap: 10px; padding-right: 16px; }
+.topbar .tabs { min-width: 0; }
+.top-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-shrink: 0; }
+.top-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  height: 36px; padding: 0 14px; flex-shrink: 0;
+  font-family: inherit; font-size: 12.5px; font-weight: 500; white-space: nowrap;
+  color: #fff; background: rgba(255,255,255,.08);
+  border: 1px solid rgba(255,255,255,.16); border-radius: 10px;
+  cursor: pointer; transition: background .15s, border-color .15s, box-shadow .15s;
 }
-.print-label {
-  font-size: 10px; font-weight: 600; color: var(--muted);
-  text-transform: uppercase; letter-spacing: .7px; padding-left: 2px;
+.top-btn:hover:not(:disabled) { background: rgba(255,255,255,.16); border-color: rgba(255,255,255,.3); }
+.top-btn:focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
+.top-btn:disabled { opacity: .4; cursor: not-allowed; }
+.top-btn .ti { font-size: 14px; line-height: 1; }
+/* Search / Tikkun while on */
+.top-btn[aria-pressed="true"] { background: var(--gold); border-color: var(--gold); color: var(--navy); font-weight: 600; }
+.top-btn.primary {
+  background: var(--sky); border-color: var(--sky); font-weight: 600;
+  box-shadow: 0 2px 10px rgba(41,171,226,.35);
 }
-.print .btn {
-  padding: 9px 10px; text-align: left;
-  display: flex; gap: 8px; align-items: center;
-  border-radius: 11px; background: var(--card);
+.top-btn.primary:hover:not(:disabled) { background: #3fb8eb; border-color: #3fb8eb; }
+.drawer-btn { display: none; margin-left: 12px; }
+.drawer-close {
+  display: none; margin-left: auto; flex-shrink: 0;
+  width: 32px; height: 32px; align-items: center; justify-content: center;
+  font-family: inherit; font-size: 14px; color: #fff; cursor: pointer;
+  background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16); border-radius: 8px;
 }
-.print .btn:hover {
-  border-color: rgba(41,171,226,.4);
-  box-shadow: 0 0 0 3px rgba(41,171,226,.06);
-}
+.drawer-close:hover { background: rgba(255,255,255,.16); }
+.drawer-scrim { display: none; }
 /* Floating preview pill: one compact notice + print action, bottom-centre of the sheet */
 .page-wrap { position: relative; }
 .preview-load-bar {
@@ -570,14 +584,6 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
 .tab-he { font-size: 16px; font-weight: 500; line-height: 1; }
 .tab-en { font-size: 10px; font-weight: 400; letter-spacing: .3px; opacity: .75; }
 
-.bookbar {
-  display: flex; align-items: center; gap: 8px;
-  padding: 10px 16px; background: var(--card);
-  border-bottom: 1px solid var(--border); flex-shrink: 0;
-}
-.bookbar select { width: auto; min-width: 120px; }
-.bookbar .sp { flex: 1; }
-
 .work { flex: 1; display: flex; min-height: 0; position: relative; }
 .page-wrap { flex: 1; min-width: 0; padding: 14px; display: flex; }
 .viewer {
@@ -668,6 +674,13 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
 .results div { padding: 5px 7px; border-bottom: 1px solid var(--mist); }
 .results [data-r] { cursor: pointer; }
 .results [data-r]:hover { background: var(--mist); }
+.results .rs-hit { padding: 8px 9px; }
+.results .rs-hit div { padding: 0; border: none; }
+.rs-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.rs-root { font-size: 17px; font-weight: 600; color: var(--navy); }
+.rs-occ { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.rs-ex { margin-top: 2px; font-size: 11px; color: var(--ink); }
+.rs-ex span { font-size: 13px; }
 
 /* Search slide-over — hidden by default, full-width page */
 .utility {
@@ -685,12 +698,6 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
 .utility.open { display: flex; }
 
 
-.range-tools { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.tanach-tools {
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  padding-left: 8px; border-left: 1px solid var(--border); margin-left: 4px;
-}
-.tanach-tools[hidden] { display: none !important; }
 .range-label {
   display: flex; align-items: center; gap: 6px;
   font-size: 11px; font-weight: 500; color: var(--muted); white-space: nowrap;
@@ -924,52 +931,52 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
 }
 .controls::-webkit-scrollbar-thumb:hover { background: var(--muted); }
 
+/* ── Book bar: row 1 = what to show, row 2 = what to add ── */
 .bookbar {
-  flex-wrap: wrap;
-  gap: 8px 10px;
-  padding: 10px 16px;
-  box-shadow: 0 1px 0 var(--border);
+  display: flex; flex-direction: column; align-items: stretch; gap: 8px;
+  padding: 10px 16px; background: var(--card);
+  border-bottom: 1px solid var(--border); box-shadow: 0 1px 0 var(--border);
+  flex-shrink: 0;
 }
+.bookbar [hidden] { display: none !important; }
+.bb-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .bookbar select {
-  min-width: 110px;
-  max-width: 180px;
-  background: var(--mist);
-  border-radius: 9px;
-  font-weight: 500;
+  width: auto; min-width: 110px; max-width: 200px;
+  background: var(--mist); border-radius: 9px; font-weight: 500;
 }
 .bookbar select:hover { border-color: rgba(41,171,226,.4); }
-.bookbar .btn {
-  background: var(--card);
-  min-width: 34px;
+.bookbar .btn { background: var(--card); min-width: 34px; }
+.bookbar .btn.sky { background: var(--sky); border-color: var(--sky); color: #fff; }
+.bookbar .sp { flex: 1; }
+.ch-nav { display: flex; gap: 4px; }
+.range-tools {
+  display: inline-flex; align-items: center; gap: 6px;
+  margin-left: 4px; padding-left: 12px; border-left: 1px solid var(--border);
 }
-/* keep the blue "Go" button blue (the rule above would otherwise turn it white-on-white) */
-.bookbar .btn.sky {
-  background: var(--sky);
-  border-color: var(--sky);
-  color: #fff;
-}
-
-.range-tools { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.tanach-tools {
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  padding: 0;
-  background: transparent;
-  border: none;
-  border-radius: 0;
-  margin-left: 0;
-}
-.tanach-tools[hidden] { display: none !important; }
-.range-label {
-  display: flex; align-items: center; gap: 6px;
-  font-size: 11px; font-weight: 500; color: var(--muted); white-space: nowrap;
-}
+.bb-or { font-size: 11px; font-weight: 500; color: var(--muted); margin-right: 2px; white-space: nowrap; }
+.range-dash { color: var(--muted); }
+.range-label { display: flex; align-items: center; }
 .range-label input {
-  width: 118px; padding: 6px 8px; font-size: 12px; font-weight: 500;
+  width: 72px; padding: 6px 8px; font-size: 12px; font-weight: 500;
   border: 1px solid var(--border); border-radius: 8px;
   color: var(--ink); background: var(--card);
   font-variant-numeric: tabular-nums;
 }
+.range-label input::placeholder { color: #a9bccd; font-weight: 400; }
 .range-label input:focus { border-color: var(--sky); outline: none; box-shadow: 0 0 0 3px var(--sky-soft); }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap;
+}
+.bb-label {
+  font-size: 10px; font-weight: 600; color: var(--muted);
+  text-transform: uppercase; letter-spacing: .7px; margin-right: 2px;
+}
+.bb-sep { width: 1px; height: 20px; background: var(--border); margin: 0 2px; }
+/* no "Add" heading or divider on a tab with nothing to add (Siddur) */
+.bb-layers:not(:has(.layer:not([hidden]))) :is(.bb-label, .bb-sep) { display: none; }
+
+/* Checkboxes (Siddur sections, More menu) */
 .chk {
   display: flex; align-items: center; gap: 5px;
   font-size: 11.5px; font-weight: 500; color: var(--ink);
@@ -981,33 +988,57 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
 .chk input { accent-color: var(--sky); width: 14px; height: 14px; cursor: pointer; }
 .chk input:checked + span, .chk:has(input:checked) { color: var(--navy); }
 
-/* Locked / unavailable on this tab — visible but grayed out and not clickable */
-.chk.unavailable,
-.tanach-tools .unavailable {
-  opacity: 0.42;
-  pointer-events: none;
-  cursor: not-allowed;
-  filter: grayscale(0.35);
+/* Pill toggles in the book bar: "+ Rashi" off, "✓ Rashi" on */
+.pill {
+  position: relative; gap: 6px; height: 30px; padding: 0 13px 0 11px;
+  font-size: 12px; background: var(--card);
+  border: 1px solid var(--border); border-radius: 999px;
+  transition: background .15s, border-color .15s, color .15s;
 }
-.chk.unavailable:hover { background: transparent; }
-/* Range tools: gray From/To/Go when locked, but Clear stays fully clickable (Siddur etc.) */
-.range-tools.unavailable {
-  /* don't kill pointer-events on the whole group — Clear must work */
+.pill input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+.pill::before { content: '+'; width: 10px; text-align: center; font-weight: 600; color: var(--muted); }
+.pill:hover { background: var(--card); border-color: rgba(41,171,226,.5); }
+.pill:has(input:checked) { background: var(--sky-soft); border-color: var(--sky); color: var(--navy); }
+.pill:has(input:checked)::before { content: '✓'; color: var(--sky); }
+.pill:has(input:focus-visible) { outline: 2px solid var(--sky); outline-offset: 2px; }
+/* Greyed: the page already has it (the Vilna daf holds Rashi and Tosafot); the tooltip says so */
+.bookbar .unavailable { opacity: .45; cursor: not-allowed; filter: grayscale(.35); }
+.bookbar .unavailable:hover { border-color: var(--border); background: var(--card); }
+
+/* More ▾: the page tools used less often */
+.more { position: relative; }
+.more > summary {
+  list-style: none; display: inline-flex; align-items: center; gap: 6px;
+  height: 30px; padding: 0 12px;
+  font-size: 12px; font-weight: 500; color: var(--ink); cursor: pointer; user-select: none;
+  background: var(--card); border: 1px solid var(--border); border-radius: 999px;
 }
-.range-tools.unavailable label.range-label,
-.range-tools.unavailable #btn-range-apply,
-.range-tools.unavailable input[type="text"] {
-  opacity: 0.42;
-  filter: grayscale(0.35);
-  cursor: not-allowed;
-  pointer-events: none;
+.more > summary::-webkit-details-marker { display: none; }
+.more > summary:hover, .more[open] > summary { border-color: var(--sky); }
+/* a dot while the page is editable, so that isn't forgotten */
+.more:has(#opt-edit:checked) > summary::after {
+  content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--gold);
 }
-.range-tools.unavailable #btn-range-clear {
-  opacity: 1;
-  filter: none;
-  pointer-events: auto;
-  cursor: pointer;
+.more-pop {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 40;
+  width: 250px; padding: 6px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: 0 10px 28px rgba(13,35,64,.16);
 }
+.more-pop .chk { padding: 8px 10px; white-space: normal; font-size: 12px; }
+.more-sep { height: 1px; background: var(--border); margin: 6px 4px; }
+.more-item {
+  display: block; width: 100%; text-align: left;
+  font-family: inherit; font-size: 12px; font-weight: 500;
+  padding: 8px 10px; border: none; border-radius: 8px;
+  background: none; color: var(--ink); cursor: pointer;
+}
+.more-item:hover { background: var(--mist); }
+.more-item.danger { color: #c0392b; }
+.more-item.danger:hover { background: rgba(229,115,115,.1); }
+
+/* The font card speaks only when the fonts could not load */
+#status-fonts.ok, #status-fonts:empty { display: none; }
 
 .viewer {
   box-shadow: var(--shadow);
@@ -1022,6 +1053,24 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
 .viewer .empty-state .empty-icon { font-size: 36px; opacity: .5; }
 .viewer .empty-state .empty-title { font-size: 15px; font-weight: 500; color: var(--ink); }
 .viewer .empty-state .empty-sub { font-size: 12px; max-width: 280px; line-height: 1.45; }
+.viewer .empty-state { font-family: 'Rubik', sans-serif; letter-spacing: 0; line-height: 1.45; }
+.viewer .empty-steps {
+  list-style: none; counter-reset: step;
+  display: flex; flex-direction: column; gap: 10px;
+  margin-top: 12px; text-align: left; max-width: 380px;
+}
+.viewer .empty-steps li {
+  counter-increment: step;
+  display: flex; align-items: center; gap: 11px;
+  font-size: 12.5px; color: var(--ink);
+}
+.viewer .empty-steps li::before {
+  content: counter(step); flex-shrink: 0;
+  width: 24px; height: 24px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--sky-soft); color: var(--sky); font-size: 11.5px; font-weight: 600;
+}
+.viewer .empty-steps b { font-weight: 600; color: var(--navy); }
 
 .viewer .ch {
   font-size: .55em; color: var(--gold); font-weight: 600;
@@ -1200,9 +1249,45 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
 }
 .sid-sec-title:first-child { margin-top: 0; }
 
+/* ── Smaller screens ── */
+@media (max-width: 1100px) {
+  :root { --sidebar-w: 280px; }
+  .tab { min-width: 84px; padding: 10px 14px 11px; }
+  .top-actions .top-btn:not(.primary) { width: 38px; padding: 0; }
+  .top-actions .top-btn:not(.primary) .tl { display: none; }
+  .bookbar select { max-width: 150px; }
+  .bb-or-long { display: none; }
+  .range-label input { width: 62px; }
+}
+/* Tablets and half-screen windows: the reading tools become a drawer */
 @media (max-width: 900px) {
   .app { grid-template-columns: 1fr; }
-  .sidebar { display: none; }
+  .drawer-btn, .drawer-close { display: inline-flex; }
+  .tabs { padding-left: 4px; }
+  .sidebar {
+    position: fixed; top: 0; bottom: 0; left: 0; z-index: 900;
+    width: min(320px, 88vw);
+    transform: translateX(-105%); visibility: hidden;
+    transition: transform .25s cubic-bezier(.4,0,.2,1), visibility .25s;
+    box-shadow: 8px 0 28px rgba(13,35,64,.22);
+  }
+  .app.drawer-open .sidebar { transform: none; visibility: visible; }
+  .drawer-scrim:not([hidden]) { display: block; position: fixed; inset: 0; z-index: 890; background: rgba(13,35,64,.22); }
+}
+/* Phones: icons only, Hebrew tab names, no Tikkun (two columns don't fit) */
+@media (max-width: 640px) {
+  .topbar { gap: 6px; padding-right: 10px; }
+  .drawer-btn { margin-left: 10px; }
+  .drawer-btn .tl, .top-btn.primary .tl { display: none; }
+  .drawer-btn, .top-btn.primary { width: 38px; padding: 0; }
+  .top-actions { gap: 6px; }
+  #btn-tikkun { display: none; }
+  .tabs { padding: 0 2px; gap: 4px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+  .tab { flex-shrink: 0; min-width: 0; padding: 9px 7px 10px; }
+  .tab-he { font-size: 15px; }
+  .tab-en { display: none; }
+  .range-tools { margin-left: 0; padding-left: 0; border-left: none; }
+  .bb-sep { display: none; }
 }
 
 /* PDF page-end markers in the preview (approximate print page boundaries) */
@@ -1226,7 +1311,7 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
 }
 
 @media print {
-  .sidebar, .bar, .bookbar, .utility, .print, .preview-banner, .preview-end, .preview-load-bar { display: none !important; }
+  .sidebar, .bar, .bookbar, .utility, .drawer-scrim, .preview-banner, .preview-end, .preview-load-bar { display: none !important; }
   .viewer.is-preview::after { display: none !important; }
   body, .app, .stage, .work, .page-wrap {
     display: block; height: auto; overflow: visible; padding: 0; background: #fff;
@@ -1599,7 +1684,7 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
 <div class="app">
 
   <!-- ════════ LEFT: control bar ════════ -->
-  <aside class="sidebar">
+  <aside class="sidebar" id="sidebar" aria-label="Reading tools">
     <div class="bar brand">
       <div class="logo">א</div>
       <div class="brand-text">
@@ -1607,6 +1692,7 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
         <div class="brand-sub">Hebrew text press</div>
         <span class="beta">Open Beta</span>
       </div>
+      <button type="button" class="drawer-close" id="btn-drawer-close" aria-label="Close the reading tools">✕</button>
     </div>
 
     <div class="controls">
@@ -1642,18 +1728,17 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
           <div class="row-icon i-gold">א</div>
           <div class="row-body">
             <div class="row-title">Hebrew Font</div>
-            <div class="row-sub">Bundled fonts load automatically</div>
+            <div class="row-sub">The typeface for the Hebrew text</div>
           </div>
         </div>
-        <select id="font-picker">
+        <select id="font-picker" aria-label="Hebrew font">
           <option value="UserFont_Dyslex_Kriyah">Dyslex-Kriyah (Default)</option>
           <option value="Rubik">Rubik</option>
           <option value="Frank Ruhl Libre">Frank Ruhl Libre</option>
           <option value="Noto Sans Hebrew">Noto Sans Hebrew</option>
           <option value="David Libre">David Libre</option>
         </select>
-        <div class="status" id="status-fonts">Default font active</div>
-        <div class="row-sub" style="margin-top:6px">Applies to Tanach and Vilna daf. Bundled fonts in ./fonts load automatically.</div>
+        <div class="status ok" id="status-fonts"></div>
       </div>
 <!-- Letter size -->
       <div class="row" id="row-size">
@@ -1741,7 +1826,7 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
           <div class="row-icon i-purple">🌱</div>
           <div class="row-body">
             <div class="row-title">Shoresh Highlight</div>
-            <div class="row-sub">Approximate root match (heuristic)</div>
+            <div class="row-sub">Light up the words from one root</div>
           </div>
           <div class="switch">
             <input type="checkbox" id="sh-on">
@@ -1749,7 +1834,7 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
           </div>
         </label>
         <div class="sh-suggest-wrap">
-          <input type="text" id="sh-root" dir="rtl" placeholder="Type a shoresh, e.g. אמר" autocomplete="off" aria-autocomplete="list" aria-controls="sh-suggest" aria-expanded="false">
+          <input type="text" id="sh-root" dir="auto" placeholder="Type a shoresh, e.g. אמר" autocomplete="off" aria-autocomplete="list" aria-controls="sh-suggest" aria-expanded="false">
           <div class="sh-suggest" id="sh-suggest" role="listbox" hidden></div>
         </div>
         <div class="note" id="sh-count"></div>
@@ -1818,17 +1903,16 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
       </div>
 </div>
 
-    <div class="print">
-      <div class="print-label">🖨️ Layout &amp; printing</div>
-      <button class="btn" id="btn-tikkun">📖 Two-column Tikkun layout</button>
-      <button class="btn" id="btn-print">📄 Print / Export PDF</button>
-    </div>
     <div class="footer">Otiyot+ Press · v1.2</div>
   </aside>
+  <div class="drawer-scrim" id="drawer-scrim" hidden></div>
 
   <!-- ════════ RIGHT: books + text ════════ -->
   <div class="stage">
-    <header class="bar">
+    <header class="bar topbar">
+      <button type="button" class="top-btn drawer-btn" id="btn-drawer" aria-controls="sidebar" aria-expanded="false" title="Font, size, colours and highlights">
+        <span class="ti" aria-hidden="true">☰</span><span class="tl">Tools</span>
+      </button>
       <nav class="tabs" id="tabs">
         <button class="tab active" data-c="tanach">
           <span class="tab-he">תנ״ך</span>
@@ -1847,46 +1931,66 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
           <span class="tab-en">Siddur</span>
         </button>
       </nav>
+      <div class="top-actions">
+        <button type="button" class="top-btn" id="btn-tools" aria-pressed="false" title="Find a word or a shoresh in the text"><span class="ti" aria-hidden="true">🔍</span><span class="tl">Search</span></button>
+        <button type="button" class="top-btn" id="btn-tikkun" aria-pressed="false" title="Tikkun: two columns side by side, each with its own settings"><span class="ti" aria-hidden="true">📖</span><span class="tl">Tikkun</span></button>
+        <button type="button" class="top-btn primary" id="btn-print" title="Print the page, or save it as a PDF"><span class="ti" aria-hidden="true">🖨️</span><span class="tl">Print / PDF</span></button>
+      </div>
     </header>
 
     <div class="bookbar">
-      <select id="select-category" aria-label="Section"><option value="">Section</option></select>
-      <select id="select-title" aria-label="Book"><option value="">Book</option></select>
-      <select id="select-chapter" aria-label="Chapter"><option value="">Chapter</option></select>
-      <details id="siddur-picker" class="sid-picker" hidden>
-        <summary id="siddur-count">Sections</summary>
-        <div class="sid-pop">
-          <div class="sid-actions">
-            <button class="btn" id="siddur-all">All</button>
-            <button class="btn" id="siddur-none">None</button>
+      <!-- Row 1: what to show -->
+      <div class="bb-row">
+        <select id="select-category" aria-label="Section"><option value="">Section</option></select>
+        <select id="select-title" aria-label="Book"><option value="">Book</option></select>
+        <select id="select-chapter" aria-label="Chapter"><option value="">Chapter</option></select>
+        <details id="siddur-picker" class="sid-picker" hidden>
+          <summary id="siddur-count">Sections</summary>
+          <div class="sid-pop">
+            <div class="sid-actions">
+              <button class="btn" id="siddur-all">All</button>
+              <button class="btn" id="siddur-none">None</button>
+            </div>
+            <div id="siddur-list"></div>
           </div>
-          <div id="siddur-list"></div>
+        </details>
+        <div class="ch-nav">
+          <button class="btn" id="ch-prev" title="Previous chapter" aria-label="Previous chapter">◀</button>
+          <button class="btn" id="ch-next" title="Next chapter" aria-label="Next chapter">▶</button>
         </div>
-      </details>
-      <button class="btn" id="ch-prev" title="Previous chapter" aria-label="Previous">◀</button>
-      <button class="btn" id="ch-next" title="Next chapter" aria-label="Next">▶</button>
-      <div class="sp"></div>
-      <div id="corpus-tools" class="tanach-tools">
         <span id="range-tools" class="range-tools" data-why="">
-          <label class="range-label" title="Starting ref">From
-            <input type="text" id="range-from" placeholder="1:1" dir="ltr" autocomplete="off" spellcheck="false" style="width:72px">
+          <span class="bb-or">or<span class="bb-or-long"> a range</span></span>
+          <label class="range-label" title="Starting ref"><span class="sr-only">From</span>
+            <input type="text" id="range-from" placeholder="1:1" dir="ltr" autocomplete="off" spellcheck="false">
           </label>
-          <label class="range-label" title="Ending ref (inclusive)">To
-            <input type="text" id="range-to" placeholder="6:20" dir="ltr" autocomplete="off" spellcheck="false" style="width:72px">
+          <span class="range-dash" aria-hidden="true">–</span>
+          <label class="range-label" title="Ending ref (inclusive)"><span class="sr-only">To</span>
+            <input type="text" id="range-to" placeholder="6:20" dir="ltr" autocomplete="off" spellcheck="false">
           </label>
-          <button type="button" class="btn sky" id="btn-range-apply" title="Apply range">Go</button>
+          <button type="button" class="btn sky" id="btn-range-apply" title="Show this range">Show</button>
         </span>
-        <!-- Outside range-tools so Siddur (and other locked corpora) never gray/disable it -->
-        <button type="button" class="btn" id="btn-range-clear" title="Clear range and page text">Clear</button>
-        <label class="chk" id="lab-translation"><input type="checkbox" id="opt-translation"> English</label>
-        <label class="chk" id="lab-rashi"><input type="checkbox" id="opt-rashi"> Rashi</label>
-        <label class="chk" id="lab-rashi-en" title="English Rashi"><input type="checkbox" id="opt-rashi-en"> Rashi EN</label>
-        <label class="chk" id="lab-tosafot" title="Tosafot (Gemara)"><input type="checkbox" id="opt-tosafot"> Tosafot</label>
-        <label class="chk" id="lab-vilna" title="Traditional three-column Vilna layout via Sefaria"><input type="checkbox" id="opt-vilna"> Vilna layout</label>
-        <label class="chk" id="lab-vilna-nk" title="Niqqud and . , on the Gemara of the Vilna daf (from Sefaria). Lines spread out to make room for the vowels."><input type="checkbox" id="opt-vilna-nk"> Daf niqqud</label>
-        <label class="chk" id="lab-pdf-breaks" title="Show approximate PDF page ends in the preview (can slow large views)"><input type="checkbox" id="opt-pdf-breaks"> PDF page ends</label>
-        <label class="chk" id="lab-edit" title="Make the page editable (edits are lost whenever the view re-renders)"><input type="checkbox" id="opt-edit"> Edit text</label>
-        <label class="chk" id="lab-line-break" title="When on, each unit starts on a new line. When off, text flows continuously."><input type="checkbox" id="opt-line-break"> Line break after pasuk</label>
+      </div>
+      <!-- Row 2: what to add to the page (only what this tab has) -->
+      <div class="bb-row bb-layers" id="corpus-tools">
+        <span class="bb-label">Add</span>
+        <label class="chk pill layer" id="lab-translation" title="English translation (from Sefaria)"><input type="checkbox" id="opt-translation"><span>English</span></label>
+        <label class="chk pill layer" id="lab-rashi"><input type="checkbox" id="opt-rashi"><span>Rashi</span></label>
+        <label class="chk pill layer" id="lab-rashi-en" title="Rashi in English"><input type="checkbox" id="opt-rashi-en"><span>Rashi in English</span></label>
+        <label class="chk pill layer" id="lab-tosafot"><input type="checkbox" id="opt-tosafot"><span>Tosafot</span></label>
+        <label class="chk pill layer" id="lab-vilna" title="The traditional Vilna page: the Gemara with Rashi and Tosafot around it"><input type="checkbox" id="opt-vilna"><span>Vilna daf</span></label>
+        <label class="chk pill layer" id="lab-vilna-nk" title="Niqqud and . , on the Gemara of the Vilna daf (from Sefaria). Lines spread out to make room for the vowels."><input type="checkbox" id="opt-vilna-nk"><span>Daf niqqud</span></label>
+        <span class="bb-sep" aria-hidden="true"></span>
+        <label class="chk pill" id="lab-line-break" title="When on, each unit starts on a new line. When off, text flows continuously."><input type="checkbox" id="opt-line-break"><span>Each pasuk on a new line</span></label>
+        <div class="sp"></div>
+        <details class="more" id="more-menu">
+          <summary>More <span class="chev" aria-hidden="true">▾</span></summary>
+          <div class="more-pop">
+            <label class="chk" id="lab-pdf-breaks" title="Show approximate PDF page ends in the preview (can slow large views)"><input type="checkbox" id="opt-pdf-breaks"><span>Show where PDF pages end</span></label>
+            <label class="chk" id="lab-edit" title="Make the page editable (edits are lost whenever the view re-renders)"><input type="checkbox" id="opt-edit"><span>Edit the text on the page</span></label>
+            <div class="more-sep"></div>
+            <button type="button" class="more-item danger" id="btn-range-clear" title="Clear the range and empty the page">Clear the page</button>
+          </div>
+        </details>
       </div>
     </div>
 
@@ -1895,8 +1999,13 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
         <div id="text-viewer" class="viewer" contenteditable="false" spellcheck="false">
           <div class="empty-state">
             <div class="empty-icon">ספר</div>
-            <div class="empty-title">Choose a book to begin</div>
-            <div class="empty-sub">Pick a section and book above. On Tanach you can set a pasuk range and toggle Translation or Rashi.</div>
+            <div class="empty-title">Choose a text to begin</div>
+            <ol class="empty-steps">
+              <li><span><b>Pick</b> Tanach, Mishna, Gemara or Siddur at the top.</span></li>
+              <li><span><b>Choose</b> a book and a chapter, or type a range.</span></li>
+              <li><span><b>Set</b> the font, spacing and colours in the reading tools.</span></li>
+              <li><span><b>Print</b> it, or save it as a PDF, with the button at the top.</span></li>
+            </ol>
           </div>
         </div>
         <div class="preview-load-bar" id="preview-load-bar" role="status" hidden>
@@ -1915,18 +2024,18 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
         <div class="row">
           <div class="row-top">
             <div class="row-icon i-sky">🔍</div>
-            <div class="row-body"><div class="row-title">Word Search</div></div>
+            <div class="row-body"><div class="row-title">Find a word</div><div class="row-sub">Words on this page that contain it</div></div>
             <button class="btn" id="btn-tools-close" title="Close" style="width:30px;padding:5px 0;flex:0;margin-left:auto">✕</button>
           </div>
-          <input type="text" id="word-search-input" placeholder="Find a word in the text…">
+          <input type="text" id="word-search-input" dir="auto" placeholder="Type a word">
           <div class="results" id="word-search-results"></div>
         </div>
         <div class="row">
           <div class="row-top">
             <div class="row-icon i-purple">🌱</div>
-            <div class="row-body"><div class="row-title">Nach Root Lookup</div></div>
+            <div class="row-body"><div class="row-title">Shoresh lookup</div><div class="row-sub">How often a root appears in Tanach. Click it to light it up.</div></div>
           </div>
-          <input type="text" id="root-search-input" dir="rtl" placeholder="שורש  e.g. אבד">
+          <input type="text" id="root-search-input" dir="auto" placeholder="Type a shoresh, e.g. אבד">
           <div class="results" id="root-search-results"></div>
         </div>
       </aside>
