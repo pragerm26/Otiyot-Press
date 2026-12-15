@@ -56,12 +56,13 @@ for (const m of files) {
   const S = JSON.parse(fs.readFileSync(path.join(ROOT, 'texts', '03_Gemara', m + ' Gemara Hebrew.json'), 'utf8')).text;
   const OV = readOverlay(m);
   const c = { words: 0, verified: 0, variant: 0, suspect: 0, partial: 0, badFinal: 0, doubleVowel: 0, abbr: 0, none: 0,
-    abbrVocalized: 0, markOnNonLetter: 0, badPunct: 0, doublePunct: 0, overlayMismatch: 0 };
+    abbrVocalized: 0, markOnNonLetter: 0, badPunct: 0, doublePunct: 0, unbalancedQuotes: 0, quotes: 0, overlayMismatch: 0 };
   const flags = [];
   const flag = (kind, k, extra) => { if (flags.filter(f => f.kind === kind).length < 300) flags.push(Object.assign({ kind, amud: k }, extra)); };
 
   for (const [k, a] of Object.entries(J.amudim || {})) {
     const ov = OV && OV.amudim[k];
+    let qo = 0, qc = 0;
     // file-level: every mark targets a Hebrew letter; only . and ,
     if (ov) for (const [li, e] of Object.entries(ov)) {
       const ln = a.gemara[li];
@@ -69,10 +70,13 @@ for (const m of files) {
         const ch = ln && ln.chars && ln.chars[gi];
         if (!ch || !/^[א-ת]$/.test(ch.c)) { c.markOnNonLetter++; flag('mark-on-non-letter', k, { li, gi, c: ch && ch.c }); }
       }
-      for (const [gi, p] of e.p || []) {
-        if (p !== '.' && p !== ',') { c.badPunct++; flag('bad-punct', k, { li, gi, p }); }
+      for (const [gi, p, side] of e.p || []) {
+        if (p !== '.' && p !== ',' && p !== '״') { c.badPunct++; flag('bad-punct', k, { li, gi, p }); }
+        if (p === '״') { if (side === 'o') qo++; else qc++; }
       }
     }
+    if (qo !== qc) { c.unbalancedQuotes++; flag('unbalanced-quotes', k, { open: qo, close: qc }); }
+    c.quotes += qo;
     // re-run the matcher for this amud to know which Sefaria word each daf word came from
     const R = []; N.setRecord(R);
     const fresh = N.doAmud(a, S, N.dafToIdx(k));
@@ -133,7 +137,7 @@ for (const m of files) {
   const pct = x => (100 * x / Math.max(1, c.words)).toFixed(2) + '%';
   console.log(m.padEnd(14), 'words', c.words, '| verified', pct(c.verified), '| variant', pct(c.variant), '| suspect', c.suspect,
     '| partial', c.partial, '| oddFinal', c.badFinal, '| 2vowels', c.doubleVowel, '| abbr', c.abbr, '| none', c.none,
-    '| abbrVoc', c.abbrVocalized, '| markOnNonLetter', c.markOnNonLetter, '| badPunct', c.badPunct, '| stale', c.overlayMismatch);
+    '| abbrVoc', c.abbrVocalized, '| markOnNonLetter', c.markOnNonLetter, '| badPunct', c.badPunct, '| quotes', c.quotes, '| unbalanced', c.unbalancedQuotes, '| stale', c.overlayMismatch);
 }
 fs.writeFileSync(path.join(__dirname, 'niqqud-report.json'), JSON.stringify(report, null, 1));
 if (files.length > 1) console.log('TOTAL', JSON.stringify(tot));

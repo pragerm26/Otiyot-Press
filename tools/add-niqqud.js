@@ -47,15 +47,24 @@ function sefWord(tok) {
     else if (isMark(c) && letters.length) letters[letters.length - 1].marks += c;
   }
   // trailing punctuation after the last letter
-  const tail = tok.slice(tok.search(/[א-ת][^א-ת]*$/) + 1).replace(/[֑-ׇ]/g, '');
-  if (/[.:?!;]/.test(tail)) punct = '.';          // sentence end → "."
+  const bare = tok.replace(/[\u0591-\u05C7]/g, '');
+  const tail = bare.slice(bare.search(/[א-ת][^א-ת]*$/) + 1);
+  const head = bare.slice(0, Math.max(0, bare.search(/[א-ת]/)));
+  if (/[.?!;]/.test(tail)) punct = '.';           // sentence end → "."
+  else if (/:/.test(tail)) punct = ':';           // "." unless it introduces a quote (sefWords)
   else if (/,/.test(tail)) punct = ',';
-  return { letters, key: letters.map(l => l.c).join(''), punct };
+  // quotation marks: ״ before the first letter opens, after the last letter closes
+  // (a ״ between letters is an abbreviation, part of the word)
+  const qOpen = /[״"“]/.test(head), qClose = /[״"”]/.test(tail);
+  return { letters, key: letters.map(l => l.c).join(''), punct, qOpen, qClose };
 }
 function sefWords(cell) {
   const flat = x => Array.isArray(x) ? x.flatMap(flat) : (typeof x === 'string' ? [x] : []);
   const text = flat(cell).join(' ').replace(/<[^>]*>/g, ' ').replace(/[—–\-־]/g, ' ');
-  return text.split(/\s+/).map(sefWord).filter(w => w.key);
+  const ws = text.split(/\s+/).map(sefWord).filter(w => w.key);
+  // "דִּכְתִיב: ״…״" — the quote mark already shows the break, so the colon adds nothing
+  ws.forEach((w, j) => { if (w.punct === ':') w.punct = (ws[j + 1] && ws[j + 1].qOpen) ? '' : '.'; });
+  return ws;
 }
 
 /** Vilna tokens for one amud: words with glyph refs, in reading order.
@@ -112,7 +121,8 @@ function vilnaWords(amud, vocab) {
     const abbr = /["'״׳]/.test(inner) || /^[\u05D0-\u05EA]+['׳"״]$/.test(tok.replace(/[.:,;?!)\]]+$/, ''));
     const vPunct = /[.:,;?!]$/.test(tok.replace(/[)\]]+$/, ''));
     const last = letters[letters.length - 1];
-    out.push({ li: last.li, letters, key: letters.map(o => norm(o.c)).join(''), abbr, vPunct, lastGi: last.gi });
+    const vQuote = /^[^\u05D0-\u05EA]*["״]/.test(tok);
+    out.push({ li: last.li, letters, key: letters.map(o => norm(o.c)).join(''), abbr, vPunct, vQuote, lastGi: last.gi, firstLi: letters[0].li, firstGi: letters[0].gi });
   }
   return out;
 }
@@ -199,10 +209,31 @@ function transfer(res, vLetters, sw) {
   }
   return n;
 }
-function addPunct(res, vw, sw) {
-  if (!sw.punct || vw.vPunct) return;
-  const e = res[vw.li] || (res[vw.li] = { m: {}, p: [] });
-  e.p.push([vw.lastGi, sw.punct]); st.punct++;
+// Punctuation is decided after matching (quotes must be placed in pairs): HITS remembers
+// which Sefaria words (first..last) each Vilna word took its letters from.
+let HITS = [];
+function addPunct(res, vw, sw, wFirst, wLast) { HITS.push({ vw, wFirst, wLast }); }
+function placePunct(res, W) {
+  const byFirst = new Map(), byLast = new Map();
+  for (const h of HITS) { byFirst.set(h.wFirst, h); byLast.set(h.wLast, h); }
+  const put = (li, item) => { const e = res[li] || (res[li] = { m: {}, p: [] }); e.p.push(item); st.punct++; };
+  // quotes: pair each opening ״ with the next closing ״ in Sefaria; show both or neither
+  const closes = new Set();
+  for (let a = 0; a < W.length; a++) {
+    if (!W[a].qOpen) continue;
+    let b = a; while (b < W.length && !W[b].qClose) b++;
+    if (b >= W.length || b - a > 60) continue;
+    const ho = byFirst.get(a), hc = byLast.get(b);
+    if (!ho || !hc || ho.vw.vQuote) { a = b; continue; }
+    put(ho.vw.firstLi, [ho.vw.firstGi, '״', 'o']);
+    closes.add(hc);
+    a = b;
+  }
+  for (const h of HITS) {
+    if (closes.has(h)) put(h.vw.li, [h.vw.lastGi, '״']);
+    const p = W[h.wLast].punct;
+    if (p && !h.vw.vPunct) put(h.vw.li, [h.vw.lastGi, p]);
+  }
 }
 
 function doAmud(amud, S, i) {
@@ -210,12 +241,13 @@ function doAmud(amud, S, i) {
   const V = vilnaWords(amud, new Set(W.map(w => w.key)));
   if (!V.length) return null;
   const res = {};
+  HITS = [];
   st.words += V.length;
   const pairs = lcsPairs(V, W, (v, s) => !v.abbr && v.key === s.key);
   const used = new Set();
   for (const [vi, si] of pairs) {
     transfer(res, V[vi].letters, W[si]);
-    addPunct(res, V[vi], W[si]); used.add(vi); st.exact++; rec('exact', [V[vi]], W[si]);
+    addPunct(res, V[vi], W[si], si, si); used.add(vi); st.exact++; rec('exact', [V[vi]], W[si]);
   }
   // Gaps between anchors: close spellings and split words
   const anchors = [[-1, -1], ...pairs, [V.length, W.length]];
@@ -232,7 +264,7 @@ function doAmud(amud, S, i) {
         for (let q = s; q < sb && q < s + 3 && !done; q++) {
           const both = vw.letters.concat(V[v + 1].letters);
           if ((W[q].key === joined || (joined.length >= 4 && similarity(joined, W[q].key) >= 0.85)) && safeCopy(both, W[q])) {
-            transfer(res, vw.letters.concat(V[v + 1].letters), W[q]); addPunct(res, V[v + 1], W[q]);
+            transfer(res, vw.letters.concat(V[v + 1].letters), W[q]); addPunct(res, V[v + 1], W[q], q, q); HITS[HITS.length - 1].vw = Object.assign({}, V[v + 1], { firstLi: vw.firstLi, firstGi: vw.firstGi });
             st.split += 2; rec('split', [vw, V[v + 1]], W[q]); s = q + 1; v++; done = true;
           }
         }
@@ -245,7 +277,7 @@ function doAmud(amud, S, i) {
             acc += W[r].key;
             if (acc.length > vw.key.length) break;
             if (r > q && acc === vw.key) {
-              transfer(res, vw.letters, joinSef(W.slice(q, r + 1))); addPunct(res, vw, W[r]);
+              transfer(res, vw.letters, joinSef(W.slice(q, r + 1))); addPunct(res, vw, W[r], q, r);
               st.close++; rec('joined', [vw], joinSef(W.slice(q, r + 1))); s = r + 1; done = true; break;
             }
           }
@@ -261,13 +293,14 @@ function doAmud(amud, S, i) {
         }
         if (best >= 0) {
           transfer(res, vw.letters, W[best]);
-          addPunct(res, vw, W[best]); st.close++; rec('close', [vw], W[best]); s = best + 1; done = true;
+          addPunct(res, vw, W[best], best, best); st.close++; rec('close', [vw], W[best]); s = best + 1; done = true;
         }
       }
       if (!done) { st.none++; rec('none', [vw], null); }
     }
   }
-  for (const e of Object.values(res)) { e.p.sort((a, b) => a[0] - b[0]); if (!e.p.length) delete e.p; }
+  placePunct(res, W);
+  for (const e of Object.values(res)) { if (!e.p || !e.p.length) delete e.p; }
   return res;
 }
 

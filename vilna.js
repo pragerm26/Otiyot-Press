@@ -598,8 +598,10 @@
     const gl = chars.map(function (ch, gi) {
       const c = fixNunPlaceholders(ch.c || '');
       // added punctuation keeps a word space on its left (before the next word)
-      const pad = ch.punct ? PUNCT_SPACE_EM * fontSize : 0;
-      return { c: c, gi: ch.punct ? -1 : gi, punct: !!ch.punct, pad: pad, ink: inkOf(M, c.charAt(0)), x0: mapX(ch.x0, role), x1: mapX(ch.x1, role) };
+      // ('r' = opening quote: the space goes on its right, before the word it opens)
+      const pad = (ch.punct === 'l' || ch.punct === 'r' || ch.punct === true) ? PUNCT_SPACE_EM * fontSize : 0;
+      const padDir = ch.punct === 'r' ? -1 : 1;
+      return { c: c, gi: ch.punct ? -1 : gi, punct: !!ch.punct, pad: pad, padDir: padDir, ink: inkOf(M, c.charAt(0)), x0: mapX(ch.x0, role), x1: mapX(ch.x1, role) };
     }).filter(function (o) { return o.c && !/\s/.test(o.c); });
     if (gl.length < 2) return null;
     gl.sort(function (a, b) { return (a.x0 + a.x1) - (b.x0 + b.x1); });
@@ -637,7 +639,7 @@
       over: over,
       items: gl.map(function (o, j) {
         const cx = p[j] + shift;
-        return { c: o.c, gi: o.gi, punct: o.punct, ink: o.ink, left: cx + o.pad / 2 - ((o.ink.l + o.ink.r) / 2) * fontSize, width: o.ink.adv * fontSize };
+        return { c: o.c, gi: o.gi, punct: o.punct, ink: o.ink, left: cx + o.padDir * o.pad / 2 - ((o.ink.l + o.ink.r) / 2) * fontSize, width: o.ink.adv * fontSize };
       })
     };
   }
@@ -717,28 +719,43 @@
 
   /** Group a line's glyphs into words (reading order, split at visible gaps) and ask the app
    *  for one coloured span per letter. Returns { glyphIndex: html } for letters with marks. */
-  function niqqudSpans(chars, sz, clusterSpans) {
-    const out = {};
+  /** Group a line's letter glyphs into words (reading order, right→left): letters inside a
+   *  word touch; word gaps are >= ~2pt. Returns [[{c,gi}...], ...]. */
+  function groupWords(chars) {
     const g = chars.map(function (ch, gi) { return { c: ch.c || '', gi: gi, x0: ch.x0, x1: ch.x1, punct: ch.punct }; })
       .filter(function (o) { return !o.punct && o.c && !/\s/.test(o.c); })
       .sort(function (a, b) { return b.x0 - a.x0; });
-    const gapMin = 1.0;   // PDF pt: letters inside a word touch; word gaps are >= ~2pt
-    let word = [];
-    const flush = function () {
-      const letters = word.filter(function (o) { return /^[\u05D0-\u05EA]/.test(o.c); });
-      word = [];
+    const isL = function (o) { return /^[\u05D0-\u05EA]/.test(o.c); };
+    const words = []; let word = [];
+    for (let i = 0; i < g.length; i++) {
+      const o = g[i];
+      if (word.length && (word[word.length - 1].x0 - o.x1 > 1.0 || !isL(o))) { words.push(word); word = []; }
+      if (isL(o)) word.push(o);
+    }
+    if (word.length) words.push(word);
+    return words;
+  }
+
+  function niqqudSpans(chars, sz, clusterSpans) {
+    const out = {};
+    groupWords(chars).forEach(function (letters) {
       if (!letters.some(function (o) { return o.c.length > 1; })) return;   // no niqqud in this word
       let spans;
       try { spans = clusterSpans(letters.map(function (o) { return o.c; }).join('')); } catch (_) { return; }
       if (!spans || spans.length !== letters.length) return;
       letters.forEach(function (o, i) { out[o.gi] = spans[i]; });
-    };
-    for (let i = 0; i < g.length; i++) {
-      const o = g[i];
-      if (word.length && (word[word.length - 1].x0 - o.x1 > gapMin || !/^[\u05D0-\u05EA]/.test(o.c))) flush();
-      if (/^[\u05D0-\u05EA]/.test(o.c)) word.push(o); else flush();
-    }
-    flush();
+    });
+    return out;
+  }
+
+  /** gi → ' data-w="word#" data-wi="letter#"' so the app can find words on the daf (Shoresh) */
+  let _wordSeq = 0;
+  function wordAttrs(chars) {
+    const out = {};
+    groupWords(chars).forEach(function (letters) {
+      const w = ++_wordSeq;
+      letters.forEach(function (o, i) { out[o.gi] = ' data-w="' + w + '" data-wi="' + i + '"'; });
+    });
     return out;
   }
 
@@ -763,14 +780,25 @@
         const mk = nq.m[gi];
         return mk ? { c: fixNunPlaceholders(ch.c || '') + mk, x0: ch.x0, x1: ch.x1 } : ch;
       });
-      // "." / "," after a word: a glyph in the word gap, left of the word's last letter.
-      // placeInk makes room by nudging letters; the line keeps its own box.
-      if (nq.p) nq.p.forEach(function (pp) {
-        const last = item.chars[pp[0]];
-        if (!last) return;
-        const x1 = last.x0 - 0.15, x0 = x1 - 0.25 * (item.sz || 13);
-        chars.push({ c: pp[1], x0: x0, x1: x1, punct: true });
-      });
+      // "." "," and closing ״ after a word: glyphs in the word gap, left of the word's last
+      // letter (in order: ״ then the stop). An opening ״ (pp[2] === 'o') goes right of the
+      // word's first letter. placeInk makes room by nudging letters; the line keeps its box.
+      if (nq.p) {
+        const step = 0.25 * (item.sz || 13), after = {};
+        nq.p.forEach(function (pp) {
+          const g = item.chars[pp[0]];
+          if (!g) return;
+          if (pp[2] === 'o') {
+            chars.push({ c: pp[1], x0: g.x1 + 0.15, x1: g.x1 + 0.15 + step, punct: 'r' });
+            return;
+          }
+          const n = after[pp[0]] = (after[pp[0]] || 0) + 1;
+          const x1 = g.x0 - 0.15 - (n - 1) * step;
+          chars.push({ c: pp[1], x0: x1 - step, x1: x1, punct: 'l', gi0: pp[0], n: n });
+        });
+        // only the outermost mark after a word keeps the word space
+        chars.forEach(function (ch) { if (ch.punct === 'l' && after[ch.gi0] > ch.n) ch.punct = 'l0'; });
+      }
     }
 
     // ── Per-letter placement when chars[] is present ──
@@ -788,6 +816,7 @@
       if (placed) {
         // Coloured niqqud: same per-letter spans/classes as the text view (app.js clusterSpans)
         const spanHtml = (nq && typeof cfg.clusterSpans === 'function') ? niqqudSpans(chars, item.sz, cfg.clusterSpans) : null;
+        const wAttr = wordAttrs(chars);
         const parts = placed.items.map(function (it) {
           const st = [
             'position:absolute',
@@ -805,7 +834,7 @@
             'z-index:' + z,
           ].join(';');
           const inner = (spanHtml && spanHtml[it.gi]) || esc(it.c);
-          return '<span class="vl-ch' + (it.punct ? ' vl-punct' : '') + '" style="' + st + '">' + inner + '</span>';
+          return '<span class="vl-ch' + (it.punct ? ' vl-punct' : '') + '"' + (wAttr[it.gi] || '') + ' style="' + st + '">' + inner + '</span>';
         });
         return '<div class="' + lineClass(item, role) + ' role-' + role +
           ' has-chars" style="position:absolute;left:0;top:0;width:0;height:0;z-index:' + z +

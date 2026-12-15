@@ -83,9 +83,16 @@ Fixed this round:
   match is now used only if the last letters line up, Sefaria's extra letters are a prefix or
   silent unvowelled letters, and no final letter gets a full vowel. Otherwise the word is left bare.
 
+**Punctuation (Dec 15 2026):** `.` `,` and quotation marks ״…״ from Sefaria. `? ! ;` → `.`;
+`:` → `.`, or dropped when it introduces a quote (דִּכְתִיב ״…״). A quote is shown only as a
+pair — both its first and last word must be matched on the same amud — so 39,675 quotes are
+placed (78–96% per masechta) and none is unbalanced. A ״ between letters is an abbreviation.
+
 Still open (checker flags, reviewed):
 - ~100 words copied without a prefix Sefaria has (מִּזְבֵּחַ ← לַמִּזְבֵּחַ): letters and vowels
   are right, but a dagesh forte from the prefix can remain on the first letter.
 - ~1,100 "bare letter" flags: Sefaria itself leaves the word unvocalized (הדרן עלך, some
   names), or the last letter of a word inside a run-together token. Not errors in the copy.
 - 141 double-vowel letters are Sefaria's own (יְרוּשָׁלִַם, לַָאו).
+- Yevamot 122b has no Gemara lines in shas_json (extraction failed upstream); the daf shows
+  only the commentary lines.

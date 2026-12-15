@@ -960,6 +960,9 @@ function sideCSS(id, p, prefix) {
     const c = mix(p.sh.color, shOp(p));
     css += p.sh.mode === 'bar' ? `${pre}.c.sh{background-image:linear-gradient(to top,${c} .16em,transparent .16em)}`
       : p.sh.mode === 'char' ? `${pre}.c.sh{color:${c};font-weight:600}` : `${pre}.w.rm{background-color:${c};border-radius:4px}`;
+    // the Vilna daf has no word spans: each glyph carries .sh / .rm itself
+    css += p.sh.mode === 'bar' ? `${pre}.vl-ch.sh{background-image:linear-gradient(to top,${c} .16em,transparent .16em)}`
+      : p.sh.mode === 'char' ? `${pre}.vl-ch.sh,${pre}.vl-ch.sh *{color:${c}!important;font-weight:600}` : `${pre}.vl-ch.rm{background-color:${c}}`;
   }
   if (p.tp.on && p.content === 'full') {
     TROPES.forEach(t => {
@@ -1423,6 +1426,17 @@ function updateTanachToolsVisibility() {
   setToolAvail($('lab-tosafot'), hasTosafot && !showVilna, noRashiBooks.test(bookTitle) ? 'No Tosafot for this masechta' : 'Tosafot is only for Gemara');
   setToolAvail($('lab-vilna'), isGemara, 'Vilna layout is only for Gemara');
   setToolAvail($('lab-vilna-nk'), isGemara && showVilna, 'Niqqud on the daf needs Vilna layout');
+  // The Vilna daf keeps the page's own letter sizes and is one page: no font size, no Tikkun columns
+  const vilnaOn = isGemara && showVilna;
+  ['fs', 'fs-minus', 'fs-plus'].forEach(id => {
+    const e = $(id); if (!e) return;
+    e.disabled = vilnaOn; e.title = vilnaOn ? 'The Vilna daf keeps the page\'s own letter sizes' : '';
+  });
+  const tk = $('btn-tikkun');
+  if (tk) {
+    if (vilnaOn && tikkun) { tikkun = false; side = 'R'; if ($('side-card')) $('side-card').style.display = 'none'; tk.textContent = '📖 Two-column Tikkun layout'; }
+    tk.disabled = vilnaOn; tk.title = vilnaOn ? 'Tikkun columns are not available on the Vilna daf' : '';
+  }
   setToolAvail($('lab-pdf-breaks') || ($('opt-pdf-breaks') && $('opt-pdf-breaks').closest('label')), true);
   setToolAvail($('lab-line-break') || ($('opt-line-break') && $('opt-line-break').closest('label')), isText || isSiddur, 'Not available on this tab');
 
@@ -1548,6 +1562,9 @@ function getSource() {
   return src.map(c => ({ ...c, num: true }));
 }
 function applyRoot(id, scope) {
+  // Vilna daf: the page is absolutely placed glyphs, grouped into words by data-w
+  const daf = !$('pane-' + id) && id === 'R' ? document.querySelector('#text-viewer.vilna-mode') : null;
+  if (daf) return applyRootDaf(daf);
   const pane = $('pane-' + id); if (!pane) return 0;
   // Full pass clears old highlights; a scoped pass (new chunk) only touches the new nodes.
   if (!scope) {
@@ -1569,6 +1586,27 @@ function applyRoot(id, scope) {
         for (const i of idx) if (w.children[i]) w.children[i].classList.add('sh');
       }
     });
+  }
+  return n;
+}
+function applyRootDaf(root) {
+  root.querySelectorAll('.vl-ch.sh, .vl-ch.rm').forEach(e => e.classList.remove('sh', 'rm'));
+  const p = profiles.R;
+  if (!p.sh.on) return 0;
+  const t = normRoot(stripMarks(p.sh.root).replace(/\s/g, ''));
+  if (t.length < 2) return 0;
+  const words = new Map();
+  root.querySelectorAll('.vl-ch[data-w]').forEach(e => {
+    const k = e.dataset.w; (words.get(k) || words.set(k, []).get(k))[+e.dataset.wi] = e;
+  });
+  let n = 0;
+  for (const gl of words.values()) {
+    const cons = gl.map(e => stripMarks((e.querySelector('.nk-full') || e).textContent).charAt(0)).join('');
+    const idx = cons.length >= 2 && rootHits(cons, t);
+    if (!idx) continue;
+    n++;
+    gl.forEach(e => e.classList.add('rm'));
+    for (const i of idx) if (gl[i]) gl[i].classList.add('sh');
   }
   return n;
 }
@@ -1760,7 +1798,16 @@ async function renderVilnaGemara() {
   const chapSel = $('select-chapter');
   let idx = chapSel ? parseInt(chapSel.value, 10) : 0;
   if (!Number.isFinite(idx) || idx < 0 || idx >= visible.length) idx = 0;
-  const labels = visible[idx] && visible[idx].label ? [visible[idx].label] : [];
+  let labels = visible[idx] && visible[idx].label ? [visible[idx].label] : [];
+  // "Whole selection": every amud in the range (capped — each amud is a full measured page)
+  if (chapSel && chapSel.value === 'all') {
+    const VILNA_MAX = 10;
+    labels = visible.map(c => c.label).filter(Boolean);
+    if (labels.length > VILNA_MAX) {
+      toast(`Showing the first ${VILNA_MAX} amudim — set a range to see others`);
+      labels = labels.slice(0, VILNA_MAX);
+    }
+  }
   if (!labels.length) {
     v.innerHTML = `<div class="empty-state"><div class="empty-title">Pick a daf</div><div class="empty-sub">Select a daf or set a range like 2a–3b.</div></div>`;
     return;
@@ -1825,7 +1872,8 @@ async function renderVilnaGemara() {
       };
     });
     if (showPdfBreaks) requestAnimationFrame(() => markPdfPageBreaks());
-    if (showVilnaNiqqud) applyStyles();   // colour CSS + overlay alignment check for the daf
+    if (showVilnaNiqqud || P().sh.on) applyStyles();   // colour CSS + overlay alignment check for the daf
+    if (P().sh.on) applyRoots();
   } catch (e) {
     v.innerHTML = `<div class="vilna-error"><div class="vilna-error-title">Vilna layout failed</div><div class="vilna-error-msg">${esc(e.message || e)}</div></div>`;
   }
@@ -2787,14 +2835,26 @@ const openBook = guard(async () => {
   }
 });
 
+/** Drop the active range but stay on the chapter/daf at index `i` of the range's menu:
+ *  the menu is rebuilt for the whole book, so the index must be translated. Returns the
+ *  chapter's index in the whole book (or -1). */
+function clearRangeAt(i) {
+  const vis = getVisibleChapters();
+  const lab = vis[i] ? vis[i].label : null;
+  pasukRange = null;
+  if ($('range-from')) $('range-from').value = '';
+  if ($('range-to')) $('range-to').value = '';
+  if ($('pasuk-range')) $('pasuk-range').value = '';
+  const full = lab == null ? -1 : chapters.findIndex(c => c.label === lab);
+  fillChapterSelect();
+  if (full >= 0 && $('select-chapter')) $('select-chapter').value = String(full);
+  return full;
+}
 const onChapterChange = guard(async () => {
-  // Choosing a specific chapter clears any active range so the dropdown works
-  if (pasukRange) {
-    pasukRange = null;
-    if ($('range-from')) $('range-from').value = '';
-    if ($('range-to')) $('range-to').value = '';
-    if ($('pasuk-range')) $('pasuk-range').value = '';
-  }
+  // Choosing a specific chapter clears any active range so the dropdown works;
+  // "Whole selection" means the range itself, so it stays.
+  const sel = $('select-chapter');
+  if (pasukRange && sel && sel.value !== 'all') clearRangeAt(parseInt(sel.value, 10));
   render();
   if (showTranslation && await ensureTranslation()) render();
 });
@@ -2802,11 +2862,11 @@ function stepChapter(d) {
   const s = $('select-chapter');
   if (!s || !s.options.length) return;
   // Clear range so arrows navigate chapters instead of being overridden
+  // (from the chapter now shown, not from the same menu position in the whole book)
   if (pasukRange) {
-    pasukRange = null;
-    if ($('range-from')) $('range-from').value = '';
-    if ($('range-to')) $('range-to').value = '';
-    if ($('pasuk-range')) $('pasuk-range').value = '';
+    const cur = s.value === 'all' ? 0 : parseInt(s.value, 10);
+    const full = clearRangeAt(Number.isFinite(cur) ? cur : 0);
+    if (full >= 0) s.selectedIndex = full;
   }
   const i = s.selectedIndex + d;
   if (i >= 0 && i < s.options.length) {
