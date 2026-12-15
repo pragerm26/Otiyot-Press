@@ -29,6 +29,7 @@
   // so the daf keeps the original proportions (source is typically ~643.6 × 992.6).
   const TARGET_W = 720;
   const PRINT_W = 740;   // px; <= printable width of A4/Letter portrait with 6mm margins
+  const PRINT_H = 995;   // px; <= printable height of Letter (1010) / A4 (1078) with 6mm margins
   const SRC_PAGE_W = 643.6;
   const SRC_PAGE_H = 992.6;
 
@@ -1581,6 +1582,8 @@
    * CSS `zoom` apply it. Unlike transform, zoom shrinks the LAYOUT box too, so
    * `margin: 0 auto` centers it exactly (equal left/right margins) on any paper size.
    * Dafim that already fit are left at zoom 1 (no change to LS 0 printing).
+   * Height counts too: one amud = one sheet. With Daf niqqud the lines are spread 1.4x, so a
+   * width-only fit let every amud run onto a second page.
    */
   function installPrintFit() {
     if (typeof document === 'undefined' || typeof window === 'undefined') return;
@@ -1595,7 +1598,8 @@
     window.addEventListener('beforeprint', function () {
       Array.prototype.forEach.call(dafs(), function (el) {
         const w = parseFloat(el.style.width) || parseFloat(el.style.getPropertyValue('--vilna-w')) || 0;
-        const z = w > PRINT_W ? PRINT_W / w : 1;
+        const h = el.scrollHeight || 0;   // layout height: the screen fit is a transform, not counted
+        const z = Math.min(1, w ? PRINT_W / w : 1, h ? PRINT_H / h : 1);
         el.style.setProperty('--print-zoom', z.toFixed(4));
       });
     });

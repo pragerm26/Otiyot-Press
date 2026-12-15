@@ -2083,6 +2083,28 @@ function render() {
   }
 }
 
+/** "Genesis · Chapter 1–3", "Berakhot 2b" … for the print title and the PDF file name. */
+function printLabel() {
+  const titleSel = $('select-title');
+  const item = (library[corpus] || [])[titleSel && titleSel.value !== '' ? +titleSel.value : -1];
+  if (!item) return '';
+  const book = cleanTitle(item.title, corpus);
+  if (corpus === 'siddur') return book;
+  const v = $('text-viewer');
+  if (v && v.classList.contains('vilna-mode')) {
+    const refs = [...v.querySelectorAll('.vilna-daf-ref')].map(e => e.textContent.trim()).filter(Boolean);
+    return refs.length ? book + ' ' + (refs.length > 1 ? refs[0] + '–' + refs[refs.length - 1] : refs[0]) : book;
+  }
+  const word = CH_WORD[corpus] || '';
+  const from = $('range-from') ? $('range-from').value.trim() : '', to = $('range-to') ? $('range-to').value.trim() : '';
+  if (pasukRange && from) return book + ' · ' + (to && to !== from ? from + '–' + to : from);
+  const vis = getVisibleChapters();
+  const sel = $('select-chapter') ? $('select-chapter').value : 'all';
+  if (sel !== 'all' && vis[+sel]) return book + ' · ' + word + vis[+sel].label;
+  if (vis.length > 1) return book + ' · ' + word + vis[0].label + '–' + vis[vis.length - 1].label;
+  return book;
+}
+
 /** Insert approximate PDF page-end markers into the preview pane.
  *  Measure first, mutate second — avoids layout thrashing on large texts.
  *  Briefly forces real layout so content-visibility:auto doesn't give
@@ -3299,6 +3321,26 @@ function init() {
     if (chg) chg.onclick = guard(() => openFolder(k, true));
   });
   window.addEventListener('beforeprint', () => { if (_pendingFlush) _pendingFlush(); });
+  // Print title: which sefer / which part, on the paper and as the PDF's file name
+  let _docTitle = null;
+  window.addEventListener('beforeprint', () => {
+    const lab = printLabel();
+    if (!lab) return;
+    _docTitle = document.title;
+    document.title = lab + ' — Otiyot+ Press';
+    const v = $('text-viewer');
+    // the Vilna daf prints its own masechta / daf header
+    if (v && !v.classList.contains('vilna-mode') && v.parentNode) {
+      const t = document.createElement('div');
+      t.className = 'print-title';
+      t.textContent = lab;
+      v.parentNode.insertBefore(t, v);
+    }
+  });
+  window.addEventListener('afterprint', () => {
+    document.querySelectorAll('.print-title').forEach(e => e.remove());
+    if (_docTitle != null) { document.title = _docTitle; _docTitle = null; }
+  });
   // After print: drop back to the locked preview so the on-screen view never stays "fully loaded"
   window.addEventListener('afterprint', () => {
     if (_restorePreviewAfterPrint) {
