@@ -94,5 +94,8 @@ Still open (checker flags, reviewed):
 - ~1,100 "bare letter" flags: Sefaria itself leaves the word unvocalized (הדרן עלך, some
   names), or the last letter of a word inside a run-together token. Not errors in the copy.
 - 141 double-vowel letters are Sefaria's own (יְרוּשָׁלִַם, לַָאו).
-- Yevamot 122b has no Gemara lines in shas_json (extraction failed upstream); the daf shows
-  only the commentary lines.
+- ~~Yevamot 122b had no lines (the shas.org download failed upstream).~~ Rebuilt Dec 15 2026 from
+  the shas.org PDF with `tools/pdf-amud/` (`python dump.py <pdf> chars.json`, then
+  `node build.js chars.json amud.json`): 29 Gemara, 47 Rashi, 20 Tosafot lines; every word
+  matches Sefaria except the Vilna's own wording (עובדת כוכבים), abbreviations and the hadran.
+  `build.js` has this amud's layout choices (Rashi on the left, block bounds) built in.
