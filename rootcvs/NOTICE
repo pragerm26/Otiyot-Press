@@ -1,0 +1,15 @@
+rootcvs/tanakh/*.json and rootcvs/form-roots.json
+==================================================
+
+These files are derived from the Open Scriptures Hebrew Bible (OSHB, "morphhb"):
+  https://github.com/openscriptures/morphhb
+  the Westminster Leningrad Codex with lemma and morphology tags,
+  licensed under Creative Commons Attribution 4.0 International (CC BY 4.0):
+  https://creativecommons.org/licenses/by/4.0/
+
+Changes made from the OSHB data (by tools/build-roots.js):
+  - each word's lemma was mapped to its shoresh through rootcvs/Lemma-Root Map CSV.csv;
+    proper names and gentilics were given no shoresh;
+  - the words were lined up with the Sefaria Tanach text in texts/01_Tanakh, pasuk by pasuk;
+  - the result was compacted into per-book token lists and a consonant-form index
+    (the OSHB text and morphology themselves are not included).

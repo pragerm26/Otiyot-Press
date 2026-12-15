@@ -66,10 +66,12 @@ const FINAL = { 'ך': 'כ', 'ם': 'מ', 'ן': 'נ', 'ף': 'פ', 'ץ': 'צ' };
 /** When true, clusterKeys splits kamatz → kamatz / kamatz_katan via the closed-syllable heuristic. */
 let useAdvancedNikud = false;
 const normRoot = s => [...s].map(c => FINAL[c] || c).join('');
-const WORD_RE = /(?:[\u05D0-\u05EA][\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7]*)+/g;
-const CL_RE = /([\u05D0-\u05EA])([\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7]*)/g;
+// U+034F (combining grapheme joiner) sits inside words in this Tanach text: the hidden ִ of
+// יְרוּשָׁלַ͏ִם, the double vowels of the Aseret HaDibrot. It is part of the word, not a break.
+const WORD_RE = /(?:[\u05D0-\u05EA][\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7\u034F]*)+/g;
+const CL_RE = /([\u05D0-\u05EA])([\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7\u034F]*)/g;
 const TROPE_RE = /[\u0591-\u05AF]/;
-const STAM_RE = /[\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7]/g; // niqqud + trope, keeps maqaf / sof pasuk
+const STAM_RE = /[\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7\u034F]/g; // niqqud + trope, keeps maqaf / sof pasuk
 const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const stripMarks = s => s.replace(/[\u0591-\u05C7]/g, '');
 
@@ -159,12 +161,14 @@ function clusterKeys(cl) {
 // scoring, respects prefix order, and adds weak-root patterns (missing first /
 // middle / last radical).
 
-const PRE_LETTERS = new Set([...'ושהבכלמאיתנ']); // + imperfect subject prefixes איתנ
-// Ordered prefixes: ו then ש/כש then article/prep (ה ב כ ל מ). We allow any
-// subset in that relative order, up to 3 letters.
+const PRE_LETTERS = new Set([...'ושהבכלמאיתנדק']); // + future-tense איתנ, Aramaic ד (דְּאָמַר) and ק (קָאָמַר)
+// Endings after the root. Biblical first, then the Mishnah's and the Talmud's (אוֹמְרִין, הִלְכְתָא,
+// אָמְרִינַן, קְדוּשָּׁתֵיהּ …), which Rashi and Tosafot use too.
 const SUF_RAW = ['', 'ה', 'ו', 'י', 'כ', 'ם', 'ן', 'ת', 'ים', 'ות', 'הו', 'הם', 'הן',
   'ני', 'נו', 'כם', 'כן', 'תי', 'תם', 'תן', 'יו', 'יה', 'ינו', 'יהם', 'יהן', 'תיו',
-  'תה', 'תיך', 'תינו', 'תיכם', 'תיהם', 'ך', 'נו', 'כם', 'כן', 'הן'];
+  'תה', 'תיך', 'תינו', 'תיכם', 'תיהם', 'ך', 'נו', 'כם', 'כן', 'הן',
+  'ין', 'ית', 'יות', 'יך', 'יכם', 'תו', 'תך', 'ותיו', 'ותיה', 'ותם', 'ותיהם', 'ותינו', 'ותיך',
+  'א', 'תא', 'יא', 'ותא', 'יתא', 'נא', 'ינן', 'נן', 'יהו', 'ייהו', 'נהו', 'ינהו', 'הון', 'כון', 'תיה'];
 // Normalize finals so ם/ן/ך etc. match the consonant skeleton we store in data-c
 const SUF = new Set(SUF_RAW.map(s => [...s].map(c => FINAL[c] || c).join('')));
 const WEAK = new Set([...'אהוינתמי']);
@@ -178,31 +182,35 @@ function combos(n, L, cb) {
   })(0);
 }
 
-/** Is the prefix slice a legal ordered prefix sequence? */
-function legalPrefix(pref) {
+// Read as one prefix at the "that" level: כְּשֶׁ, מִשֶּׁ, בְּשֶׁ, לִכְשֶׁ, מִכְּשֶׁ ("when", "from when" …) and
+// Aramaic כַּד / מִדְּ ("as", "since": כִּדְאָמַר, מִדְּקָאָמַר)
+const PRE_UNITS = ['לכש', 'מכש', 'כש', 'מש', 'בש', 'כד', 'מד'];
+/** Is pref a legal run of prefixes? In order: ו → one "that" (ש, ד or a unit above) → Aramaic ק (only
+ *  right before the root's א: קָאָמַר) → a preposition ב כ ל מ (two only as מִבְּ, מִכְּ, מִלְּ, לְמִ) → the
+ *  article ה; or, instead of a preposition and article, one future-tense letter א י ת נ.
+ *  `next` = the letter after the prefixes, when known. */
+function legalPrefix(pref, next) {
   if (!pref) return true;
-  // Canonical order: ו → ש → {ה ב כ ל מ}. Allow כש as a unit (כ before ש is ok
-  // when they form the compound relative). Reject pure repeats (ללל) and letters
-  // outside the prefix set.
-  const order = { 'ו': 0, 'א': 0, 'י': 0, 'ת': 0, 'נ': 0, 'ש': 1, 'ה': 2, 'ב': 2, 'כ': 2, 'ל': 2, 'מ': 2 };
-  let last = -1;
-  let seen = new Set();
-  for (let i = 0; i < pref.length; i++) {
+  let last = -1, prep = '', that = '';
+  for (let i = 0; i < pref.length;) {
     const c = pref[i];
-    if (!PRE_LETTERS.has(c)) return false;
-    // Special: כש compound — treat as a single unit at the ש level
-    if (c === 'כ' && i + 1 < pref.length && pref[i + 1] === 'ש') {
-      if (last > 1) return false;
-      last = 1;
-      seen.add('כ'); seen.add('ש');
-      i++; // skip the ש
-      continue;
+    const unit = last < 1 ? PRE_UNITS.find(u => pref.startsWith(u, i)) : null;
+    let o;
+    if (unit) { o = 1; that = unit; i += unit.length; }
+    else {
+      o = c === 'ו' ? 0 : (c === 'ש' || c === 'ד') ? 1 : c === 'ק' ? 1.5 : 'בכלמ'.includes(c) ? 2 : c === 'ה' ? 3 : 'איתנ'.includes(c) ? 4 : -1;
+      if (o < 0) return false;
+      if (o === 1) that = c;
+      i++;
     }
-    const o = order[c] ?? 9;
-    if (o < last) return false;
-    // No pure repeated prefix letter (לל, ממ) except inside כש handled above
-    if (seen.has(c) && o === last) return false;
-    seen.add(c);
+    if (o < last || (o === last && o !== 2)) return false;
+    if (o === 1.5 && (i < pref.length || next !== 'א')) return false;
+    if (o === 2) {
+      if (prep && !(prep === 'מ' && 'בכל'.includes(c)) && !(prep === 'ל' && c === 'מ')) return false;
+      prep += c;
+    }
+    if (o === 3 && /ד$/.test(that)) return false;   // Aramaic has no ה article (דְּהַבָא)
+    if (o === 4 && last >= 2) return false;         // לְיִ…, הַתִּ… are not prefixes
     last = o;
   }
   return true;
@@ -218,10 +226,58 @@ function weakClasses(t) {
   const a = t[0], b = t[1], c = t[t.length - 1];
   if (a === 'נ') cls.add('pn');           // פ"נ
   if (a === 'י' || a === 'ו') cls.add('py'); // פ"י / פ"ו
-  if (t.length === 3 && (b === 'ו' || b === 'י')) cls.add('ay'); // ע"ו / ע"י
-  if (c === 'ה' || c === 'א') cls.add('lh'); // ל"ה / ל"א
+  // ע"ו / ע"י — not ל"ה roots, whose ו / י is a real letter (הָיָה, חָיָה, צִוָּה)
+  if (t.length === 3 && (b === 'ו' || b === 'י') && c !== 'ה') cls.add('ay');
+  if (c === 'ה') cls.add('lh');            // ל"ה
+  if (c === 'א') cls.add('la');            // ל"א
   if (t.length === 3 && b === c) cls.add('aa'); // ע"ע
+  if (t === 'לקח') cls.add('pn');           // לקח loses its ל like a פ"נ root (קַח, יִקַּח, מִקָּח)
   return cls;
+}
+
+// What may surround a root worn down to two letters, by the letter it lost. `verb` = after a future-tense
+// letter (יִפֹּל, וַיָּקָם, וַיִּבֶן); `bare` = after nothing or ו / ש / ה (קָם, שֶׁקָּמוּ, בָּנִיתִי, שְׁבוּ);
+// `prep` = after ב כ ל מ, only the infinitive (לָשֶׁבֶת, לִבְנוֹת).
+const STUB_ENDS = {
+  first: { verb: ['', 'ו', 'י', 'נה'], bare: ['', 'ו', 'י', 'ה', 'ת'], prep: ['ת', 'תו', 'תי', 'תה', 'תכ', 'תמ', 'תנ', 'תכמ'] },
+  mid: { verb: ['', 'ו', 'י', 'נה'], bare: ['', 'ה', 'ו', 'תי', 'ת', 'נו', 'תמ', 'תנ', 'ימ', 'ינ', 'ות', 'תה'], prep: [] },
+  last: { verb: ['', 'ו', 'י', 'נה'], bare: ['ו', 'ית', 'יתי', 'ינו', 'יתמ', 'יתנ', 'תה'], prep: ['ות', 'ותו', 'ותי', 'ותה', 'ותכ', 'ותמ', 'ותנ'] },
+  la: { verb: [], bare: ['תה', 'תי'], prep: [] },
+};
+/** Letter indexes of a two-letter stub v of shoresh t (kind = which radical was lost) in cons, or null. */
+const STUB_COMMON = 100;   // Tanach words with the shoresh, for the Aramaic / passive stub forms below
+function stubHit(cons, v, kind, t) {
+  const ends = STUB_ENDS[kind];
+  // (those two only for a common shoresh: a rare one's two letters there are more likely another word's —
+  // לְמֵימַר is אמר, not מור; הוּנָא is a name, not נוא)
+  const total = t && formRootTotal(t), common = total === null || !(total < STUB_COMMON);
+  for (let k = 0; k + 1 < cons.length; k++) {
+    if (cons[k] !== v[0] || cons[k + 1] !== v[1]) continue;
+    const pre = cons.slice(0, k), end = cons.slice(k + 2), lastPre = pre.slice(-1);
+    // Aramaic infinitive לְמֵי (לְמֵיקַם, לְמִיפַּל) and the passive הוּ (הוּבָא, שֶׁהוּקַם) before a worn-down shoresh
+    if (kind !== 'last' && kind !== 'la' && /למי$/.test(pre) && legalPrefix(pre.slice(0, -2), 'מ')) {
+      if (!end && common) return [k, k + 1];
+      continue;
+    }
+    if (kind === 'mid' && /הו$/.test(pre) && legalPrefix(pre.slice(0, -2), 'ה')) {
+      if (!common) continue;
+      if (['', 'ו', 'ה'].includes(end)) return [k, k + 1];
+      continue;
+    }
+    if (!legalPrefix(pre, v[0])) continue;
+    // A first-letter stub stands bare only as a command or infinitive (שֵׁב, וְתֵן, שֶׁבֶת): not after ש or ה
+    const bare = kind === 'first' && lastPre && lastPre !== 'ו' ? null : ends.bare;
+    const list = lastPre && 'יתנ'.includes(lastPre) ? ends.verb : lastPre && 'בכלמ'.includes(lastPre) ? ends.prep
+      : !lastPre || 'ושה'.includes(lastPre) ? bare : null;   // not after א (אָבוּהַ) or ד (דְּשַׁבָּת)
+    if (!list || !list.includes(end)) continue;
+    // …and its infinitive in ־ת only if Tanach has one (לָשֶׁבֶת, לָתֵת — נפל has none: מִשַּׁפֶּלֶת is not נפל)
+    if (kind === 'first' && end[0] === 'ת' && formRoots && t) {
+      const e = formEntry(t === 'נתנ' ? 'תת' : v + 'ת');   // נתן loses both נ's: תֵּת
+      if (!e || !e.r.has(t)) continue;
+    }
+    return [k, k + 1];
+  }
+  return null;
 }
 
 /**
@@ -231,109 +287,136 @@ function weakClasses(t) {
 function weakRootHits(cons, t) {
   const cls = weakClasses(t);
   if (!cls.size) return null; // strong root — no dropped-radical variants
-
   const variants = [];
-  // פ"נ / פ"י: drop first radical
-  if (cls.has('pn') || cls.has('py')) variants.push(t.slice(1));
-  // ע"ו / ע"י: drop middle
-  if (cls.has('ay') && t.length === 3) variants.push(t[0] + t[2]);
-  // ל"ה / ל"א: drop last
-  if (cls.has('lh')) variants.push(t.slice(0, -1));
-  // ע"ע: doubled ayin → two-letter form
-  if (cls.has('aa')) variants.push(t[0] + t[1]);
-
-  let best = null, bs = 1e9;
-  for (const raw of variants) {
+  if (cls.has('pn') || cls.has('py')) variants.push([t.slice(1), 'first']);           // פ"נ / פ"י
+  if (cls.has('ay') && t.length === 3) variants.push([t[0] + t[2], 'mid']);            // ע"ו / ע"י
+  if (cls.has('lh')) variants.push([t.slice(0, -1), 'last']);                           // ל"ה
+  if (cls.has('la')) variants.push([t.slice(0, -1), 'la']);                             // ל"א (Mishnaic יָצְתָה)
+  if (cls.has('aa')) variants.push([t[0] + t[1], 'mid']);                               // ע"ע
+  for (const [raw, kind] of variants) {
     const v = normRoot(raw); // cons is always final-normalized
     if (v.length < 2) continue;
-    const hit = rootHitsHeuristic(cons, v, /*allowWeak*/ false);
-    if (!hit) continue;
-    // 2-letter weak stubs: require that after stripping one prefix letter,
-    // the remaining stem is exactly the stub (or stub + one weak letter).
-    // This kills פלא/אבן/פלט false positives while keeping יפל/קם/סב.
-    if (v.length === 2) {
-      const hitSet = new Set(hit);
-      // Strip the longest legal prefix that isn't part of the highlight (up to 2 letters: ו+י etc.)
-      let start = 0;
-      for (let len = Math.min(2, cons.length); len >= 1; len--) {
-        const pref = cons.slice(0, len);
-        const prefIdx = Array.from({length: len}, (_, i) => i);
-        if (prefIdx.every(i => !hitSet.has(i)) && legalPrefix(pref)) { start = len; break; }
-      }
-      // Prefer longer suffix strip first. Only strip if remaining span stays ≥ stub length.
-      let end = cons.length;
-      if (end - start > v.length && end >= 2 && SUF.has(cons.slice(end - 2)) && !hitSet.has(end - 1) && !hitSet.has(end - 2)) end -= 2;
-      else if (end - start > v.length && SUF.has(cons.slice(end - 1)) && !hitSet.has(end - 1)) end--;
-      const leftover = [];
-      for (let i = start; i < end; i++) if (!hitSet.has(i)) leftover.push(cons[i]);
-      if (leftover.length > 0) continue;
-      // Form must be short (≤4) or carry a verbal subject prefix (י ת נ ו).
-      // Blocks תפלה/נפל (ת is prefix but form has leftover radical feel via length+ה).
-      if (cons.length > 4) continue;
-      if (cons.length === 4 && start === 1 && cons[0] === 'ת' && cons[3] === 'ה') continue; // ת…ה pattern (תפלה)
-      if (cons.length === 3 && start === 1 && !'יתנו'.includes(cons[0])) continue;
-    }
-    const sc = 20 + (3 - v.length) * 2 + (v.length === 2 ? 5 : 0);
-    if (sc < bs) { bs = sc; best = hit; }
+    const hit = v.length === 2 ? stubHit(cons, v, kind, t) : rootHitsHeuristic(cons, v, /*allowWeak*/ false);
+    if (hit) return hit;
   }
-  return best;
+  return null;
 }
 
+// Hitpael's ת swaps places with a first-radical sibilant (הִשְׁתַּמֵּר, הִסְתַּתֵּר) and becomes ט after צ,
+// ד after ז (הִצְטַדֵּק, הִזְדַּקֵּן): the one letter other than ו/י allowed inside a root.
+const HITP_INFIX = { 'ש': 'ת', 'ס': 'ת', 'צ': 'ט', 'ז': 'ד' };
+
 /**
- * Core heuristic: ordered-prefix + normalized-suffix + subsequence with scoring.
- * Returns letter indexes into `cons` or null.
+ * Core heuristic: legal prefixes + the root (+ up to MAX_EXTRA extra letters) + a known ending.
+ * Extra letters before / after the root must be weak (preformatives, endings); inside the root only
+ * plene ו/י or hitpael's swapped ת. → { idx, sc } (lower sc = fewer affixes / extras) or null.
  */
-function rootHitsHeuristic(cons, t, allowWeak = true) {
-  t = normRoot(t);
+function heurMatch(cons, t) {
   const n = cons.length, L = t.length;
-  if (L < 2 || L > 5 || n < 2) return null;
-
   // Quick reject: target letters must appear in order somewhere
-  { let j = 0; for (let i = 0; i < n && j < L; i++) if (cons[i] === t[j]) j++; if (j < L) {
-    // Full subsequence impossible — try weak-root patterns
-    return allowWeak ? weakRootHits(cons, t) : null;
-  }}
-
+  { let j = 0; for (let i = 0; i < n && j < L; i++) if (cons[i] === t[j]) j++; if (j < L) return null; }
   let best = null, bs = 1e9;
   for (let p = 0; p <= 3 && p < n; p++) {
-    const pref = cons.slice(0, p);
-    if (!legalPrefix(pref)) continue;
+    if (!legalPrefix(cons.slice(0, p), cons[p])) continue;
     for (let s = 0; s <= 5 && n - s - p >= 2; s++) {
       if (!SUF.has(cons.slice(n - s))) continue;
       const stem = cons.slice(p, n - s);
       const extra = stem.length - L;
       if (extra < 0 || extra > MAX_EXTRA) continue;
-
       if (extra === 0) {
-        if (stem === t) {
-          const sc = p + s; // prefer fewer affixes
-          if (sc < bs) { bs = sc; best = Array.from({ length: L }, (_, i) => i + p); }
-        }
+        if (stem === t && p + s < bs) { bs = p + s; best = Array.from({ length: L }, (_, i) => i + p); }
         continue;
       }
       combos(stem.length, L, idx => {
         if (idx.some((si, j) => stem[si] !== t[j])) return;
-        let nonWeak = 0;
+        const first = idx[0], last = idx[L - 1];
         const extras = [];
+        let early = false, other = 0, vavAfter1 = false, yodAfter2 = false;
         for (let i = 0; i < stem.length; i++) {
-          if (!idx.includes(i)) {
-            extras.push(stem[i]);
-            if (!WEAK.has(stem[i])) nonWeak++;
+          if (idx.includes(i)) continue;
+          const c = stem[i];
+          if (i > first && i < last) {
+            // ו anywhere (שׁוֹמֵר, כָּתוּב); י after the second letter (פָּקִיד), or right after the first as the
+            // later plene spelling of a short i (קִידֵּשׁ, טִיהֵר, דִּיבּוּר)
+            if (c === 'י' && L >= 3 && i > idx[L - 2]) yodAfter2 = true;
+            else if (c === 'י' && i === first + 1) early = true;
+            else if (c !== 'ו' && !(i === first + 1 && HITP_INFIX[stem[first]] === c)) return;   // המלכה ≠ הלך
+            if (c === 'ו' && i < idx[1]) vavAfter1 = true;
+          } else if (!WEAK.has(c)) return;                                                           // מזמור ≠ מור
+          else if (i < first) {
+            // Before the shoresh, after the prefixes: a ו only after a preformative (הוּקַם, מוּשָׁב — not
+            // כּוּסְבַּרְתָּא for סבר); a future-tense י / א after a preposition only as ל / מ + י (Aramaic לִיכְתּוֹב,
+            // מִיחַיַּיב, the Mishnah's לִינָּשֵׂא) or ל + א (לְאַשְׁמוֹעִינַן) — not בְּאַנְפִּילְיָא for נפל, בִּישָׁא for נשא;
+            // no ה right after a future-tense letter (אַהַהִיא)
+            const prev = i ? stem[i - 1] : cons[p - 1] || '';
+            if (c === 'ו' && !(prev && 'המתינא'.includes(prev))) return;
+            if ((c === 'י' || c === 'א') && !i && prev && 'בכלמה'.includes(prev)
+              && !(c === 'י' && (prev === 'ל' || prev === 'מ')) && !(c === 'א' && prev === 'ל')) return;
+            if (c === 'ה' && prev && 'איתנ'.includes(prev)) return;
           }
+          if (c !== 'ו') other++;
+          extras.push(c);
         }
-        // No affix (p=0,s=0) + internal extras: only allow if every extra is ו/י
-        // sitting between radicals (hollow-verb pattern). Blocks בינה/בנה, כתר/כתב.
-        if (p === 0 && s === 0 && extras.length > 0) {
-          // Only a single ו between radicals is a plausible hollow-verb infix.
-          // Blocks בינה/בנה (י), כתר/כתב (ר is already nonWeak), etc.
-          if (!(extras.length === 1 && extras[0] === 'ו')) return;
-        }
-        const sc = extra * 3 + nonWeak * 6 + p + s;
+        if (early && other > 1) return;   // the plene י must be the one extra letter besides ו (not הַיְרִיעֹת for רעה)
+        // …and comes only in the past tense and nouns (קִידֵּשׁ, קִידּוּשִׁין), never after a future-tense letter
+        // or a preformative (יְשִׁיבַת is ישב, not שבת)
+        if (early && (first > 0 || (p && 'איתנ'.includes(cons[p - 1])))) return;
+        if (vavAfter1 && yodAfter2) return;   // CōCīC is no form of a whole shoresh (מוֹלִיכִין is הלך, not מלך)
+        // two yods after the shoresh only in ־יְיהוּ (בָּתַּיְיהוּ), not דְּבָרַיְיתָא for דבר
+        if (stem.slice(last + 1).concat(cons.slice(n - s)).startsWith('יי') && cons.slice(n - s) !== 'ייהו') return;
+        // No affix (p=0,s=0): one plene ו / י only (שׁוֹמֵר, קִידֵּשׁ, כְּתִיב). בִּינָה (בין, not בנה) is in the index.
+        if (p === 0 && s === 0 && !(extras.length === 1 && (extras[0] === 'ו' || extras[0] === 'י'))) return;
+        const sc = extra * 3 + p + s;
         if (sc < bs) { bs = sc; best = idx.map(i => i + p); }
       });
     }
   }
-  if (best && bs <= MAX_SCORE) return best;
+  return best && bs <= MAX_SCORE ? { idx: best, sc: bs } : null;
+}
+
+/** Weak roots spelled with the weak letter CHANGED rather than dropped: פ"י with ו (הוֹלִיד,
+ *  תּוֹלְדוֹת), ע"ו with י (הֵקִים, הֵבִיא), ל"ה with י or ת (בָּנִיתִי, לִבְנוֹת). `keep` = the letters that
+ *  are the root's own (the ו of פ"י is; the hifil י and the ending י/ת are not). */
+function weakSpellings(t) {
+  if (t.length !== 3) return [];
+  const [a, b, c] = t, out = [];
+  // the ו of פ"י comes right after a preformative (הוֹלִיד, מוֹשָׁב, תּוֹלָדָה) — not after ב (בּוֹרֵא)
+  if (a === 'י') out.push({ v: 'ו' + b + c, keep: [0, 1, 2], ok: (cons, idx) => idx[0] > 0 && 'המתניא'.includes(cons[idx[0] - 1]) });
+  if (b === 'ו' && c !== 'ה') out.push({ v: a + 'י' + c, keep: [0, 2] });
+  if (b === 'י' && c !== 'ה') out.push({ v: a + 'ו' + c, keep: [0, 2] });
+  // הלך makes its causative like a פ"י root (הוֹלִיךְ, מוֹלִיכִין)
+  if (t === 'הלכ') out.push({ v: 'ולכ', keep: [0, 1, 2], ok: (cons, idx) => idx[0] > 0 && 'המתניא'.includes(cons[idx[0] - 1]) });
+  if (c === 'ה') {
+    // a future-tense letter right before the shoresh (not the infinitive's מִי: לְמִיתְנָא)
+    const future = (cons, k) => k > 0 && 'איתנ'.includes(cons[k - 1]) && cons[k - 2] !== 'מ';
+    out.push(
+      // ל"ה with י before a past-tense ending (בָּנִיתִי, בָּנִינוּ) or at the end (Aramaic חָזֵי, לִישַׁנֵּי) —
+      // not a plural ים / יו (יְרֵאָיו)
+      { v: a + b + 'י', keep: [0, 1], ok: (cons, idx) => { const nx = cons[idx[2] + 1]; return !nx || 'תנ'.includes(nx); } },
+      // with ת, which is an ending, so only an ending may follow it (לִבְנוֹת, הָיְתָה — not הַיְּתוֹמִים); never
+      // after a future-tense letter (but the Mishnah's לֵיעָשׂוֹת) or a ו that is no conjunction (נוֹרְאוֹתֶיךָ is ירא)
+      { v: a + b + 'ת', keep: [0, 1], ok: (cons, idx) => {
+        const pre = cons.slice(0, idx[0]);
+        return SUF.has(cons.slice(idx[2] + 1)) && (/^ו?לי$/.test(pre) || !/[יתא]$|.ו$/.test(pre));
+      } },
+      // with א: the Mishnah's עֲשָׂאָהּ, עֲשָׂאוּהוּ, עֲשָׂאָן, and at the end Aramaic תְּנָא, חֲזָא, לְמִיתְנָא — but
+      // the Aramaic jussive ends in י (לִישָּׁנָא "language" is not שנה)
+      { v: a + b + 'א', keep: [0, 1, 2], ok: (cons, idx) => { const nx = cons[idx[2] + 1]; return nx ? 'הונ'.includes(nx) : !future(cons, idx[0]); } });
+  }
+  return out;
+}
+
+/** Letter-pattern guess for spellings the Tanach index does not know. Letter indexes or null. */
+function rootHitsHeuristic(cons, t, allowWeak = true) {
+  t = normRoot(t);
+  const n = cons.length, L = t.length;
+  if (L < 2 || L > 5 || n < 2) return null;
+  let best = heurMatch(cons, t);
+  if (allowWeak) for (const w of weakSpellings(t)) {
+    const m = heurMatch(cons, w.v);
+    if (m && (!w.ok || w.ok(cons, m.idx)) && (!best || m.sc + 1 < best.sc)) best = { idx: w.keep.map(k => m.idx[k]), sc: m.sc + 1 };
+  }
+  if (best) return best.idx;
   return allowWeak ? weakRootHits(cons, t) : null;
 }
 
@@ -371,44 +454,215 @@ function formToCons(wordText) {
 const _rootCache = new Map();
 const ROOT_CACHE_MAX = 200000;
 
+// ── Whole-Tanach form index (rootcvs/form-roots.json, built by tools/build-roots.js) ──
+// Every spelling that occurs in Tanach → how often, and with which shorashim (from the Open
+// Scriptures Hebrew Bible). It replaces the 2,777-word example index; the example index is
+// only used when this file cannot be loaded (e.g. a CSV folder picked by hand).
+/** Shoresh as the app compares it: no niqqud, no shin/sin dots, no final letters. */
+const rootKeyOf = s => normRoot(stripMarks(String(s || '')));
+/** Vowel pattern of a pointed word, one group per letter: vowels and shin/sin dots only (no trope,
+ *  meteg or dagesh, except the dagesh of וּ), kamatz katan → kamatz, marks sorted, so the same word
+ *  pointed by another edition gets the same key. Unpointed words give only dots ("..."). */
+function vowelKey(word) {
+  return clusters(word).map(c => {
+    let m = '';
+    for (const x of c.marks) {
+      if ((x >= 'ְ' && x <= 'ֻ') || x === 'ׁ' || x === 'ׂ' || x === 'ׇ' || (x === 'ּ' && c.b === 'ו'))
+        m += x === 'ׇ' ? 'ָ' : x === 'ֺ' ? 'ֹ' : x;
+    }
+    return [...m].sort().join('');
+  }).join('.');
+}
+let formRoots = null;            // { roots: [...], total: [...], f: { cons: "n id:n:idx …" } }
+const _formEntry = new Map();
+/** Tuning (tools/eval-shoresh.js): a spelling counts for a shoresh when at least FORM_SHARE of
+ *  its Tanach occurrences pointed like it have it (FORM_SHARE_BARE of all of them, when the word is
+ *  unpointed, as in Rashi and Tosafot); a spelling seen FORM_SEEN+ times never gets a guess. */
+let FORM_SHARE = 0.2, FORM_SHARE_BARE = 0.4, FORM_SEEN = 1;
+let _formTotals = null;
+function setFormRoots(json) { formRoots = json && json.f ? json : null; _formEntry.clear(); _rootCache.clear(); _formTotals = null; }
+/** How many Tanach words have shoresh t (the answer key's count, names excluded), or null without the index. */
+function formRootTotal(t) {
+  if (!formRoots || !formRoots.total) return null;
+  if (!_formTotals) {
+    _formTotals = new Map();
+    formRoots.roots.forEach((r, i) => { const k = rootKeyOf(r); _formTotals.set(k, (_formTotals.get(k) || 0) + (+formRoots.total[i] || 0)); });
+  }
+  return _formTotals.get(t) || 0;
+}
+function formEntry(cons) {
+  if (!formRoots) return null;
+  let e = _formEntry.get(cons);
+  if (e !== undefined) return e;
+  e = null;
+  const raw = Object.prototype.hasOwnProperty.call(formRoots.f, cons) ? formRoots.f[cons] : '';
+  if (raw) {
+    // "n id:n:idx …" for the spelling, then (only where the letters are ambiguous) "|vk=n id:n:idx …;vk=…"
+    const bar = raw.indexOf('|');
+    e = parseFormDist(bar < 0 ? raw : raw.slice(0, bar), cons);
+    if (bar >= 0) {
+      e.v = new Map();
+      for (const seg of raw.slice(bar + 1).split(';')) {
+        const eq = seg.indexOf('=');
+        e.v.set(seg.slice(0, eq), parseFormDist(seg.slice(eq + 1), cons));
+      }
+    }
+  }
+  _formEntry.set(cons, e);
+  return e;
+}
+function parseFormDist(str, cons) {
+  const parts = str.split(' ');
+  const d = { n: +parts[0], r: new Map() };
+  for (let i = 1; i < parts.length; i++) {
+    const [id, n, ix] = parts[i].split(':');
+    const key = rootKeyOf(formRoots.roots[parseInt(id, 36)]);
+    const prev = d.r.get(key);            // שׁבע and שׂבע share a key: one entry, counts added
+    if (prev) prev.n += +n;
+    else d.r.set(key, { n: +n, idx: [...(ix || '')].map(c => parseInt(c, 36)).filter(i => i < cons.length) });
+  }
+  return d;
+}
+
+let STEM_LOOKUP = true;
+let STEM_MIN = 5;     // a stem must occur this often in Tanach to say "yes" (not אָבֹא ×4 for Aramaic דְּאַבָּא)
+let STEM_VETO = 10;   // … and this often to say "no"
+let STEM_VETO_WEAK = 50;   // … or this often, against a guess that lights part of the shoresh in letters it calls prefixes
+/** The index entry of the word without its prefixes (never a future-tense letter, which is as often the
+ *  root's own: אוֹמְרִים is not א + וּמִרְיָם), or with ־ים for ־ין (אוֹמְרִין), where ים is an ending there
+ *  (not יָקִים "he will raise" for מַדְלִיקִין) and no more common word lies under one more prefix
+ *  (שֶׁ + בֵּין, not שָׁבִין). Fewest prefixes first. → { e, p, plural } or null */
+function stemEntry(cons) {
+  const ok = e => e && e.n >= STEM_MIN;
+  const legal = p => !p || (!/[איתנ]/.test(cons.slice(0, p)) && legalPrefix(cons.slice(0, p), cons[p]));
+  const exact = p => p && p < cons.length - 1 && legal(p) ? formEntry(cons.slice(p)) : null;
+  for (let p = 0; p <= 3 && p < cons.length - 1; p++) {
+    if (!legal(p)) continue;
+    const e = exact(p);
+    if (ok(e)) return { e, p, plural: false };
+    const stem = cons.slice(p);
+    if (!stem.endsWith('ינ')) continue;
+    const pe = formEntry(stem.slice(0, -1) + 'מ');
+    if (!ok(pe) || ![...pe.r.values()].some(h => !h.idx.includes(stem.length - 1))) continue;
+    const next = exact(p + 1);   // a plural reading yields to a more common word one prefix on (שֶׁ + בֵּין)
+    if (!(ok(next) && next.n > pe.n)) return { e: pe, p, plural: true };
+  }
+  return null;
+}
+/** Can the letters a Tanach stem has before its shoresh follow the prefixes taken off the word? Not a ו
+ *  (מוֹשָׁבָה is not מִ + וְשָׁבָה), nor a future-tense י / א after a preposition or ה (לִישָּׁנָא is not
+ *  לְ + יִשְׁנָא) — but the Mishnah's infinitive is (לִיתֵּן, לִישָּׂא, לֵילֵךְ: the shoresh lost its first letter). */
+function stemJoinOk(pref, pre, lostFirst) {
+  if (!pre) return true;
+  const a = pre[0], b = pref.slice(-1);
+  if (a === 'ו') return false;
+  if ((a === 'י' || a === 'א') && 'בכלמה'.includes(b)) return a === 'י' && b === 'ל' && lostFirst;
+  return true;
+}
+/** Later words left unlit, which the Tanach index or the letter rules would misread: הִלְכָּךְ "therefore"
+ *  (not הלך), שֶׁלּוֹ "his" (not the Tanach's שָׁלֵו, שלה), the abbreviation מַתְנִי׳ "Mishnah" (not מָתְנֵי, מתן),
+ *  הֲדָדֵי "each other", וְאִילּוּ "whereas". */
+const LATER_NO_ROOT = new Set(['הלככ', 'הילככ', 'והלככ', 'והילככ', 'דהלככ', 'שלו', 'ושלו', 'משלו', 'מתני',
+  'הדדי', 'להדדי', 'מהדדי', 'בהדדי', 'אהדדי', 'ואילו']);
+
 /**
  * Primary entry point. Returns letter indexes into `cons` for highlighting, or null.
- * Prefers exact index hits; falls back to improved heuristic.
+ * 1. The spelling occurs in Tanach: answer from what it was there (by its vowels too, `vk` = vowelKey,
+ *    when the letters alone are ambiguous).
+ * 2. Otherwise (Mishnah / Gemara / Siddur words Tanach never spells this way): letter-pattern guess.
  */
-function rootHits(cons, t) {
+function rootHits(cons, t, vk) {
   if (!cons || !t || t.length < 2) return null;
   t = normRoot(t);
-  const k = t + '|' + cons;
+  const k = t + '|' + cons + (vk ? '|' + vk : '');
   let r = _rootCache.get(k);
   if (r !== undefined) return r;
-
-  // 1. Exact index: form is known to realize this root
+  r = rootHitsCore(cons, t, vk);
+  if (_rootCache.size >= ROOT_CACHE_MAX) _rootCache.clear();
+  _rootCache.set(k, r);
+  return r;
+}
+/** The index's answer for shoresh t from entry e (the word's letters from `off` on): letter indexes,
+ *  null (Tanach has this spelling, (almost) never with t), or undefined (too rare to say). */
+function entryHit(e, vk, cons, t, off) {
+  const { d, share } = entryFor(e, vk);
+  const h = d.r.get(t);
+  if (h && h.n >= d.n * share) return h.idx.length ? h.idx.map(i => i + off) : (highlightIndexes(cons, t) || highlightIndexesLoose(cons, t) || []);
+  return d.n >= FORM_SEEN ? null : undefined;
+}
+/** The counts of entry e that speak for a word pointed vk, and the share a shoresh needs in them. Same
+ *  letters, different words (אַתָּה / אֹתָהּ, לְךָ / לֵךְ): the vowels decide, when the word is pointed.
+ *  `voweled` = they did. */
+function entryFor(e, vk) {
+  if (!pointedKey(vk)) return { d: e, share: FORM_SHARE_BARE, voweled: false };
+  if (!e.v) return { d: e, share: FORM_SHARE, voweled: false };
+  const d = VOWEL_NEAR ? vowelLayer(e, vk) : e.v.get(vk);
+  return d ? { d, share: FORM_SHARE, voweled: true } : { d: e, share: FORM_SHARE_BARE, voweled: false };
+}
+/** Is vk the vowel pattern of a pointed word? (An unpointed word's is only dots.) */
+const pointedKey = vk => !!vk && /[^.]/.test(vk);
+let VOWEL_NEAR = true;
+/** The counts of a spelling's words pointed as vk — or, for a pointing Tanach does not have (another edition,
+ *  a later word: בְּשַׁבָּת), of the pointings nearest to it (fewest letters pointed differently), unless
+ *  only names have those (the Gemara's מַשְׁמַע is not the name מִשְׁמָע): then the letters decide. */
+function vowelLayer(e, vk) {
+  const exact = e.v.get(vk);
+  if (exact) return exact;
+  const want = vk.split('.');
+  let best = Infinity, near = [];
+  for (const [k, d] of e.v) {
+    const have = k.split('.');
+    let diff = 0;
+    for (let i = 0; i < want.length; i++) if (want[i] !== (have[i] || '')) diff++;
+    if (diff < best) { best = diff; near = [d]; } else if (diff === best) near.push(d);
+  }
+  if (!near.length || best * 2 > want.length) return null;   // nothing close: go by the letters alone
+  if (near.every(d => !d.r.size)) return null;
+  if (near.length === 1) return near[0];
+  const m = { n: 0, r: new Map() };
+  for (const d of near) {
+    m.n += d.n;
+    for (const [k, h] of d.r) { const o = m.r.get(k); if (o) o.n += h.n; else m.r.set(k, { n: h.n, idx: h.idx }); }
+  }
+  return m;
+}
+function rootHitsCore(cons, t, vk) {
+  if (LATER_NO_ROOT.has(cons)) return null;
+  if (formRoots) {
+    const e = formEntry(cons);
+    if (e) { const r = entryHit(e, vk, cons, t, 0); if (r !== undefined) return r; }
+    else if (STEM_LOOKUP) {
+      // Not a Tanach spelling — but maybe one under later prefixes (שֶׁנֶּאֱמַר, מִשֶּׁיָּצָא, דְּקָאָמַר) or with
+      // the later plural ־ין for ־ים (אוֹמְרִין)
+      const st = stemEntry(cons);
+      if (st) {
+        const svk = vk && vk.split('.').slice(st.p).join('.');
+        let r = entryHit(st.e, svk, cons, t, st.p);
+        if (r && st.plural && r.includes(cons.length - 1)) r = null;   // its מ is this shoresh's own, not ־ים
+        if (r && r.length && !stemJoinOk(cons.slice(0, st.p), cons.slice(st.p, r[0]), cons[r[0]] !== t[0])) {
+          return rootHitsHeuristic(cons, t, true);   // not that word after all
+        }
+        if (r) return r;
+        // A common Tanach word without this shoresh: believe it over a guess that keeps its prefixes as
+        // prefixes, and (when very common) over one that lights only part of the shoresh (כְּשֶׁ + אַתָּה, not
+        // נשא; שֶׁ + בֵּין, not שוב) — but not over a whole shoresh read in them (כַּפָּרָה is כפר, not כְּ + פָּרָה)
+        const g = rootHitsHeuristic(cons, t, true);
+        // (a word pointed like the Tanach one is that word, however rare: וּבְשַׁבָּת is not ישב)
+        const veto = entryFor(st.e, svk).voweled ? STEM_MIN : STEM_VETO;
+        return g && !(r === null && (st.e.n >= veto && g[0] >= st.p || st.e.n >= STEM_VETO_WEAK && g.length < t.length)) ? g : null;
+      }
+    }
+    return rootHitsHeuristic(cons, t, true);
+  }
+  // No form-roots.json: the old example index (Root-Binyan Examples CSV), then the guess
   const roots = formRootIndex.get(cons);
   if (roots && roots.has(t)) {
     // Prefer full-root subsequence highlight; if a radical dropped (ויבן/בנה),
     // fall through to weak/heuristic so we still light the letters that remain.
-    r = highlightIndexes(cons, t);
-    if (r) {
-      _rootCache.set(k, r);
-      return r;
-    }
-    // Index confirmed the form — try weak highlight, then heuristic
-    r = weakRootHits(cons, t) || rootHitsHeuristic(cons, t, false);
-    if (r) {
-      _rootCache.set(k, r);
-      return r;
-    }
-    // Last resort: light every letter that belongs to the root (any order subset)
-    r = highlightIndexesLoose(cons, t);
-    _rootCache.set(k, r);
-    return r;
+    return highlightIndexes(cons, t) || weakRootHits(cons, t) || rootHitsHeuristic(cons, t, false)
+      || highlightIndexesLoose(cons, t);
   }
-
-  // 2. Heuristic fallback (includes gated weak patterns)
-  r = rootHitsHeuristic(cons, t, true);
-  if (_rootCache.size >= ROOT_CACHE_MAX) _rootCache.clear();
-  _rootCache.set(k, r);
-  return r;
+  return rootHitsHeuristic(cons, t, true);
 }
 
 /** Pick letter indexes in `cons` that realize `t` as a subsequence (leftmost greedy). */
@@ -708,7 +962,15 @@ function toSiddurChapters(node, path = [], depth = 0) {
 
 const cleanVerse = s => s
   .replace(/<br\s*\/?>/gi, ' ')          // preserve word separation across <br>
-  .replace(/<sup[^>]*>[\s\S]*?<\/sup>/gi, '') // drop footnote markers/text
+  // Footnotes: drop the marker AND the note, which Sefaria puts inline as <i class="footnote">
+  // (it used to show up as words of the pasuk: "בספרי ספרד ואשכנז מנשוא")
+  .replace(/<sup[^>]*class="[^"]*footnote[^"]*"[^>]*>[\s\S]*?<\/sup>/gi, '')
+  .replace(/<i[^>]*class="[^"]*footnote[^"]*"[^>]*>[\s\S]*?<\/i>/gi, '')
+  // Any other <sup>: a raised letter is part of the word (מְ<sup>נַ</sup>שֶּׁה, רְשָׁ<sup>עִ</sup>ים), keep it
+  .replace(/<sup[^>]*>([\s\S]*?)<\/sup>/gi, (m, x) => /^[א-ת][֑-ׇ]*$/.test(x) ? x : '')
+  // Ketiv/qere as Miqra al pi ha-Masorah marks it: (ketiv) [qere]. Read the qere only.
+  .replace(/<span[^>]*class="[^"]*mam-kq-k\b[^"]*"[^>]*>[\s\S]*?<\/span>/gi, '')
+  .replace(/<span[^>]*class="[^"]*mam-kq-q\b[^"]*"[^>]*>\s*\[?([\s\S]*?)\]?\s*<\/span>/gi, '$1')
   // Ketiv/qere: keep qere (reading) and drop ketiv when both are present
   .replace(/<span[^>]*class="[^"]*mam-kq[^"]*"[^>]*>[\s\S]*?<span[^>]*class="[^"]*ketiv[^"]*"[^>]*>[\s\S]*?<\/span>[\s\S]*?<span[^>]*class="[^"]*qere[^"]*"[^>]*>([\s\S]*?)<\/span>[\s\S]*?<\/span>/gi, '$1')
   .replace(/<span[^>]*class="[^"]*qere[^"]*"[^>]*>([\s\S]*?)<\/span>/gi, '$1')
@@ -831,7 +1093,7 @@ const corpusOf = item => {
   return 'tanach';
 };
 
-if (typeof module !== 'undefined') module.exports = { rootHits, wordHTML, textHTML, toChapters, clusters, clusterKeys, normRoot };
+if (typeof module !== 'undefined') module.exports = { rootHits, wordHTML, textHTML, toChapters, clusters, clusterKeys, normRoot, setFormRoots, rootKeyOf, vowelKey };
 
 /* ───────── Helpers ───────── */
 /** Collapse many calls inside one frame into a single call on the next animation frame. */
@@ -1561,6 +1823,48 @@ function getSource() {
   if (Number.isFinite(i) && src[i]) return [{ ...src[i], num: true }];
   return src.map(c => ({ ...c, num: true }));
 }
+/* Tanach answer key: rootcvs/tanakh/<Book>.json (tools/build-roots.js), every word's shoresh and the
+   letters that spell it, from the Open Scriptures Hebrew Bible. Fetched per book the first time Shoresh
+   is used there; until it arrives (or if it is missing) the letter rules below stand in. */
+const _tanachGold = new Map();      // book title → { roots: [key…], c: { chapter: ["token …", …] } } | null | 'loading'
+function tanachGold() {
+  if (corpus !== 'tanach') return null;
+  const sel = $('select-title');
+  const item = (library.tanach || [])[sel && sel.value !== '' ? +sel.value : -1];
+  if (!item || !item.title) return null;
+  const title = item.title, g = _tanachGold.get(title);
+  if (g !== undefined) return g === 'loading' ? null : g;
+  _tanachGold.set(title, 'loading');
+  fetch(`./rootcvs/tanakh/${encodeURIComponent(title)}.json`)
+    .then(r => r.ok ? r.json() : null)
+    .catch(() => null)
+    .then(j => {
+      _tanachGold.set(title, j && j.c && Array.isArray(j.roots) ? { roots: j.roots.map(rootKeyOf), c: j.c } : null);
+      if (j && corpus === 'tanach' && (profiles.R.sh.root || profiles.L.sh.root)) updateCount();
+    });
+  return null;
+}
+/** The key's answer for one word (token "-", "?", "id.letters" or "a+b", ids and letters in base 36):
+ *  letter indexes if the word has shoresh t, null if it does not, undefined if the key has no answer. */
+function goldHit(g, tok, t) {
+  if (!tok || tok === '?') return undefined;
+  if (tok === '-') return null;
+  for (const part of tok.split('+')) {
+    const dot = part.indexOf('.');
+    if (g.roots[parseInt(dot < 0 ? part : part.slice(0, dot), 36)] !== t) continue;
+    return dot < 0 ? [] : [...part.slice(dot + 1)].map(c => parseInt(c, 36));
+  }
+  return null;
+}
+/** A word's vowel pattern (vowelKey), read back from its letter spans — only for spellings whose
+ *  shoresh depends on the vowels (the form index has a vowel layer for them). */
+function wordVowelKey(letters, cons) {
+  const e = formEntry(cons);
+  if (!e || !e.v) return undefined;
+  let s = '';
+  for (const c of letters) s += (c.querySelector('.nk-full') || c).textContent;
+  return vowelKey(s);
+}
 function applyRoot(id, scope) {
   // Vilna daf: the page is absolutely placed glyphs, grouped into words by data-w
   const daf = !$('pane-' + id) && id === 'R' ? document.querySelector('#text-viewer.vilna-mode') : null;
@@ -1574,17 +1878,41 @@ function applyRoot(id, scope) {
   const t = normRoot(stripMarks(profiles[id].sh.root).replace(/\s/g, ''));
   let n = 0;
   if (t.length >= 2) {
+    const mark = (w, idx) => {
+      n++;
+      w.classList.add('rm');
+      for (const i of idx) if (w.children[i]) w.children[i].classList.add('sh');
+    };
+    // Tanach: each pasuk from the answer key, when its words line up with the key's
+    const keyed = new Set();
+    const gold = tanachGold();
+    if (gold) {
+      const units = scope
+        ? scope.flatMap(e => e.matches('.pasuk-unit[data-v]') ? [e] : [...e.querySelectorAll('.pasuk-unit[data-v]')])
+        : pane.querySelectorAll('.pasuk-unit[data-v]');
+      for (const u of units) {
+        const v = u.dataset.v, cut = v.lastIndexOf(':');
+        const line = (gold.c[v.slice(0, cut)] || [])[+v.slice(cut + 1)];
+        if (typeof line !== 'string') continue;
+        const toks = line ? line.split(' ') : [];
+        const ws = u.querySelectorAll('.w');
+        if (toks.length !== ws.length) continue;
+        ws.forEach((w, k) => {
+          const h = goldHit(gold, toks[k], t);
+          if (h === undefined) return;       // no answer for this word: letter rules below
+          keyed.add(w);
+          if (h) mark(w, h.length ? h : (highlightIndexes(w.dataset.c, t) || []));
+        });
+      }
+    }
+    // Everything else (other texts, Rashi, a pasuk the key could not line up): index + letter rules
     const words = scope ? scope.flatMap(e => [...e.querySelectorAll('.w')]) : pane.querySelectorAll('.w');
     // Always process every word so counts + highlights stay correct after scroll.
-    // (Previously culled to ~viewport when >8000 words; that under-counted and
-    // dropped matches when the user scrolled.)
     words.forEach(w => {
-      const idx = rootHits(w.dataset.c, t);
-      if (idx) {
-        n++;
-        w.classList.add('rm');
-        for (const i of idx) if (w.children[i]) w.children[i].classList.add('sh');
-      }
+      if (keyed.has(w)) return;
+      const cons = w.dataset.c;
+      const idx = rootHits(cons, t, wordVowelKey(w.children, cons));
+      if (idx) mark(w, idx);
     });
   }
   return n;
@@ -1601,8 +1929,9 @@ function applyRootDaf(root) {
   });
   let n = 0;
   for (const gl of words.values()) {
-    const cons = gl.map(e => stripMarks((e.querySelector('.nk-full') || e).textContent).charAt(0)).join('');
-    const idx = cons.length >= 2 && rootHits(cons, t);
+    // final letters as their plain forms (ן → נ), as in the text's data-c: the matcher's endings are spelled so
+    const cons = gl.map(e => { const c = stripMarks((e.querySelector('.nk-full') || e).textContent).charAt(0); return FINAL[c] || c; }).join('');
+    const idx = cons.length >= 2 && rootHits(cons, t, wordVowelKey(gl, cons));
     if (!idx) continue;
     n++;
     gl.forEach(e => e.classList.add('rm'));
@@ -1613,7 +1942,7 @@ function applyRootDaf(root) {
 function applyRoots() {
   // Always refresh highlights for every visible pane so tikkun columns stay independent
   const ids = tikkun ? ['R', 'L'] : ['R'];
-  ids.forEach(applyRoot);
+  ids.forEach(id => applyRoot(id));   // not forEach(applyRoot): its index would arrive as `scope`
 }
 /** Closest listed shoreshim for an unknown query (edit-distance ≤ 1, or shared 2-letter stem). */
 function nearRoots(t, limit = 3) {
@@ -1666,7 +1995,8 @@ function updateCount() {
   const n = pane ? pane.querySelectorAll('.w.rm').length : 0;
   const shown = raw || t; // prefer what the user typed
 
-  if (rootRows.length && !rootOcc.has(t)) {
+  const total = formRootTotal(t);   // words with this shoresh in Tanach (answer key), or null
+  if ((rootRows.length || total !== null) && !rootOcc.has(t) && !total) {
     el.classList.add('note-warn');
     const near = nearRoots(t);
     const nearTxt = near.length ? ` · did you mean ${near.join(', ')}?` : '';
@@ -1678,7 +2008,10 @@ function updateCount() {
     }
     return;
   }
-  el.textContent = `${n} word${n === 1 ? '' : 's'} in this view` + (rootOcc.has(t) ? ` · ${rootOcc.get(t)} in Tanakh (CSV)` : '');
+  const inTanakh = total ? ` · ${total.toLocaleString()} in Tanakh`
+    : total === 0 ? ' · in Tanakh only in names or a ketiv (not highlighted)'
+    : rootOcc.has(t) ? ` · ${rootOcc.get(t)} in Tanakh` : '';
+  el.textContent = `${n} word${n === 1 ? '' : 's'} in this view` + inTanakh;
 }
 
 /** Google-style shoresh suggestions from the root CSV. */
@@ -1712,19 +2045,27 @@ function renderShSuggest(q) {
       if (r) scored.push({ r, s: 3 });
     }
   }
-  scored.sort((a, b) => a.s - b.s || (+b.r.occ || 0) - (+a.r.occ || 0));
-  const top = scored.slice(0, 12);
+  const occOf = r => { const g = formRootTotal(r.root); return g === null ? (+r.occ || 0) : g; };
+  scored.sort((a, b) => a.s - b.s || occOf(b.r) - occOf(a.r));
+  // One row per shoresh as the app matches it: שׁבע and שׂבע are the same letters
+  const byKey = new Map();
+  for (const x of scored) {
+    const label = x.r.display || x.r.root, o = byKey.get(x.r.root);
+    if (o) { if (!o.labels.includes(label)) o.labels.push(label); } else byKey.set(x.r.root, { r: x.r, labels: [label] });
+  }
+  const top = [...byKey.values()].slice(0, 12);
   if (!top.length) {
     box.innerHTML = `<div class="sh-suggest-empty">No shoresh matching “${esc(t)}”</div>`;
     box.hidden = false;
     inp.setAttribute('aria-expanded', 'true');
     return;
   }
-  box.innerHTML = top.map(({ r }, i) => {
-    const label = r.display || r.root;
-    return `<div class="sh-suggest-item${i === 0 ? ' active' : ''}" role="option" data-r="${esc(label)}" tabindex="-1">` +
-    `<span class="root">${esc(label)}</span>` +
-    `<span class="occ">${esc(String(r.occ || ''))}× in Tanakh</span>` +
+  box.innerHTML = top.map(({ r, labels }, i) => {
+    const g = formRootTotal(r.root);
+    const occ = g === null ? `${r.occ || ''}× in Tanakh` : g ? `${g.toLocaleString()}× in Tanakh` : 'only names / ketiv';
+    return `<div class="sh-suggest-item${i === 0 ? ' active' : ''}" role="option" data-r="${esc(labels[0])}" tabindex="-1">` +
+    `<span class="root">${esc(labels.join(' / '))}</span>` +
+    `<span class="occ">${esc(occ)}</span>` +
     `</div>`;
   }).join('');
   box.hidden = false;
@@ -1954,8 +2295,10 @@ function render() {
           .replace(/§PETUCHA§/g, '<span class="parasha-gap petucha" aria-hidden="true"></span>')
           .replace(/§SETUMA§/g, '<span class="parasha-gap setuma" aria-hidden="true"></span>');
         const tag = lineBreakPostPasuk ? 'p' : 'span';
-        const main = `<${tag} class="pasuk-unit">${c.num ? `<span class="vn">${vn}</span>` : ''}${bodyHtml}</${tag}>`;
         const idx = verseNums ? (verseNums[i] - 1) : i;
+        // data-v = chapter:verse index, so Shoresh can read this pasuk's words from the Tanach answer key
+        const dv = corpus === 'tanach' ? ` data-v="${esc(String(c.label))}:${idx}"` : '';
+        const main = `<${tag} class="pasuk-unit"${dv}>${c.num ? `<span class="vn">${vn}</span>` : ''}${bodyHtml}</${tag}>`;
 
         let trHtml = '';
         if (showTranslation && translationChapters) {
@@ -2909,8 +3252,9 @@ function parseCSV(text) {
     for (const ch of line) { if (ch === '"') q = !q; else if (ch === ',' && !q) { row.push(cur); cur = ''; } else cur += ch; }
     row.push(cur);
     const display = (row[0] || '').trim();
-    const root = normRoot(display); if (!root) return;
-    rootOcc.set(root, row[2]);
+    // Key without shin/sin dots (ישׁב → ישב), as the user types it and the text is matched
+    const root = rootKeyOf(display); if (!root) return;
+    rootOcc.set(root, String((+rootOcc.get(root) || 0) + (+row[2] || 0)));
     rootRows.push({ root, display, occ: row[2], ex: (row[53] || '').trim() });
   });
 }
@@ -3073,7 +3417,12 @@ async function tryAutoRoots() {
     } catch (e) { /* try next */ }
   }
   let indexed = 0;
-  for (const url of exampleCandidates) {
+  try {
+    // Every Tanach spelling with its shorashim (tools/build-roots.js, from the Open Scriptures Hebrew Bible)
+    const res = await fetch('./rootcvs/form-roots.json');
+    if (res.ok) { const j = await res.json(); setFormRoots(j); indexed = formRoots ? Object.keys(formRoots.f).length : 0; }
+  } catch (e) { /* fall back to the example CSV */ }
+  if (!indexed) for (const url of exampleCandidates) {
     try {
       const res = await fetch(url);
       if (!res.ok) continue;
@@ -3083,8 +3432,8 @@ async function tryAutoRoots() {
   }
   if (loadedMaster || indexed) {
     const parts = [];
-    if (loadedMaster) parts.push(`${rootRows.length} roots`);
-    if (indexed) parts.push(`${indexed} indexed forms`);
+    if (loadedMaster) parts.push(`${new Set(rootRows.map(r => r.root)).size} roots`);
+    if (indexed) parts.push(`${indexed.toLocaleString()} ${formRoots ? 'Tanach spellings' : 'indexed forms'}`);
     setStatus('status-csv', `Root data (${parts.join(' · ')})`, true);
     updateCount();
     return true;
@@ -3115,7 +3464,7 @@ function wordSearch() {
   out.innerHTML = hits.map(h => `<div>${esc(h)}</div>`).join('') || '<div style="color:var(--muted)">No matches</div>';
 }
 function rootSearch() {
-  const q = normRoot($('root-search-input').value.trim()), out = $('root-search-results');
+  const q = rootKeyOf($('root-search-input').value.trim()), out = $('root-search-results');
   if (!q) { out.innerHTML = ''; return; }
   const m = rootRows.filter(r => r.root === q);
   out.innerHTML = m.map(r => `<div data-r="${r.root}" title="Click to highlight this root in the text"><strong>${esc(r.root)}</strong> · ${esc(r.occ)} occurrences<br><small>${esc(r.ex)}</small></div>`).join('')
