@@ -604,7 +604,7 @@
       const padDir = ch.punct === 'r' ? -1 : 1;
       return { c: c, gi: ch.punct ? -1 : gi, punct: !!ch.punct, pad: pad, padDir: padDir, ink: inkOf(M, c.charAt(0)), x0: mapX(ch.x0, role), x1: mapX(ch.x1, role) };
     }).filter(function (o) { return o.c && !/\s/.test(o.c); });
-    if (gl.length < 2) return null;
+    if (!gl.length) return null;
     gl.sort(function (a, b) { return (a.x0 + a.x1) - (b.x0 + b.x1); });
     const t = gl.map(function (o) { return (o.x0 + o.x1) / 2; });
     const w = gl.map(function (o) { return (o.ink.r - o.ink.l) * fontSize + o.pad; });
@@ -643,6 +643,225 @@
         return { c: o.c, gi: o.gi, punct: o.punct, ink: o.ink, left: cx + o.padDir * o.pad / 2 - ((o.ink.l + o.ink.r) / 2) * fontSize, width: o.ink.adv * fontSize };
       })
     };
+  }
+
+  /** Lines on the same text row where the narrower one lies (mostly) inside the wider one's box:
+   *  a large Tosafot opening word in its gap of the small-print row. Returns line -> host. */
+  function rowHosts(lines) {
+    const byW = lines.slice().sort(function (a, b) { return (b.ln.x1 - b.ln.x0) - (a.ln.x1 - a.ln.x0); });
+    const host = new Map();
+    byW.forEach(function (L, i) {
+      const tol = 0.55 * Math.max(L.ln.sz || 10, 8), w = L.ln.x1 - L.ln.x0;
+      for (let j = 0; j < i; j++) {   // wider lines only
+        const O = byW[j];
+        if (Math.abs(O.ln.y - L.ln.y) > tol) continue;
+        if (Math.min(O.ln.x1, L.ln.x1) - Math.max(O.ln.x0, L.ln.x0) > 0.65 * w) { host.set(L, host.get(O) || O); break; }
+      }
+    });
+    return host;
+  }
+
+  /**
+   * Data repair: in a few amudim (about 1 in 120) a small-print fragment's letters sit ON a large
+   * opening word of the same row (Berakhot 31a: "צבור" printed over Tosafot's "שכן"). Two
+   * words cannot share one spot on the page, so the small print's clashing letters are left
+   * out; the large word stays. Gemara lines are never changed (niqqud is matched to them by
+   * letter number). The cached amud is not mutated.
+   */
+  function dropOverprint(amud) {
+    const lines = [];
+    ['gemara', 'rashi', 'tosafos'].forEach(function (role) {
+      (amud[role] || []).forEach(function (ln) { if (Array.isArray(ln.chars) && ln.chars.length) lines.push({ ln: ln, role: role }); });
+    });
+    let out = null;
+    lines.forEach(function (S) {
+      if (S.role === 'gemara') return;
+      const a = S.ln;
+      const drop = new Set();
+      lines.forEach(function (B) {
+        const b = B.ln;
+        if (B === S || !((b.sz || 0) > (a.sz || 0) + 2) || Math.abs(a.y - b.y) > 0.5 * (a.sz || 10)) return;
+        if (Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) <= 0) return;
+        a.chars.forEach(function (p, k) {
+          const w = p.x1 - p.x0;
+          if (b.chars.some(function (q) { return Math.min(p.x1, q.x1) - Math.max(p.x0, q.x0) > 0.5 * w; })) drop.add(k);
+        });
+      });
+      if (!drop.size) return;
+      if (!out) { out = Object.assign({}, amud); out.rashi = (amud.rashi || []).slice(); out.tosafos = (amud.tosafos || []).slice(); }
+      const list = out[S.role], at = list.indexOf(a);
+      const keep = a.chars.filter(function (_, k) { return !drop.has(k); });
+      if (keep.length && !keep.every(function (c) { return /^\s*$/.test(c.c || ''); })) {
+        list[at] = Object.assign({}, a, {
+          chars: keep,
+          t: keep.map(function (c) { return c.c; }).join(''),
+          x0: Math.min.apply(null, keep.map(function (c) { return c.x0; })),
+          x1: Math.max.apply(null, keep.map(function (c) { return c.x1; })),
+        });
+      } else {
+        list.splice(at, 1);
+      }
+    });
+    return out || amud;
+  }
+
+  /** Solve A·x = b for a symmetric positive-definite A (n×n, row-major; overwritten). */
+  function cholSolve(A, b, n) {
+    for (let j = 0; j < n; j++) {
+      let d = A[j * n + j];
+      for (let k = 0; k < j; k++) d -= A[j * n + k] * A[j * n + k];
+      if (!(d > 0)) return null;
+      d = Math.sqrt(d);
+      A[j * n + j] = d;
+      for (let i = j + 1; i < n; i++) {
+        let s = A[i * n + j];
+        for (let k = 0; k < j; k++) s -= A[i * n + k] * A[j * n + k];
+        A[i * n + j] = s / d;
+      }
+    }
+    const y = new Float64Array(n), x = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      let s = b[i];
+      for (let k = 0; k < i; k++) s -= A[i * n + k] * y[k];
+      y[i] = s / A[i * n + i];
+    }
+    for (let i = n - 1; i >= 0; i--) {
+      let s = y[i];
+      for (let k = i + 1; k < n; k++) s -= A[k * n + i] * x[k];
+      x[i] = s / A[i * n + i];
+    }
+    return x;
+  }
+
+  /**
+   * Letter Spacing: where each line's two ends go.
+   * Letter Spacing adds `ls` px to every letter, so every line's text grows by `widen`. The
+   * white gutters between Gemara, Rashi and Tosafot should NOT grow with it (they already have
+   * room), and one x-map for the whole page cannot do both: a gutter on one row is text on
+   * another (the commentaries run above and below the Gemara, across its gutters). So the line
+   * ends are placed together:
+   *   - ends within EDGE_SNAP of each other are one column edge, with one position (edges stay
+   *     straight);
+   *   - each line asks for its LS-0 width × widen;
+   *   - a gutter (a narrow gap between two column edges of different streams) asks for its LS-0
+   *     width; a gap inside one stream (two pieces of the same text) grows like text; a wide gap
+   *     (open page, e.g. above the Gemara) or one beside a short last line only follows the rows
+   *     around it;
+   *   - weighted least squares; a gap that comes out narrower than at LS 0 is pinned harder and
+   *     solved again, so rows keep their order and nothing touches that did not touch before.
+   * A line inside another line's box on its row (a large opening word in its gap) follows that
+   * line. Each line's letters are then spread evenly between its two ends (renderLineAbs).
+   * Font size is never touched. Only used when LS > 0; at LS 0 the plain x·sx map is used.
+   */
+  function solveLsEdges(amud, sx, widen) {
+    const EDGE_SNAP = 1;        // pt
+    const GUTTER_W = 20;        // a gutter keeps its width much harder than a line keeps its length
+    const GAP_MAX = 30;         // pt; a wider gap between two streams is open page, not a gutter
+    const PRIOR_W = 1e-6;       // only fixes where a free piece sits
+    const all = [];
+    ['gemara', 'rashi', 'tosafos'].forEach(function (role) {
+      (amud[role] || []).forEach(function (ln) { if (ln && ln.x1 > ln.x0) all.push({ ln: ln, role: role }); });
+    });
+    if (all.length < 2) return null;
+    const host = rowHosts(all);
+    const lines = all.filter(function (L) { return !host.has(L); });
+
+    // 1. Column edges
+    const ends = [];
+    lines.forEach(function (L) { ends.push({ x: L.ln.x0, L: L, k: 0 }, { x: L.ln.x1, L: L, k: 1 }); });
+    ends.sort(function (p, q) { return p.x - q.x; });
+    const cx = [];
+    let start = -Infinity, sum = 0, cnt = 0;
+    ends.forEach(function (e) {
+      if (e.x - start > EDGE_SNAP) {
+        if (cnt) cx[cx.length - 1] = sum / cnt;
+        cx.push(e.x); start = e.x; sum = 0; cnt = 0;
+      }
+      sum += e.x; cnt++;
+      if (e.k === 0) e.L.i0 = cx.length - 1; else e.L.i1 = cx.length - 1;
+    });
+    if (cnt) cx[cx.length - 1] = sum / cnt;
+    const n = cx.length;
+    // A real column edge is shared by several lines of one stream (a short last line's end is not)
+    const endsAt = {};
+    lines.forEach(function (L) {
+      endsAt[L.i0 + L.role + '0'] = (endsAt[L.i0 + L.role + '0'] || 0) + 1;
+      endsAt[L.i1 + L.role + '1'] = (endsAt[L.i1 + L.role + '1'] || 0) + 1;
+    });
+    const isEdge = function (i, role, side) { return (endsAt[i + role + side] || 0) >= 3; };
+
+    // 2. What each line and each gap asks for: X[j] - X[i] = t (weight w, 0 = only "never below min")
+    const eq = [];
+    lines.forEach(function (L) {
+      if (L.i1 !== L.i0) eq.push({ i: L.i0, j: L.i1, t: (cx[L.i1] - cx[L.i0]) * sx * widen, w: 1 });
+    });
+    lines.forEach(function (L) {
+      const tol = 0.55 * Math.max(L.ln.sz || 10, 8), wL = L.ln.x1 - L.ln.x0;
+      let nb = null;
+      lines.forEach(function (O) {
+        if (O === L || Math.abs(O.ln.y - L.ln.y) > tol || O.ln.x0 >= L.ln.x0) return;
+        // to the left; boxes may overlap a little (never by half of either line)
+        if (O.ln.x1 - L.ln.x0 > Math.max(1, 0.5 * Math.min(wL, O.ln.x1 - O.ln.x0))) return;
+        if (!nb || O.ln.x1 > nb.ln.x1) nb = O;
+      });
+      if (!nb) return;
+      L.nb = nb;
+      if (nb.i1 === L.i0) return;
+      const gap = Math.max(0, cx[L.i0] - cx[nb.i1]);
+      const e = { i: nb.i1, j: L.i0, t: gap * sx, w: 0, min: gap * sx };   // never narrower than at LS 0
+      if (gap <= GAP_MAX) {
+        if (nb.role === L.role) { e.t = gap * sx * widen; e.w = 1; }      // a word gap in one stream grows like text
+        else if (isEdge(nb.i1, nb.role, 1) && isEdge(L.i0, L.role, 0)) e.w = GUTTER_W;   // a gutter keeps its width
+      }
+      // wider gaps are open page (e.g. above the Gemara): their width follows the rows around them
+      eq.push(e);
+    });
+
+    // 3. Weighted least squares (normal equations; n is a few hundred at most)
+    const c0 = (cx[0] + cx[n - 1]) / 2;
+    function solve() {
+      const A = new Float64Array(n * n), b = new Float64Array(n);
+      for (let i = 0; i < n; i++) { A[i * n + i] = PRIOR_W; b[i] = PRIOR_W * (cx[i] - c0) * sx * widen; }
+      eq.forEach(function (e) {
+        A[e.i * n + e.i] += e.w; A[e.j * n + e.j] += e.w;
+        A[e.i * n + e.j] -= e.w; A[e.j * n + e.i] -= e.w;
+        b[e.i] -= e.w * e.t; b[e.j] += e.w * e.t;
+      });
+      return cholSolve(A, b, n);
+    }
+    let X = solve();
+    for (let round = 0; X && round < 4; round++) {
+      let bad = false;
+      eq.forEach(function (e) {
+        if (e.min != null && X[e.j] - X[e.i] < e.min - 0.25) {
+          e.w = e.w ? e.w * 10 : GUTTER_W; e.t = Math.max(e.t, e.min); bad = true;
+        }
+      });
+      if (!bad) break;
+      X = solve();
+    }
+    if (!X) return null;
+
+    // 4. Each line: its two ends, and its letters spread evenly between them
+    const map = new Map();
+    let lo = Infinity, hi = -Infinity;
+    lines.forEach(function (L) {
+      const x0 = L.ln.x0, x1 = L.ln.x1;
+      const a = X[L.i0] + (x0 - cx[L.i0]) * sx;
+      let b = X[L.i1] + (x1 - cx[L.i1]) * sx;
+      if (!(b > a)) b = a + (x1 - x0) * sx * widen;
+      const nbR = L.nb ? X[L.nb.i1] + (L.nb.ln.x1 - cx[L.nb.i1]) * sx : null;
+      map.set(L.ln, { a: a, b: b, k: (b - a) / (x1 - x0), x0: x0,
+        freeL: Math.min(a, nbR != null ? nbR + 0.25 * (L.ln.sz || 10) * sx : a - 20 * sx * widen) });
+      lo = Math.min(lo, a); hi = Math.max(hi, b);
+    });
+    host.forEach(function (H, L) {
+      const m = map.get(H.ln);
+      if (!m) return;
+      const f = function (x) { return m.a + (x - m.x0) * m.k; };
+      map.set(L.ln, { a: f(L.ln.x0), b: f(L.ln.x1), k: m.k, x0: L.ln.x0, freeL: f(L.ln.x0) });
+    });
+    return { map: map, lo: lo, hi: hi };
   }
 
   /**
@@ -803,17 +1022,36 @@
     }
 
     // ── Per-letter placement when chars[] is present ──
-    // Glyphs keep their true PDF geometry, passed through ONE monotone x-map
-    // (scales.mapX, built in renderShasAmud): a uniform widen about the block
-    // centre plus an outward shift of the two outer commentary columns.
-    // Monotone ⇒ zones that don't overlap at LS 0 can never overlap at any LS;
-    // every line shares the same anchors (no per-line / per-letter drift).
-    if (chars && chars.length >= 2) {
+    // Glyphs keep their true PDF geometry. At LS 0 they pass through ONE monotone x-map
+    // (scales.mapX, built in renderShasAmud): x·sx about the block centre. With Letter
+    // Spacing each line's two ends come from solveLsEdges (column edges shared, gutters
+    // kept) and its letters are spread evenly between them (scales.lineMap).
+    if (chars && chars.length >= 1) {
       const z = isGemara ? 3 : (role === 'rashi' ? 2 : 1);
-      const mapX = scales.mapX || function (x) { return scaleX(x, sx); };
+      const lm = scales.lineMap ? scales.lineMap(item) : null;
       const M = inkMetrics(family, weight);
-      const placed = placeInk(chars, fontSize, M, mapX, role, mapX(item.x0, role), mapX(item.x1, role),
-        item.freeL != null ? mapX(item.freeL, role) : null);
+      let mapX = scales.mapX || function (x) { return scaleX(x, sx); };
+      if (lm) {
+        // Letters spread evenly between the line's ends, the first and last letter's ink on
+        // the ends themselves, so the gutter beside the line stays as wide as at LS 0.
+        let c0 = Infinity, c1 = -Infinity, g0 = null, g1 = null;
+        chars.forEach(function (ch) {
+          if (ch.punct || !/\S/.test(ch.c || '')) return;
+          const c = (ch.x0 + ch.x1) / 2;
+          if (c < c0) { c0 = c; g0 = ch; }
+          if (c > c1) { c1 = c; g1 = ch; }
+        });
+        const half = function (ch) { const k = inkOf(M, fixNunPlaceholders(ch.c || '').charAt(0)); return (k.r - k.l) / 2 * fontSize; };
+        // a space inside the box (a word gap at a split row) stays, and grows like text
+        const A = g0 ? lm.a + Math.max(0, g0.x0 - item.x0) * lm.k + half(g0) : 0;
+        const B = g1 ? lm.b - Math.max(0, item.x1 - g1.x1) * lm.k - half(g1) : 0;
+        mapX = (g0 && c1 - c0 > 0.5 && B > A)
+          ? function (x) { return A + (x - c0) * (B - A) / (c1 - c0); }
+          : function (x) { return lm.a + (x - lm.x0) * lm.k; };
+      }
+      const placed = placeInk(chars, fontSize, M, mapX, role,
+        lm ? lm.a : mapX(item.x0, role), lm ? lm.b : mapX(item.x1, role),
+        lm ? lm.freeL : (item.freeL != null ? mapX(item.freeL, role) : null));
       if (placed) {
         // Coloured niqqud: same per-letter spans/classes as the text view (app.js clusterSpans)
         const spanHtml = (nq && typeof cfg.clusterSpans === 'function') ? niqqudSpans(chars, item.sz, cfg.clusterSpans) : null;
@@ -1002,6 +1240,7 @@
     const cfg = mergeCfg(options);
     const nqOn = !!(cfg.niqqud && nqAmud);
     amud = withSynthChars(amud, cfg);   // line-only masechtot get per-glyph slots (no-op if chars[] exist)
+    amud = dropOverprint(amud);         // small print printed over a large word (data error, rare)
 
     // Base scale. Letter Spacing only makes each column X% wider — same
     // layout rules as at 0, just larger boxes, then normal fill-justify.
@@ -1027,7 +1266,9 @@
     const avgAdv = advN ? advSum / advN : 5;
     const baseBlockG = bx1 > bx0 ? (bx1 - bx0) * sx : pageW * sx * 0.7;
     const widen = Math.min(3.5, 1 + lsBias / Math.max(2, avgAdv));
-    const grow = baseBlockG * (widen - 1);
+    // LS > 0: line ends solved so the text grows but the gutters keep their LS-0 width
+    const lsEdges = (widen > 1.0001 && bx1 > bx0) ? solveLsEdges(amud, sx, widen) : null;
+    const grow = lsEdges ? Math.max(0, (lsEdges.hi - lsEdges.lo) - baseBlockG) : baseBlockG * (widen - 1);
     const designW = pageW * sx + grow;
     const lead = nqOn ? Math.max(1, Math.min(2.5, +cfg.niqqudLeading || 1.4)) : 1;
     const designH = pageH * sy * lead + 12;
@@ -1089,6 +1330,13 @@
       const cPdf = (bx0 + bx1) / 2;
       const cPage = (designW + EDGE_INSET * 2) / 2;
       scales.mapX = function (x) { return cPage + (x - cPdf) * sx * widen; };
+      if (lsEdges) {
+        const off = cPage - (lsEdges.lo + lsEdges.hi) / 2;   // solved block, centered like the old one
+        scales.lineMap = function (ln) {
+          const m = lsEdges.map.get(ln);
+          return m ? { a: m.a + off, b: m.b + off, k: m.k, x0: m.x0, freeL: m.freeL + off } : null;
+        };
+      }
     }
 
     // Three columns (gutters open with LS), whole block centered on the page.
