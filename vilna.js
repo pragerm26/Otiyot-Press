@@ -1584,6 +1584,8 @@
    * Dafim that already fit are left at zoom 1 (no change to LS 0 printing).
    * Height counts too: one amud = one sheet. With Daf niqqud the lines are spread 1.4x, so a
    * width-only fit let every amud run onto a second page.
+   * Orientation per amud: one that is wider than tall (big Letter Spacing) prints on a
+   * landscape sheet (CSS named page), so it is shrunk less.
    */
   function installPrintFit() {
     if (typeof document === 'undefined' || typeof window === 'undefined') return;
@@ -1591,20 +1593,26 @@
     global.__vilnaPrintFit = true;
     const st = document.createElement('style');
     st.id = 'vilna-print-fit';
-    st.textContent = '@media print{.vilna-daf{zoom:var(--print-zoom,1)!important;' +
-      'max-width:none!important;margin-left:auto!important;margin-right:auto!important;}}';
+    st.textContent = '@page vilna-wide{size:landscape;}' +
+      '@media print{.vilna-daf{zoom:var(--print-zoom,1)!important;' +
+      'max-width:none!important;margin-left:auto!important;margin-right:auto!important;}' +
+      '.vilna-daf[data-print-wide]{page:vilna-wide;}}';
     document.head.appendChild(st);
     const dafs = function () { return document.querySelectorAll('.vilna-daf'); };
     window.addEventListener('beforeprint', function () {
       Array.prototype.forEach.call(dafs(), function (el) {
         const w = parseFloat(el.style.width) || parseFloat(el.style.getPropertyValue('--vilna-w')) || 0;
         const h = el.scrollHeight || 0;   // layout height: the screen fit is a transform, not counted
-        const z = Math.min(1, w ? PRINT_W / w : 1, h ? PRINT_H / h : 1);
+        const wide = w > 0 && h > 0 && w > h;
+        // landscape: the printable width and height swap
+        const maxW = wide ? PRINT_H : PRINT_W, maxH = wide ? PRINT_W : PRINT_H;
+        const z = Math.min(1, w ? maxW / w : 1, h ? maxH / h : 1);
         el.style.setProperty('--print-zoom', z.toFixed(4));
+        if (wide) el.setAttribute('data-print-wide', ''); else el.removeAttribute('data-print-wide');
       });
     });
     window.addEventListener('afterprint', function () {
-      Array.prototype.forEach.call(dafs(), function (el) { el.style.removeProperty('--print-zoom'); });
+      Array.prototype.forEach.call(dafs(), function (el) { el.style.removeProperty('--print-zoom'); el.removeAttribute('data-print-wide'); });
     });
   }
 
