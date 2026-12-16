@@ -1534,17 +1534,18 @@ function toRashiChapters(root) {
 
 /** Remap commentary chapters to match current chapter labels by order (Gemara daf, etc.).
  *  Do NOT filter empty commentary — an amud with no Tosafot must keep its slot so later
- *  amudim stay aligned. Zip by the same array index as the primary text. */
+ *  amudim stay aligned. Zip by the same array index as the primary text: a Gemara amud's own
+ *  slot in its file (`idx`), since the blank amudim before 2a (or Tamid's 25b) are not chapters. */
 function alignCommentaryLabels(commentary) {
   if (!commentary || !chapters.length) return commentary;
   // If labels already match, keep as-is
   const labels = new Set(chapters.map(c => String(c.label)));
   if (commentary.some(c => labels.has(String(c.label)))) return commentary;
   // Zip by index without dropping empty slots
-  return chapters.map((ch, i) => ({
-    label: ch.label,
-    verses: (commentary[i] && commentary[i].verses) || []
-  }));
+  return chapters.map((ch, i) => {
+    const k = ch.idx ?? i;
+    return { label: ch.label, verses: (commentary[k] && commentary[k].verses) || [] };
+  });
 }
 
 async function fetchRashiJson(url) {
@@ -1558,6 +1559,12 @@ async function fetchRashiJson(url) {
   _rashiJsonCache.set(url, chaps);
   return chaps;
 }
+
+/** The commentary in Rashi's place on a masechta's page: Tamid's is the Mefaresh (texts/05_Commentaries/
+ *  Tamid Mefaresh Hebrew.json, from Sefaria's "Mefaresh on Tamid"); everywhere else Rashi. */
+const sideName = title => /^Tamid$/i.test(title || '') ? { en: 'Mefaresh', he: 'מפרש' } : { en: 'Rashi', he: 'רש״י' };
+/** The book picked in the book bar (its library item), or null. */
+const curItem = () => { const s = $('select-title'); return (library[corpus] || [])[s && s.value !== '' ? +s.value : -1] || null; };
 
 async function loadSideText(bookTitle, kind, origTitle, preUrl, rashiHandle) {
   // kind: 'rashi-he' | 'rashi-en' | 'tosafot-he'
@@ -1603,7 +1610,7 @@ async function loadSideText(bookTitle, kind, origTitle, preUrl, rashiHandle) {
       push(`${t} Tosafot Hebrew.json`);
       push(`${t} Tosafot ${lang}.json`);
     } else {
-      push(`${t} Rashi ${lang}.json`);
+      push(`${t} ${sideName(t).en} ${lang}.json`);
       push(`${t} Rashi ${lang.toLowerCase()}.json`);
       push(`Rashi on ${t} ${lang}.json`);
     }
@@ -1784,19 +1791,23 @@ function updateTanachToolsVisibility() {
     }
   }
 
-  // Per-book: some masechtot (Tamid, etc.) have no Rashi/Tosafot in the catalog
+  // Per-book: some masechtot (Tamid, etc.) have no Rashi/Tosafot in the catalog — Tamid has the Mefaresh in
+  // Rashi's place, under its own name
   const titleSel = $('select-title');
   const item = (library[corpus] || [])[titleSel && titleSel.value !== '' ? +titleSel.value : -1];
   const bookTitle = item ? item.title : '';
   const noRashiBooks = /^(Tamid|Middot|Kinnim)$/i;
-  const hasRashi = (isTanach || isGemara) && !noRashiBooks.test(bookTitle);
+  const side = sideName(isGemara ? bookTitle : '');
+  const hasRashi = (isTanach || isGemara) && (!noRashiBooks.test(bookTitle) || side.en !== 'Rashi');
   const hasTosafot = isGemara && !noRashiBooks.test(bookTitle);
+  const labRashi = $('lab-rashi') && $('lab-rashi').querySelector('span');
+  if (labRashi) labRashi.textContent = side.en;
 
   // Options this tab or book never has are hidden; the ones the Vilna daf already holds are greyed, saying so
   const vilnaOn = isGemara && showVilna;
   setToolAvail($('range-tools'), isText, '', true);
   setToolAvail($('lab-translation') || ($('opt-translation') && $('opt-translation').closest('label')), isText && !vilnaOn, 'Not on the Vilna daf', !isText);
-  setToolAvail($('lab-rashi'), hasRashi && !vilnaOn, 'The Vilna daf already has Rashi', !hasRashi);
+  setToolAvail($('lab-rashi'), hasRashi && !vilnaOn, `The Vilna daf already has ${side.en === 'Rashi' ? 'Rashi' : 'the ' + side.en}`, !hasRashi);
   setToolAvail($('lab-rashi-en'), isTanach, '', true);
   setToolAvail($('lab-tosafot'), hasTosafot && !vilnaOn, 'The Vilna daf already has Tosafot', !hasTosafot);
   setToolAvail($('lab-vilna'), isGemara, '', true);
@@ -2461,7 +2472,8 @@ function render() {
                 return !!v && String(v).trim();
               });
               if (allRh.length) {
-                html += `<div class="pasuk-rashi"><span class="layer-label">רש״י</span><div class="rashi-body">${allRh.map(rh => commentaryHTML(rh)).join('')}</div></div>`;
+                const it = curItem();
+                html += `<div class="pasuk-rashi"><span class="layer-label">${sideName(it && it.title).he}</span><div class="rashi-body">${allRh.map(rh => commentaryHTML(rh)).join('')}</div></div>`;
               }
             }
           }
@@ -2901,7 +2913,7 @@ async function scanTexts(dir) {
       for await (const f of e.values()) {
         if (f.kind !== 'file' || !/\.json$/i.test(f.name)) continue;
         const raw = f.name.replace(/\.json$/i, '');
-        const rm = raw.match(/^(.+?)\s+Rashi\s+(Hebrew|English)$/i);
+        const rm = raw.match(/^(.+?)\s+(?:Rashi|Mefaresh)\s+(Hebrew|English)$/i);
         if (rm) {
           const book = rm[1].trim();
           const lang = rm[2].toLowerCase();
@@ -3155,8 +3167,9 @@ async function applyTanachOptions() {
   }
 
   // Only fetch what is newly needed; layers already loaded stay in memory so toggling is instant.
+  const sideEn = sideName(corpus === 'gemara' ? bookTitle : '').en;
   if (showRashi && bookTitle && !rashiChapters) {
-    toast('Loading Rashi…');
+    toast(`Loading ${sideEn}…`);
     const loaded = await loadSideText(
       bookTitle, 'rashi-he',
       item && item.origTitle,
@@ -3169,10 +3182,10 @@ async function applyTanachOptions() {
       const viaFile = location.protocol === 'file:';
       toast(viaFile
         ? 'Serve the app (npx serve) so Rashi can load from ./texts'
-        : 'No Rashi found for ' + bookTitle + ' — check texts/05_Commentaries', 'warn');
+        : `No ${sideEn} found for ` + bookTitle + ' — check texts/05_Commentaries', 'warn');
     } else {
       rashiChapters = alignCommentaryLabels(rashiChapters);
-      toast('Rashi ready · ' + rashiChapters.length + ' sections', 'ok');
+      toast(`${sideEn} ready · ` + rashiChapters.length + ' sections', 'ok');
     }
   }
   if (showRashi && showRashiEn && bookTitle && !rashiEnChapters) {
@@ -3293,7 +3306,7 @@ const openBook = guard(async () => {
       if (!verses.length) return;
       const x = i + 2;
       const label = Math.floor(x / 2) + (x % 2 === 0 ? 'a' : 'b');
-      chapters.push({ label, verses });
+      chapters.push({ label, verses, idx: i });   // idx: the amud's slot in the file, as in its Rashi / Tosafot
     });
   } else if (corpus === 'siddur') {
     chapters = toSiddurChapters(root).filter(c => c.verses && c.verses.length);
