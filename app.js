@@ -215,6 +215,29 @@ function legalPrefix(pref, next) {
   }
   return true;
 }
+/** Can the first p letters of a pointed word be prefixes, by their vowels? (segs = each letter's marks from
+ *  vowelKey, null when unpointed.) A preposition ב כ ל or Aramaic ד has a vowel of its own, never holam or kubutz;
+ *  the conjunction ו has one too, never holam (וֹ is a vowel letter); the relative ש is שֶׁ / שַׁ / שָׁ with a shin
+ *  dot (מִשְׁקָלָהּ is not מִשֶּׁ + קלל). מ ה and the future-tense letters double as the word's own letters
+ *  (מְדַבֵּר, הִקְדִּישׁ), so their vowels say nothing. */
+function prefixMarksOk(cons, p, segs) {
+  if (!segs) return true;
+  for (let k = 0; k < p; k++) {
+    const c = cons[k], m = segs[k] || '';
+    if ('בכלד'.includes(c) && (!/[\u05B0-\u05B8]/.test(m) || /[\u05B9\u05BB]/.test(m))) return false;
+    if (c === 'ו' && (!m || m.includes('\u05B9'))) return false;
+    if (c === 'ש' && (!/[\u05B6-\u05B8]/.test(m) || m.includes('\u05C2'))) return false;
+  }
+  return true;
+}
+/** Is the letter at word position i a vowel letter (no vowel of its own)? A ו may carry its holam or shuruk
+ *  dot; a י nothing. Unpointed words: yes; and a doubled יי / וו, the later spelling of one consonant
+ *  (נִתְיַישֵּׁב, מְחוּיָּיב), is not judged. */
+function isMater(cons, segs, i) {
+  const c = cons[i];
+  if (!segs || cons[i - 1] === c || cons[i + 1] === c) return true;
+  return !(c === 'ו' ? /[\u05B0-\u05B8\u05BB]/ : /[\u05B0-\u05BB]/).test(segs[i] || '');
+}
 
 /**
  * Classify a root into traditional weak categories based on its letters.
@@ -246,7 +269,7 @@ const STUB_ENDS = {
 };
 /** Letter indexes of a two-letter stub v of shoresh t (kind = which radical was lost) in cons, or null. */
 const STUB_COMMON = 100;   // Tanach words with the shoresh, for the Aramaic / passive stub forms below
-function stubHit(cons, v, kind, t) {
+function stubHit(cons, v, kind, t, segs = null) {
   const ends = STUB_ENDS[kind];
   // (those two only for a common shoresh: a rare one's two letters there are more likely another word's —
   // לְמֵימַר is אמר, not מור; הוּנָא is a name, not נוא)
@@ -255,21 +278,25 @@ function stubHit(cons, v, kind, t) {
     if (cons[k] !== v[0] || cons[k + 1] !== v[1]) continue;
     const pre = cons.slice(0, k), end = cons.slice(k + 2), lastPre = pre.slice(-1);
     // Aramaic infinitive לְמֵי (לְמֵיקַם, לְמִיפַּל) and the passive הוּ (הוּבָא, שֶׁהוּקַם) before a worn-down shoresh
-    if (kind !== 'last' && kind !== 'la' && /למי$/.test(pre) && legalPrefix(pre.slice(0, -2), 'מ')) {
+    if (kind !== 'last' && kind !== 'la' && /למי$/.test(pre) && legalPrefix(pre.slice(0, -2), 'מ') && prefixMarksOk(cons, k - 2, segs)) {
       if (!end && common) return [k, k + 1];
       continue;
     }
-    if (kind === 'mid' && /הו$/.test(pre) && legalPrefix(pre.slice(0, -2), 'ה')) {
+    // (the passive's ה only in the past and participle: יְהוֹאָשׁ is no future form)
+    if (kind === 'mid' && /הו$/.test(pre) && legalPrefix(pre.slice(0, -2), 'ה') && !/[איתנ]/.test(pre.slice(0, -2))
+      && prefixMarksOk(cons, k - 2, segs)) {
       if (!common) continue;
       if (['', 'ו', 'ה'].includes(end)) return [k, k + 1];
       continue;
     }
-    if (!legalPrefix(pre, v[0])) continue;
+    if (!legalPrefix(pre, v[0]) || !prefixMarksOk(cons, k, segs)) continue;
     // A first-letter stub stands bare only as a command or infinitive (שֵׁב, וְתֵן, שֶׁבֶת): not after ש or ה
     const bare = kind === 'first' && lastPre && lastPre !== 'ו' ? null : ends.bare;
     const list = lastPre && 'יתנ'.includes(lastPre) ? ends.verb : lastPre && 'בכלמ'.includes(lastPre) ? ends.prep
       : !lastPre || 'ושה'.includes(lastPre) ? bare : null;   // not after א (אָבוּהַ) or ד (דְּשַׁבָּת)
     if (!list || !list.includes(end)) continue;
+    // a future-tense ending must suit its person: ־י only after ת (תָּקוּמִי), ־נָה not after נ (נָקוּם, נֵיקוּמוּ)
+    if ((lastPre === 'נ' && (end === 'י' || end === 'נה')) || (lastPre === 'י' && end === 'י')) continue;
     // …and its infinitive in ־ת only if Tanach has one (לָשֶׁבֶת, לָתֵת — נפל has none: מִשַּׁפֶּלֶת is not נפל)
     if (kind === 'first' && end[0] === 'ת' && formRoots && t) {
       const e = formEntry(t === 'נתנ' ? 'תת' : v + 'ת');   // נתן loses both נ's: תֵּת
@@ -284,7 +311,7 @@ function stubHit(cons, v, kind, t) {
  * Weak-root patterns: ONLY for roots that actually have the relevant weak letter.
  * Strong roots return null immediately. Returns letter indexes into `cons` or null.
  */
-function weakRootHits(cons, t) {
+function weakRootHits(cons, t, segs = null) {
   const cls = weakClasses(t);
   if (!cls.size) return null; // strong root — no dropped-radical variants
   const variants = [];
@@ -296,7 +323,7 @@ function weakRootHits(cons, t) {
   for (const [raw, kind] of variants) {
     const v = normRoot(raw); // cons is always final-normalized
     if (v.length < 2) continue;
-    const hit = v.length === 2 ? stubHit(cons, v, kind, t) : rootHitsHeuristic(cons, v, /*allowWeak*/ false);
+    const hit = v.length === 2 ? stubHit(cons, v, kind, t, segs) : rootHitsHeuristic(cons, v, /*allowWeak*/ false, segs);
     if (hit) return hit;
   }
   return null;
@@ -311,13 +338,13 @@ const HITP_INFIX = { 'ש': 'ת', 'ס': 'ת', 'צ': 'ט', 'ז': 'ד' };
  * Extra letters before / after the root must be weak (preformatives, endings); inside the root only
  * plene ו/י or hitpael's swapped ת. → { idx, sc } (lower sc = fewer affixes / extras) or null.
  */
-function heurMatch(cons, t) {
+function heurMatch(cons, t, segs = null, own = true) {
   const n = cons.length, L = t.length;
   // Quick reject: target letters must appear in order somewhere
   { let j = 0; for (let i = 0; i < n && j < L; i++) if (cons[i] === t[j]) j++; if (j < L) return null; }
   let best = null, bs = 1e9;
   for (let p = 0; p <= 3 && p < n; p++) {
-    if (!legalPrefix(cons.slice(0, p), cons[p])) continue;
+    if (!legalPrefix(cons.slice(0, p), cons[p]) || !prefixMarksOk(cons, p, segs)) continue;
     for (let s = 0; s <= 5 && n - s - p >= 2; s++) {
       if (!SUF.has(cons.slice(n - s))) continue;
       const stem = cons.slice(p, n - s);
@@ -335,6 +362,11 @@ function heurMatch(cons, t) {
         for (let i = 0; i < stem.length; i++) {
           if (idx.includes(i)) continue;
           const c = stem[i];
+          // a plene ו / י (inside the shoresh, or the ו of הוּקַם before it) is a vowel letter: with a vowel of its
+          // own it is a consonant, another word's (אִוֶּלֶת is not אלה, לְיִשְׂרָאֵל not ל + י + שרה) — but right
+          // before a ל"ה shoresh's last letter (רְאִיָּה, עֶרְוָה, עֲלִיַּת)
+          if ((c === 'ו' || c === 'י') && i < last && !(i === last - 1 && 'התא'.includes(t[L - 1]))
+            && !isMater(cons, segs, p + i)) return;
           if (i > first && i < last) {
             // ו anywhere (שׁוֹמֵר, כָּתוּב); י after the second letter (פָּקִיד), or right after the first as the
             // later plene spelling of a short i (קִידֵּשׁ, טִיהֵר, דִּיבּוּר)
@@ -350,6 +382,9 @@ function heurMatch(cons, t) {
             // no ה right after a future-tense letter (אַהַהִיא)
             const prev = i ? stem[i - 1] : cons[p - 1] || '';
             if (c === 'ו' && !(prev && 'המתינא'.includes(prev))) return;
+            // …and, as the hofal's וּ, never with a hollow shoresh's own middle ו / י still there (הוּקַם, not
+            // הוּקוּם: מוּמִין "blemishes" is not מִין) — Aramaic's אוֹ / מוֹ can be (לְאוֹקוֹמֵי, מוֹקֵים)
+            if (c === 'ו' && own && L === 3 && 'וי'.includes(t[1]) && t[2] !== 'ה' && segs && (segs[p + i] || '').includes('\u05BC')) return;
             if ((c === 'י' || c === 'א') && !i && prev && 'בכלמה'.includes(prev)
               && !(c === 'י' && (prev === 'ל' || prev === 'מ')) && !(c === 'א' && prev === 'ל')) return;
             if (c === 'ה' && prev && 'איתנ'.includes(prev)) return;
@@ -374,6 +409,8 @@ function heurMatch(cons, t) {
   return best && bs <= MAX_SCORE ? { idx: best, sc: bs } : null;
 }
 
+/** Shorashim with a later shafel form (a ש before the shoresh: שִׁעְבֵּד, שִׁכְלֵל). */
+const SHAFEL = new Set(['עבד', 'כלל']);
 /** Weak roots spelled with the weak letter CHANGED rather than dropped: פ"י with ו (הוֹלִיד,
  *  תּוֹלְדוֹת), ע"ו with י (הֵקִים, הֵבִיא), ל"ה with י or ת (בָּנִיתִי, לִבְנוֹת). `keep` = the letters that
  *  are the root's own (the ו of פ"י is; the hifil י and the ending י/ת are not). */
@@ -386,6 +423,9 @@ function weakSpellings(t) {
   if (b === 'י' && c !== 'ה') out.push({ v: a + 'ו' + c, keep: [0, 2] });
   // הלך makes its causative like a פ"י root (הוֹלִיךְ, מוֹלִיכִין)
   if (t === 'הלכ') out.push({ v: 'ולכ', keep: [0, 1, 2], ok: (cons, idx) => idx[0] > 0 && 'המתניא'.includes(cons[idx[0] - 1]) });
+  // the later Hebrew / Aramaic shafel: a ש before the shoresh that is no "that" (שִׁעְבּוּד, מִשְׁתַּעְבֵּד,
+  // מִמְּשַׁעְבְּדֵי, שִׁכְלֵל) — only for these shorashim, as a ש + shoresh is mostly some other word
+  if (SHAFEL.has(t)) out.push({ v: 'ש' + t, keep: [1, 2, 3] }, { v: 'שי' + t, keep: [2, 3, 4] });
   if (c === 'ה') {
     // a future-tense letter right before the shoresh (not the infinitive's מִי: לְמִיתְנָא)
     const future = (cons, k) => k > 0 && 'איתנ'.includes(cons[k - 1]) && cons[k - 2] !== 'מ';
@@ -407,17 +447,17 @@ function weakSpellings(t) {
 }
 
 /** Letter-pattern guess for spellings the Tanach index does not know. Letter indexes or null. */
-function rootHitsHeuristic(cons, t, allowWeak = true) {
+function rootHitsHeuristic(cons, t, allowWeak = true, segs = null) {
   t = normRoot(t);
   const n = cons.length, L = t.length;
   if (L < 2 || L > 5 || n < 2) return null;
-  let best = heurMatch(cons, t);
+  let best = heurMatch(cons, t, segs);
   if (allowWeak) for (const w of weakSpellings(t)) {
-    const m = heurMatch(cons, w.v);
+    const m = heurMatch(cons, w.v, segs, false);
     if (m && (!w.ok || w.ok(cons, m.idx)) && (!best || m.sc + 1 < best.sc)) best = { idx: w.keep.map(k => m.idx[k]), sc: m.sc + 1 };
   }
   if (best) return best.idx;
-  return allowWeak ? weakRootHits(cons, t) : null;
+  return allowWeak ? weakRootHits(cons, t, segs) : null;
 }
 
 // ── Exact form→root index (from Root-Binyan Examples) ─────────────────────
@@ -532,9 +572,9 @@ let STEM_VETO_WEAK = 50;   // … or this often, against a guess that lights par
  *  root's own: אוֹמְרִים is not א + וּמִרְיָם), or with ־ים for ־ין (אוֹמְרִין), where ים is an ending there
  *  (not יָקִים "he will raise" for מַדְלִיקִין) and no more common word lies under one more prefix
  *  (שֶׁ + בֵּין, not שָׁבִין). Fewest prefixes first. → { e, p, plural } or null */
-function stemEntry(cons) {
+function stemEntry(cons, segs = null) {
   const ok = e => e && e.n >= STEM_MIN;
-  const legal = p => !p || (!/[איתנ]/.test(cons.slice(0, p)) && legalPrefix(cons.slice(0, p), cons[p]));
+  const legal = p => !p || (!/[איתנ]/.test(cons.slice(0, p)) && legalPrefix(cons.slice(0, p), cons[p]) && prefixMarksOk(cons, p, segs));
   const exact = p => p && p < cons.length - 1 && legal(p) ? formEntry(cons.slice(p)) : null;
   for (let p = 0; p <= 3 && p < cons.length - 1; p++) {
     if (!legal(p)) continue;
@@ -549,14 +589,21 @@ function stemEntry(cons) {
   }
   return null;
 }
+/** The letter-pattern guess, with the word's own vowels when it is pointed. */
+const guess = (cons, t, vk) => rootHitsHeuristic(cons, t, true, segsOf(vk));
 /** Can the letters a Tanach stem has before its shoresh follow the prefixes taken off the word? Not a ו
  *  (מוֹשָׁבָה is not מִ + וְשָׁבָה), nor a future-tense י / א after a preposition or ה (לִישָּׁנָא is not
  *  לְ + יִשְׁנָא) — but the Mishnah's infinitive is (לִיתֵּן, לִישָּׂא, לֵילֵךְ: the shoresh lost its first letter). */
-function stemJoinOk(pref, pre, lostFirst) {
+function stemJoinOk(pref, pre, lostFirst, segs = null) {
   if (!pre) return true;
   const a = pre[0], b = pref.slice(-1);
   if (a === 'ו') return false;
   if ((a === 'י' || a === 'א') && 'בכלמה'.includes(b)) return a === 'י' && b === 'ל' && lostFirst;
+  // the stem's own preposition must be able to follow them: מִ + לָּבֹא is a word, בְּ + בֹא is not (Rashi's
+  // בבבא is "in Bava …"). Later Hebrew stacks כְּ before ב and ל (כְּבִמְקוֹם, כִּלְאַחַר יָד) — but a pointed כ before
+  // ל needs the hiriq of כִּלְ (כַּלְבָּא "dog" is not כְּ + לָבֹא)
+  if ('בכל'.includes(a) && !legalPrefix(pref + a)
+    && !(b === 'כ' && (a === 'ב' || (a === 'ל' && (!segs || (segs[pref.length - 1] || '').includes('\u05B4')))))) return false;
   return true;
 }
 /** Later words left unlit, which the Tanach index or the letter rules would misread: הִלְכָּךְ "therefore"
@@ -564,6 +611,24 @@ function stemJoinOk(pref, pre, lostFirst) {
  *  הֲדָדֵי "each other", וְאִילּוּ "whereas". */
 const LATER_NO_ROOT = new Set(['הלככ', 'הילככ', 'והלככ', 'והילככ', 'דהלככ', 'שלו', 'ושלו', 'משלו', 'מתני',
   'הדדי', 'להדדי', 'מהדדי', 'בהדדי', 'אהדדי', 'ואילו']);
+/** Later words that Tanach spells alike but means otherwise: their own shoresh and letters, when `is` says the
+ *  word is the later one (from its letters' marks, null when unpointed). Aramaic שְׁנָא "differs" (מַאי שְׁנָא) is
+ *  שׁנה, as the dictionary lists Aramaic שָׁנָא — not שָׂנֵא "hated" (sin dot) or שֵׁנָא "sleep"; the Mishnah's
+ *  מָחוּל "forgiven" is מחל — not מָחוֹל "dance" or מֵחוֹל "than sand" (unpointed, the Tanach reading stands). */
+const LATER_ROOT = new Map([
+  ['שנא', { root: 'שנה', idx: [0, 1, 2], is: segs => !segs || !/[\u05B5\u05C2]/.test(segs[0]) }],
+  ['מחול', { root: 'מחל', idx: [0, 1, 3], is: segs => !!segs && (segs[2] || '').includes('\u05BC') }],
+  // רְאָיָה "proof" / רְאִיָּה "seeing" are ראה (Tanach has the spelling only as the name רְאָיָה); Aramaic דָּמֵי
+  // "is like" is דמה (not דְּמֵי "blood of")
+  ['ראיה', { root: 'ראה', idx: [0, 1], is: () => true }],
+  ['דמי', { root: 'דמה', idx: [0, 1], is: segs => !!segs && segs[0].includes('\u05B8') && (segs[1] || '').includes('\u05B5') }],
+  // the Mishnah's שׁוֹבָךְ "dovecote" is שׂבך (not שׁוּבְךָ "your return"); עַל גַּבָּהּ "on its back" is גבב (not
+  // גָּבַהּ "was high")
+  ['שובכ', { root: 'שבכ', idx: [0, 2, 3], is: segs => !segs || (segs[1] || '').includes('\u05B9') }],
+  ['גבה', { root: 'גבב', idx: [0, 1], is: segs => !!segs && (segs[0] || '').includes('\u05B7') && /[\u05B7\u05B8]/.test(segs[1] || '') }],
+  // Aramaic כַּלְבָּא "dog" (unpointed too: not כְּ + לָבֹא)
+  ['כלבא', { root: 'כלב', idx: [0, 1, 2], is: () => true }],
+]);
 
 /**
  * Primary entry point. Returns letter indexes into `cons` for highlighting, or null.
@@ -601,6 +666,8 @@ function entryFor(e, vk) {
 }
 /** Is vk the vowel pattern of a pointed word? (An unpointed word's is only dots.) */
 const pointedKey = vk => !!vk && /[^.]/.test(vk);
+/** Each letter's marks, for a word pointed with vowels (not just shin / sin dots); else null. */
+const segsOf = vk => vk && /[\u05B0-\u05BB]/.test(vk) ? vk.split('.') : null;
 let VOWEL_NEAR = true;
 /** The counts of a spelling's words pointed as vk — or, for a pointing Tanach does not have (another edition,
  *  a later word: בְּשַׁבָּת), of the pointings nearest to it (fewest letters pointed differently), unless
@@ -628,31 +695,51 @@ function vowelLayer(e, vk) {
 }
 function rootHitsCore(cons, t, vk) {
   if (LATER_NO_ROOT.has(cons)) return null;
+  const later = LATER_ROOT.get(cons);
+  if (later && later.is(pointedKey(vk) ? vk.split('.') : null)) return t === later.root ? later.idx : null;
   if (formRoots) {
     const e = formEntry(cons);
     if (e) { const r = entryHit(e, vk, cons, t, 0); if (r !== undefined) return r; }
     else if (STEM_LOOKUP) {
       // Not a Tanach spelling — but maybe one under later prefixes (שֶׁנֶּאֱמַר, מִשֶּׁיָּצָא, דְּקָאָמַר) or with
       // the later plural ־ין for ־ים (אוֹמְרִין)
-      const st = stemEntry(cons);
+      const st = stemEntry(cons, segsOf(vk));   // (its prefixes judged by their vowels too)
       if (st) {
         const svk = vk && vk.split('.').slice(st.p).join('.');
         let r = entryHit(st.e, svk, cons, t, st.p);
         if (r && st.plural && r.includes(cons.length - 1)) r = null;   // its מ is this shoresh's own, not ־ים
-        if (r && r.length && !stemJoinOk(cons.slice(0, st.p), cons.slice(st.p, r[0]), cons[r[0]] !== t[0])) {
-          return rootHitsHeuristic(cons, t, true);   // not that word after all
+        const segs = segsOf(vk);
+        if (r && r.length && !stemJoinOk(cons.slice(0, st.p), cons.slice(st.p, r[0]), cons[r[0]] !== t[0], segs)) {
+          return guess(cons, t, vk);   // not that word after all
+        }
+        // nor when the Tanach word could not stand after these prefixes with any of its shorashim (לְמֵיקַם "to
+        // stand" is not לְמִ + יִקֹּם "will avenge"; מְיוּשֶּׁבֶת is מְ + יוֹשֶׁבֶת, whose י is ישב's own)
+        const d = entryFor(st.e, svk).d, pref = cons.slice(0, st.p);
+        const joins = ([k, h]) => {
+          if (!h.idx.length) return true;
+          let pre = cons.slice(st.p, st.p + h.idx[0]);
+          const own = pre.lastIndexOf(k[0]);
+          if (own >= 0) pre = pre.slice(0, own);
+          return stemJoinOk(pref, pre, own < 0 && cons[st.p + h.idx[0]] !== k[0], segs);
+        };
+        if (r === null && d.r.size && ![...d.r].some(joins)) {
+          // …and then a guess that keeps these prefixes, and the Tanach word's own letters before its shoresh, as
+          // prefixes (לְמֵיקַם is קום), not one that reads them into another shoresh (לְמִיתַּן "to give" is not
+          // ל + מִית + ן, מוֹצְאָן "finds them" not מ + וצא + ן): that one meets the veto below
+          const g = guess(cons, t, vk);
+          if (!g || g[0] >= st.p + Math.min(...[...d.r.values()].map(h => h.idx[0]))) return g;
         }
         if (r) return r;
         // A common Tanach word without this shoresh: believe it over a guess that keeps its prefixes as
         // prefixes, and (when very common) over one that lights only part of the shoresh (כְּשֶׁ + אַתָּה, not
         // נשא; שֶׁ + בֵּין, not שוב) — but not over a whole shoresh read in them (כַּפָּרָה is כפר, not כְּ + פָּרָה)
-        const g = rootHitsHeuristic(cons, t, true);
+        const g = guess(cons, t, vk);
         // (a word pointed like the Tanach one is that word, however rare: וּבְשַׁבָּת is not ישב)
         const veto = entryFor(st.e, svk).voweled ? STEM_MIN : STEM_VETO;
         return g && !(r === null && (st.e.n >= veto && g[0] >= st.p || st.e.n >= STEM_VETO_WEAK && g.length < t.length)) ? g : null;
       }
     }
-    return rootHitsHeuristic(cons, t, true);
+    return guess(cons, t, vk);
   }
   // No form-roots.json: the old example index (Root-Binyan Examples CSV), then the guess
   const roots = formRootIndex.get(cons);
