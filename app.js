@@ -65,6 +65,9 @@ const LONG = new Set(['tsere', 'kamatz', 'holam']); // kamatz_katan is short, so
 const FINAL = { 'ך': 'כ', 'ם': 'מ', 'ן': 'נ', 'ף': 'פ', 'ץ': 'צ' };
 /** When true, clusterKeys splits kamatz → kamatz / kamatz_katan via the closed-syllable heuristic. */
 let useAdvancedNikud = false;
+/** When true, clusterSpans adds the layers for a column whose vowels come from a second font
+ *  (the Niqqud font): a letter class, and the vowel font's letter to paint over. */
+let useNkFont = false;
 const normRoot = s => [...s].map(c => FINAL[c] || c).join('');
 // U+034F (combining grapheme joiner) sits inside words in this Tanach text: the hidden ִ of
 // יְרוּשָׁלַ͏ִם, the double vowels of the Aseret HaDibrot. It is part of the word, not a break.
@@ -779,7 +782,7 @@ function highlightIndexesLoose(cons, t) {
 const _wordCache = new Map();
 const WORD_CACHE_MAX = 80000;
 function wordHTML(word) {
-  const cacheKey = (useAdvancedNikud ? '1|' : '0|') + word;
+  const cacheKey = (useAdvancedNikud ? '1' : '0') + (useNkFont ? 'f|' : '|') + word;
   let h = _wordCache.get(cacheKey);
   if (h !== undefined) return h;
   h = wordHTMLRaw(word);
@@ -810,12 +813,18 @@ function clusterSpans(word) {
     //   .top-nv   letter + tropes + shin/sin (no vowels) — ink top for Niqqud-only
     //   .top-nt   letter + vowels + shin/sin (no tropes) — ink top for Trope marks-only
     // CSS picks which top layer is visible; block/word modes hide both.
+    // With a Niqqud font (useNkFont), .top-nt is drawn in that font as the vowel layer and
+    //   .nk-knock  its letter + shin/sin dot + rafe, painted over in the page colour,
+    // so only the vowels show under the letter of the column's own font (.top-nv).
     const slice = c.b + c.marks.join('');
     let topNv = c.b; // no vowels
     let topNt = c.b; // no tropes
+    let knock = c.b; // the Niqqud font's letter, without its vowels
     for (const m of c.marks) {
-      if (TROPE_RE.test(m) || m === '\u05C1' || m === '\u05C2' || m === '\u05BF') topNv += m;
+      const ink = m === '\u05C1' || m === '\u05C2' || m === '\u05BF';
+      if (TROPE_RE.test(m) || ink) topNv += m;
       if (!TROPE_RE.test(m)) topNt += m;
+      if (ink) knock += m;
     }
     const tpClass = tropKeys.length ? ' tp' + tropKeys.map(k => ' tp-' + k).join('') : '';
     const keyClass = c.key ? ' k-' + c.key : '';
@@ -825,10 +834,15 @@ function clusterSpans(word) {
     if (!needOb) {
       return `<span class="c${keyClass}${tpClass}">${slice}</span>`;
     }
-    return `<span class="c ob${keyClass}${tpClass}">` +
+    // l0–l26 = א–ת, so each letter of the Niqqud font can be fitted to the column font's letter.
+    // The layers are in paint order (the ink letter last), which the Niqqud font relies on.
+    const lc = c.b.charCodeAt(0) - 0x5D0;
+    const letterClass = useNkFont && lc >= 0 && lc <= 26 ? ' l' + lc : '';
+    return `<span class="c ob${keyClass}${tpClass}${letterClass}">` +
       `<span class="nk-full">${slice}</span>` +
-      `<span class="top top-nv" aria-hidden="true">${topNv}</span>` +
       `<span class="top top-nt" aria-hidden="true">${topNt}</span>` +
+      (useNkFont ? `<span class="top nk-knock" aria-hidden="true">${knock}</span>` : '') +
+      `<span class="top top-nv" aria-hidden="true">${topNv}</span>` +
       `</span>`;
   });
   return { cl, spans, wordTropes };
@@ -837,7 +851,7 @@ function clusterSpans(word) {
 const _textHtmlCache = new Map();
 const TEXT_HTML_CACHE_MAX = 4000;
 function textHTML(t) {
-  const key = (useAdvancedNikud ? '1|' : '0|') + t;
+  const key = (useAdvancedNikud ? '1' : '0') + (useNkFont ? 'f|' : '|') + t;
   let hit = _textHtmlCache.get(key);
   if (hit !== undefined) return hit;
   let out = '', last = 0;
@@ -1204,7 +1218,8 @@ const newProfile = () => ({
   // Opacity is per mode everywhere:
   //   block / whole-word / underline  → op    (default 50%)
   //   marks-only / letters            → *Op   (default 100%)
-  nk: { on: true, mode: 'block', op: 50, charOp: 100, advanced: false,
+  // font: the Niqqud font ('' = the vowels come from the Hebrew font, like the letters)
+  nk: { on: true, mode: 'block', op: 50, charOp: 100, advanced: false, font: '',
         keys: Object.fromEntries(NIKUD.map(n => [n.k, { on: true, color: n.c }])) },
   // Shoresh: underline (barOp) 100%, whole-word (op) 50%, letters (charOp) 100%
   sh: { on: false, mode: 'word', op: 50, barOp: 100, charOp: 100, color: '#e8b840', root: '' },
@@ -1293,10 +1308,88 @@ function panel(strip, pnl, chev) {
   $(strip).onclick = () => { const o = $(pnl).classList.toggle('open'); $(chev).textContent = o ? '▲' : '▼'; };
 }
 
+/* ───────── Niqqud font: the vowels from a second font ───────── */
+/** The column's Niqqud font, or '' when its vowels come from its Hebrew font (none chosen, the
+ *  same font, or Letters only). While it is set the vowel-font layers are in the HTML. */
+const nkFontOf = p => (p.content === 'full' && p.nk.font && p.nk.font !== p.font) ? p.nk.font : '';
+const NK_LETTERS = Array.from({ length: 27 }, (_, i) => String.fromCharCode(0x5D0 + i)).join('');  // א–ת
+const _fontMetrics = new Map(), _nkFits = new Map();
+/** A font measured at 100px once it has loaded: its letter height (ink above the baseline, a few
+ *  letters averaged), its line box (ascent + descent, per em), and for each letter א–ת its advance
+ *  and how far its ink reaches from the advance's middle. null while it loads (it is asked to). */
+function fontMetrics(fam) {
+  let m = _fontMetrics.get(fam);
+  if (m) return m;
+  const spec = `100px "${fam}"`;
+  if (!document.fonts.check(spec, NK_LETTERS)) {
+    document.fonts.load(spec, NK_LETTERS).then(() => applyStylesSoon(), () => {});
+    return null;
+  }
+  const cx = fontMetrics.cx || (fontMetrics.cx = document.createElement('canvas').getContext('2d'));
+  cx.font = spec; cx.textAlign = 'center';
+  const adv = [], reach = [];
+  for (const ch of NK_LETTERS) {
+    const t = cx.measureText(ch);
+    adv.push(t.width); reach.push(Math.max(t.actualBoundingBoxLeft, t.actualBoundingBoxRight));
+  }
+  const tall = [...'בדהכמש'].reduce((s, ch) => s + cx.measureText(ch).actualBoundingBoxAscent, 0) / 6;
+  const a = cx.measureText('א');
+  m = { tall: tall || 60, box: (a.fontBoundingBoxAscent + a.fontBoundingBoxDescent) / 100 || 1.2, adv, reach };
+  _fontMetrics.set(fam, m);
+  return m;
+}
+/** How font `b`'s vowels sit on font `a`'s letters: `b` is sized so its letters stand as tall as
+ *  `a`'s (r); per letter, half of `a`'s advance (room) and how far `b`'s ink reaches from the
+ *  middle at that size (reach), per em. null until both fonts have loaded. */
+function nkFit(a, b) {
+  const key = a + '\n' + b;
+  let f = _nkFits.get(key);
+  if (f) return f;
+  const A = fontMetrics(a), B = fontMetrics(b);
+  if (!A || !B) return null;
+  const r = Math.min(1.8, Math.max(0.55, A.tall / B.tall));
+  f = { r, box: A.box, room: A.adv.map(w => w / 200), reach: B.reach.map(w => w * r / 100) };
+  _nkFits.set(key, f);
+  return f;
+}
+/** The fit for a column that shows coloured niqqud from a Niqqud font, else null. */
+const nkFontFit = p => { const nf = p.nk.on && nkFontOf(p); return nf ? nkFit(p.font, nf) : null; };
+
 /* ───────── Styles (scoped per column) ───────── */
 function sideCSS(id, p, prefix) {
   const pre = prefix || `#pane-${id} `;
   let css = '';
+  // Niqqud font (never on the daf): each pointed letter stacks .top-nt (that font's letter +
+  // vowels, coloured), .nk-knock (the same letter, painted over in the page colour) and .top-nv
+  // (this column's letter + tropes + shin/sin dot, ink), painted in that (DOM) order; .nk-full
+  // stays for its width and for selecting text. The vowel font is centred on the letter.
+  const fit = !prefix && nkFontFit(p);
+  if (fit) {
+    const lay = 'font-kerning:none;font-feature-settings:normal;font-variant-ligatures:none;font-synthesis:none;' +
+      'pointer-events:none;-webkit-user-select:none;user-select:none';
+    css += `${pre}.c.ob{display:inline-grid;justify-items:start;align-items:baseline;white-space:nowrap;background:transparent}`;
+    css += `${pre}.c.ob>*{grid-area:1/1}${pre}.c.ob>.nk-full{color:transparent}`;
+    css += `${pre}.c.ob>.top-nv{display:block!important;font-family:var(--hf,'Rubik'),'Arial Hebrew',David,sans-serif!important;` +
+      `font-size:inherit;font-weight:inherit;font-style:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;${lay}}`;
+    css += `${pre}.c.ob>.top-nt,${pre}.c.ob>.nk-knock{display:flex!important;width:0;justify-self:center;justify-content:center;` +
+      `font-family:"${nkFontOf(p)}",'Arial Hebrew',David,sans-serif!important;font-size:${fit.r.toFixed(3)}em;font-weight:inherit;` +
+      `font-style:inherit;line-height:0;letter-spacing:inherit;transform-origin:calc(var(--ls, 0px) / 2) 50%;${lay}}`;
+    css += `${pre}.c.ob>.top-nt{color:inherit}`;
+    css += `${pre}.c.ob>.nk-knock{color:var(--card,#fff);-webkit-text-stroke:.03em var(--card,#fff);paint-order:stroke fill}`;
+    // A vowel-font letter wider than this column's letter would be painted over past it, onto the
+    // letter beside it: narrow it to fit (room: half the letter + the letter spacing, less the
+    // painted-over outline). A transform paints after plain text, so that letter's ink layer gets
+    // one too and still comes last.
+    const em = p.fs * 4 / 3, ls = +p.ls || 0;
+    fit.reach.forEach((reach, i) => {
+      const room = fit.room[i] * em + ls - 0.015 * em, s = room / (reach * em);
+      if (s < 0.97) css += `${pre}.c.ob.l${i}>.top-nt,${pre}.c.ob.l${i}>.nk-knock{transform:scaleX(${Math.max(0.5, s).toFixed(3)})}` +
+        `${pre}.c.ob.l${i}>.top-nv{transform:scale(1)}`;
+    });
+    // A letter whose two vowel-font layers don't line up (verifyOverlays): the whole letter, column font
+    css += `${pre}.c.ob.ob-bad{display:inline}${pre}.c.ob.ob-bad>.top{display:none!important}` +
+      `${pre}.c.ob.ob-bad>.nk-full{display:inline;color:inherit}`;
+  }
   // Shared overlay layer metrics (niqqud-only + trope marks-only)
   const obLayer = `display:block!important;grid-area:1/1;` +
     `font-family:var(--hf,'Rubik'),'Arial Hebrew',David,sans-serif!important;` +
@@ -1308,7 +1401,17 @@ function sideCSS(id, p, prefix) {
   if (p.nk.on && p.content === 'full') NIKUD.forEach(n => {
     const k = p.nk.keys[n.k]; if (!k.on) return;
     const rgba = hexToRgba(k.color, nkOp(p));
-    if (p.nk.mode === 'block') {
+    if (fit && p.nk.mode === 'block') {
+      // Block, Niqqud font: the tint as tall as the text (a band, not the whole grid line), and the
+      // vowel font's letter painted over in the tint as it shows on the page
+      const solid = `color-mix(in srgb, ${k.color} ${nkOp(p)}%, var(--card, #fff))`;
+      css += `${pre}.c.k-${n.k}:not(.ob),${pre}.c.k-${n.k}.ob-bad{background-color:${rgba}}`;
+      css += `${pre}.c.k-${n.k}.ob:not(.ob-bad){background:linear-gradient(${rgba},${rgba}) center/100% ${fit.box.toFixed(3)}em no-repeat}`;
+      css += `${pre}.c.k-${n.k}.ob>.nk-knock{color:${solid};-webkit-text-stroke-color:${solid}}`;
+    } else if (fit) {
+      // Niqqud only, Niqqud font: colour the vowel layer (or the whole letter where there is none)
+      css += `${pre}.c.k-${n.k}.ob>.top-nt,${pre}.c.k-${n.k}:not(.ob),${pre}.c.k-${n.k}.ob-bad>.nk-full{color:${rgba}}`;
+    } else if (p.nk.mode === 'block') {
       // Block: tinted background on the whole letter (Otiyot+ default)
       css += `${pre}.c.k-${n.k}{background-color:${rgba}}`;
       css += `${pre}.c.k-${n.k}.ob{display:inline}`;
@@ -1396,10 +1499,16 @@ function verifyOverlays() {
   const v = $('text-viewer');
   if (!v) return;
   const obs = v.querySelectorAll('.c.ob');
+  // A column with a Niqqud font: its two vowel-font layers (the vowels, and the letter painted
+  // over them) must line up; a font that reshapes the letter when a vowel attaches can't be
+  // painted over cleanly, so that letter falls back to whole-letter colour in the column's font.
+  const nfOn = { R: !!nkFontFit(profiles.R), L: tikkun && !!nkFontFit(profiles.L) };
+  const twoFont = [];
   for (const ob of obs) {
     const pane = ob.closest('.pane');
     const id = pane && pane.id === 'pane-L' ? 'L' : 'R';
     const p = profiles[id];
+    if (pane && nfOn[id]) { twoFont.push(ob); continue; }
     // Active mark-only overlay: niqqud-only uses .top-nv, trope marks-only uses .top-nt
     const nkChar = p && p.nk.on && p.nk.mode === 'char' && p.content === 'full';
     const tpMark = p && p.tp.on && p.tp.mode === 'mark' && p.content === 'full';
@@ -1420,6 +1529,19 @@ function verifyOverlays() {
                 Math.abs(a.top - b.top) > 0.6;
     ob.classList.toggle('ob-bad', bad);
   }
+  // The Niqqud font letters, in three passes (show all, measure all, mark the bad ones) so the
+  // page is laid out once, not once per letter
+  if (!twoFont.length) return;
+  const rng = document.createRange();
+  const textBox = el => { rng.selectNodeContents(el); return rng.getBoundingClientRect(); };
+  twoFont.forEach(ob => ob.classList.remove('ob-bad'));
+  const bad = twoFont.filter(ob => {
+    const vow = ob.querySelector(':scope > .top-nt'), kn = ob.querySelector(':scope > .nk-knock');
+    if (!vow || !kn) return false;
+    const a = textBox(vow), b = textBox(kn);
+    return Math.abs(a.width - b.width) > 0.6 || Math.abs(a.left - b.left) > 0.6 || Math.abs(a.top - b.top) > 0.6;
+  });
+  bad.forEach(ob => ob.classList.add('ob-bad'));
 }
 
 /* ───────── Reading area ───────── */
@@ -1855,6 +1977,7 @@ function updateTanachToolsVisibility() {
   const shoreshRow = $('row-shoresh');
   if (niqqudRow) niqqudRow.classList.remove('dimmed');
   if (shoreshRow) shoreshRow.classList.remove('dimmed');
+  syncNkFontUI();
 }
 
 
@@ -2252,6 +2375,7 @@ function vilnaFontStack(name) {
 async function renderVilnaGemara() {
   const v = $('text-viewer');
   if (!v) return;
+  useNkFont = false;   // the daf keeps one font: no Niqqud font layers in its glyphs
   if (typeof VilnaGemara === 'undefined') {
     toast('Vilna engine not loaded', 'warn');
     return;
@@ -2299,8 +2423,9 @@ async function renderVilnaGemara() {
     },
     letterSpacing: +P().ls || 0,
     niqqud: showVilnaNiqqud,   // Sefaria niqqud + . , on the Gemara (shas_niqqud/)
-    // Colour the daf's niqqud with the same rules/classes as the text view
-    clusterSpans: word => clusterSpans(word).spans,
+    // Colour the daf's niqqud with the same rules/classes as the text view (in one font: the
+    // daf is built after awaits, so the flag is set again here)
+    clusterSpans: word => { useNkFont = false; return clusterSpans(word).spans; },
   };
   // Ensure the chosen face is ready before measuring lines
   try {
@@ -2403,8 +2528,9 @@ function render() {
   // Each unit is a thunk, so HTML for off-screen verses is not even generated until its turn.
   const jobs = ids.map(id => {
     const stam = profiles[id].content === 'stam';
-    // Honour this column's advanced-niqqud setting while generating its HTML
+    // Honour this column's advanced-niqqud and Niqqud font settings while generating its HTML
     useAdvancedNikud = !!(profiles[id].nk && profiles[id].nk.advanced);
+    useNkFont = !!nkFontOf(profiles[id]);
     const pieces = [];
     src.forEach((c, ci) => {
       if (c.label) pieces.push(() => `<div class="ch">${esc(String(c.label))}</div>`);
@@ -2413,6 +2539,7 @@ function render() {
       (c.verses || []).forEach((txt, i) => pieces.push(() => {
         // Re-assert in case another column's job ran in between (chunked)
         useAdvancedNikud = !!(profiles[id].nk && profiles[id].nk.advanced);
+        useNkFont = !!nkFontOf(profiles[id]);
         const vnRaw = verseNums ? verseNums[i] : (i + 1);
         const vn = (corpus === 'tanach' || corpus === 'mishna') ? toGimatria(vnRaw) : vnRaw;
         const body = stam ? cleanVerse(txt).replace(STAM_RE, '') : cleanVerse(txt);
@@ -2701,7 +2828,24 @@ function loadControls() {
   p.ls = Math.round(+p.ls) || 0;
   $('font-picker').value = p.font; $('ls').value = p.ls; $('ls-val').textContent = p.ls + 'px'; $('fs').value = p.fs;
   setSeg('side-seg', side); setSeg('content-seg', p.content);
+  syncNkFontUI();
   applyStyles(); updateCount();
+}
+/** The Niqqud font list (the Hebrew Font list, plus "Same as letters") for the active column;
+ *  greyed out where it can't apply: Letters only, and the Vilna daf. */
+function syncNkFontUI() {
+  const sel = $('nk-font'), src = $('font-picker');
+  if (!sel || !src) return;
+  const p = P(), want = p.nk.font || '';
+  const list = [['', 'Same as letters'], ...[...src.options].map(o => [o.value, o.textContent.replace(/\s*\(Default\)$/, '')])];
+  const key = JSON.stringify(list);
+  if (sel._opts !== key) { sel.replaceChildren(...list.map(([v, t]) => new Option(t, v))); sel._opts = key; }
+  sel.value = want;
+  if (sel.value !== want) sel.value = '';
+  const why = corpus === 'gemara' && showVilna ? 'The Vilna daf keeps one font'
+    : p.content === 'stam' ? 'Letters only has no niqqud' : '';
+  sel.disabled = !!why;
+  sel.title = why || 'Draw the vowels from a second font; the letters keep the Hebrew Font';
 }
 const HL = ['nk', 'sh', 'tp'], HL_SW = { nk: 'nk-on', sh: 'sh-on', tp: 'tp-on' };
 function setHighlight(key, on) {
@@ -3446,6 +3590,7 @@ async function scanFonts(dir) {
       profiles.L.font = dyslex.name;
     }
     $('font-picker').value = P().font;
+    syncNkFontUI();
   }
   setStatus('status-fonts', fonts.length ? `${fonts.length} fonts loaded` + (bad ? `, ${bad} skipped` : '') : 'The bundled fonts could not load', fonts.length > 0);
 }
@@ -3516,6 +3661,7 @@ async function tryAutoFonts() {
         profiles.L.font = dyslex.name;
       }
       sel.value = P().font;
+      syncNkFontUI();
     }
     setStatus('status-fonts', fonts.length ? `${fonts.length} fonts loaded` : 'The bundled fonts could not load', fonts.length > 0);
   }
@@ -3668,6 +3814,8 @@ function init() {
     syncAdvUI(!!P().nk.advanced);
   }
   $('nk-all-on').onclick = () => setAll(true); $('nk-all-off').onclick = () => setAll(false);
+  // Niqqud font: adds or drops the vowel-font layers, so the page is rebuilt
+  if ($('nk-font')) $('nk-font').onchange = e => { P().nk.font = e.target.value; render(); };
   if ($('tp-all-on')) $('tp-all-on').onclick = () => setAllTropes(true);
   if ($('tp-all-off')) $('tp-all-off').onclick = () => setAllTropes(false);
   seg('nk-mode', m => {
@@ -3817,7 +3965,7 @@ function init() {
   // Switching the active column loads that column’s independent settings into the sidebar
   seg('side-seg', m => { side = m; loadControls(); });
   // Content mode (full niqqud vs letters-only) is also per-column
-  seg('content-seg', m => { P().content = m; render(); });
+  seg('content-seg', m => { P().content = m; syncNkFontUI(); render(); });
   $('side-copy').onclick = () => {
     const o = side === 'R' ? 'L' : 'R';
     const c = structuredClone(P());
@@ -3833,6 +3981,21 @@ function init() {
     if (chg) chg.onclick = guard(() => openFolder(k, true));
   });
   window.addEventListener('beforeprint', () => { if (_pendingFlush) _pendingFlush(); });
+  // Copy: a stacked letter (Niqqud only, Trope marks only, a Niqqud font) is a small grid, which
+  // the browser copies as a line of its own; copy the selected text as plain letters instead.
+  const stacked = p => p.content === 'full' &&
+    ((p.nk.on && (p.nk.mode === 'char' || !!nkFontFit(p))) || (p.tp.on && p.tp.mode === 'mark'));
+  document.addEventListener('copy', e => {
+    const v = $('text-viewer'), s = getSelection();
+    if (!v || v.classList.contains('vilna-mode') || !s.rangeCount || s.isCollapsed ||
+      !v.contains(s.getRangeAt(0).commonAncestorContainer)) return;
+    if (!stacked(profiles.R) && !(tikkun && stacked(profiles.L))) return;
+    v.classList.add('copying');      // index.html: the letters laid out inline, as in Block mode
+    const text = s.toString();
+    v.classList.remove('copying');
+    e.clipboardData.setData('text/plain', text);
+    e.preventDefault();
+  });
   // Print title: which sefer / which part, on the paper and as the PDF's file name
   let _docTitle = null;
   window.addEventListener('beforeprint', () => {

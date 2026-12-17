@@ -598,6 +598,12 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
 }
 /* Letter cluster. Niqqud-only mode stacks .nk-full under .top (Otiyot+ overlay). */
 .viewer .c { unicode-bidi: isolate; }
+/* A stacked letter is an inline-grid, and the line may break beside one: keep each word whole */
+.viewer .w { white-space: nowrap; }
+/* While copying (app.js), stacked letters are laid out inline, so they copy as plain letters */
+#text-viewer.copying .pane .c.ob { display: inline !important; }
+#text-viewer.copying .pane .c.ob > .top { display: none !important; }
+#text-viewer.copying .pane .c.ob > .nk-full { display: inline !important; }
 /* Overlay layer is only shown by Niqqud-only mode (dyn CSS); otherwise it must never double the letter */
 .viewer .c.ob > .top { display: none; }
 .viewer .c.ob > .nk-full,
@@ -1801,6 +1807,12 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
             <div>
               <div class="op-top"><span>Opacity</span><span id="nk-op-val">50%</span></div>
               <input type="range" id="nk-op" min="10" max="100" value="50">
+            </div>
+            <div>
+              <div class="op-top"><label for="nk-font">Niqqud font</label></div>
+              <select id="nk-font" title="Draw the vowels from a second font; the letters keep the Hebrew Font">
+                <option value="">Same as letters</option>
+              </select>
             </div>
           </div>
           <div id="nk-rows"></div>
