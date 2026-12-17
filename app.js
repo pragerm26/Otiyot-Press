@@ -1503,12 +1503,20 @@ function verifyOverlays() {
   // over them) must line up; a font that reshapes the letter when a vowel attaches can't be
   // painted over cleanly, so that letter falls back to whole-letter colour in the column's font.
   const nfOn = { R: !!nkFontFit(profiles.R), L: tikkun && !!nkFontFit(profiles.L) };
-  const twoFont = [];
+  const rng = document.createRange();
+  const textBox = el => { rng.selectNodeContents(el); return rng.getBoundingClientRect(); };
+  const elBox = el => el.getBoundingClientRect();
+  // Each letter's two layers to compare: [letter, layer, layer, how to measure them]
+  const checks = [];
   for (const ob of obs) {
     const pane = ob.closest('.pane');
     const id = pane && pane.id === 'pane-L' ? 'L' : 'R';
     const p = profiles[id];
-    if (pane && nfOn[id]) { twoFont.push(ob); continue; }
+    if (pane && nfOn[id]) {
+      const vow = ob.querySelector(':scope > .top-nt'), kn = ob.querySelector(':scope > .nk-knock');
+      if (vow && kn) checks.push([ob, vow, kn, textBox]);
+      continue;
+    }
     // Active mark-only overlay: niqqud-only uses .top-nv, trope marks-only uses .top-nt
     const nkChar = p && p.nk.on && p.nk.mode === 'char' && p.content === 'full';
     const tpMark = p && p.tp.on && p.tp.mode === 'mark' && p.content === 'full';
@@ -1518,30 +1526,18 @@ function verifyOverlays() {
     }
     const nk = ob.querySelector(':scope > .nk-full');
     const top = ob.querySelector(nkChar ? ':scope > .top-nv' : ':scope > .top-nt');
-    if (!nk || !top) continue;
-    const prev = top.style.display;
-    top.style.display = 'block';
-    const a = nk.getBoundingClientRect();
-    const b = top.getBoundingClientRect();
-    top.style.display = prev;
-    const bad = Math.abs(a.width - b.width) > 0.6 ||
-                Math.abs(a.left - b.left) > 0.6 ||
-                Math.abs(a.top - b.top) > 0.6;
-    ob.classList.toggle('ob-bad', bad);
+    if (nk && top) checks.push([ob, nk, top, elBox]);
   }
-  // The Niqqud font letters, in three passes (show all, measure all, mark the bad ones) so the
-  // page is laid out once, not once per letter
-  if (!twoFont.length) return;
-  const rng = document.createRange();
-  const textBox = el => { rng.selectNodeContents(el); return rng.getBoundingClientRect(); };
-  twoFont.forEach(ob => ob.classList.remove('ob-bad'));
-  const bad = twoFont.filter(ob => {
-    const vow = ob.querySelector(':scope > .top-nt'), kn = ob.querySelector(':scope > .nk-knock');
-    if (!vow || !kn) return false;
-    const a = textBox(vow), b = textBox(kn);
+  // Three passes (show every letter's layers, measure them all, then mark the bad ones), so the
+  // page is laid out once, not once per letter: a long print spent ~6 ms a letter here. A letter
+  // whose top layer the styles don't show (no colour for it) has nothing to line up.
+  checks.forEach(([ob]) => ob.classList.remove('ob-bad'));
+  const bad = checks.filter(([, x, y, box]) => {
+    if (!y.getClientRects().length) return false;
+    const a = box(x), b = box(y);
     return Math.abs(a.width - b.width) > 0.6 || Math.abs(a.left - b.left) > 0.6 || Math.abs(a.top - b.top) > 0.6;
   });
-  bad.forEach(ob => ob.classList.add('ob-bad'));
+  bad.forEach(([ob]) => ob.classList.add('ob-bad'));
 }
 
 /* ───────── Reading area ───────── */
