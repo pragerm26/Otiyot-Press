@@ -245,6 +245,18 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
   color: #fff; font-weight: 600;
 }
 .btn.sky:hover { opacity: .9; }
+/* Student profiles */
+.stu-btns { display: flex; gap: 6px; }
+.stu-btns .btn { flex: 1; }
+.btn.sky:disabled { opacity: .45; cursor: not-allowed; }
+.stu-name { display: flex; flex-direction: column; gap: 6px; }
+.stu-name[hidden] { display: none; }
+#stu-status { word-break: normal; font-size: 11px; }
+#stu-status:empty { display: none; }
+.status.warn { color: #8a5a00; font-weight: 500; }
+.stu-more > summary { font-size: 11px; font-weight: 500; color: var(--muted); cursor: pointer; }
+.stu-more > summary:hover { color: var(--ink); }
+.stu-more-body { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 
 /* ── Expandable panels ── */
 .divider { height: 1px; background: var(--border); margin: 0 -12px; }
@@ -1702,6 +1714,46 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
     </div>
 
     <div class="controls">
+<!-- Student profiles: each student's settings, kept in this browser (app.js "Student profiles") -->
+      <div class="row" id="row-student">
+        <div class="row-top">
+          <div class="row-icon i-sky">🎓</div>
+          <div class="row-body">
+            <div class="row-title">Student</div>
+            <div class="row-sub">Each student's settings, saved on this computer</div>
+          </div>
+        </div>
+        <select id="stu-pick" aria-label="Student">
+          <option value="">No students yet</option>
+        </select>
+        <div class="stu-btns">
+          <button type="button" class="btn sky" id="stu-save" disabled>Save</button>
+          <button type="button" class="btn" id="stu-new">+ New student</button>
+        </div>
+        <div class="stu-name" id="stu-name-box" hidden>
+          <input type="text" id="stu-name" maxlength="40" autocomplete="off" placeholder="First name or initials" aria-label="Student name">
+          <div class="stu-btns">
+            <button type="button" class="btn sky" id="stu-name-ok">Add</button>
+            <button type="button" class="btn" id="stu-name-cancel">Cancel</button>
+          </div>
+        </div>
+        <div class="status" id="stu-status" role="status"></div>
+        <details class="stu-more">
+          <summary>More: rename, delete, file</summary>
+          <div class="stu-more-body">
+            <div class="stu-btns">
+              <button type="button" class="btn" id="stu-rename" disabled>Rename</button>
+              <button type="button" class="btn" id="stu-delete" disabled>Delete</button>
+            </div>
+            <div class="stu-btns">
+              <button type="button" class="btn" id="stu-export" disabled title="Save the student list as a file, to use on another computer">Save to a file</button>
+              <button type="button" class="btn" id="stu-import" title="Add the students from a saved list">Load from a file</button>
+            </div>
+            <input type="file" id="stu-file" accept=".json,application/json" hidden>
+          </div>
+        </details>
+      </div>
+
 <!-- Tikkun column picker (shown only in two-column mode) -->
       <div class="row" id="side-card" style="display:none">
         <div class="row-top">

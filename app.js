@@ -1484,6 +1484,7 @@ function applyStyles() {
     d.style.background = k ? k.color : '#ccc';
     d.classList.toggle('off', !k || !k.on || !p.tp.on);
   });
+  studentsChanged();   // remember the settings, and show whether the picked student's are saved
   // After CSS is applied, check overlay alignment (font-dependent) on next frame
   requestAnimationFrame(verifyOverlays);
 }
@@ -3581,10 +3582,7 @@ async function scanFonts(dir) {
     opts += '<option value="David Libre">David Libre</option>';
     opts += others.map(f => `<option value="${esc(f.name)}">${esc(f.label || fontLabel(f.file))}</option>`).join('');
     $('font-picker').innerHTML = opts;
-    if (dyslex && (P().font === 'Rubik' || P().font === DYSLEX_FONT || !fonts.some(f => f.name === P().font))) {
-      profiles.R.font = dyslex.name;
-      profiles.L.font = dyslex.name;
-    }
+    settleFonts(dyslex);
     $('font-picker').value = P().font;
     syncNkFontUI();
   }
@@ -3610,6 +3608,19 @@ function fontLabel(file) {
   return String(file || '').replace(/\.(otf|ttf|woff2?)$/i, '');
 }
 
+/** After the font list is rebuilt: a column whose font isn't on it (the start-up placeholder, or a
+ *  remembered font that is gone) gets Dyslex-Kriyah, and a Niqqud font that is gone goes back to
+ *  "Same as letters". A font the teacher chose stays: before Dec 2026 any font not loaded from a file,
+ *  Rubik included, was reset here, which would undo remembered and student settings. */
+function settleFonts(dyslex) {
+  const have = new Set([...$('font-picker').options].map(o => o.value));
+  let font = false, nk = false;
+  for (const p of [profiles.R, profiles.L]) {
+    if (dyslex && !have.has(p.font)) { p.font = dyslex.name; font = true; }
+    if (p.nk.font && !have.has(p.nk.font)) { p.nk.font = ''; nk = true; }
+  }
+  if (nk) render(); else if (font) applyStylesSoon();
+}
 async function tryAutoFonts() {
   // Filenames match the friendly names on disk under ./fonts/
   const fontFiles = [
@@ -3651,11 +3662,7 @@ async function tryAutoFonts() {
     opts += '<option value="David Libre">David Libre</option>';
       opts += others.map(f => `<option value="${esc(f.name)}">${esc(f.label || fontLabel(f.file))}</option>`).join('');
       sel.innerHTML = opts;
-      // Prefer Dyslex-Kriyah as default when available
-      if (dyslex && (P().font === 'Rubik' || P().font === DYSLEX_FONT || !fonts.some(f => f.name === P().font))) {
-        profiles.R.font = dyslex.name;
-        profiles.L.font = dyslex.name;
-      }
+      settleFonts(dyslex);
       sel.value = P().font;
       syncNkFontUI();
     }
@@ -3777,6 +3784,201 @@ function rootSearch() {
 }
 
 /* ───────── Init ───────── */
+/* ───────── Student profiles: each student's settings, kept in this browser ───────── */
+// A student keeps both columns' settings and whether Tikkun is on. The shoresh being searched belongs
+// to the lesson: it is never saved, and it stays put when you switch students. The settings on screen
+// are also remembered after a reload. Nothing leaves the computer except a file the teacher saves.
+const STU_KEY = 'otiyot-press.students', LAST_KEY = 'otiyot-press.settings';
+const STU_MODES = { content: ['full', 'stam'], 'nk.mode': ['block', 'char'], 'sh.mode': ['word', 'bar', 'char'], 'tp.mode': ['char', 'mark'] };
+let students = [], stuCur = '', stuStore = true, stuReady = false, stuAsking = '';
+let stuTimer = 0, stuNoteText = '', stuNoteOk = true, stuNoteTimer = 0;
+/** Saved settings laid over today's defaults: a missing, unknown or broken value keeps the default, so
+ *  settings from an older version, or a file from another computer, load safely. */
+function fillProfile(def, val, path) {
+  if (def && typeof def === 'object') {
+    const src = val && typeof val === 'object' && !Array.isArray(val) ? val : {}, out = {};
+    for (const k of Object.keys(def)) out[k] = fillProfile(def[k], src[k], path ? path + '.' + k : k);
+    return out;
+  }
+  if (typeof val !== typeof def) return def;
+  if (typeof def === 'number') {
+    if (!isFinite(val)) return def;
+    if (path === 'fs') return Math.min(200, Math.max(6, Math.round(val * 2) / 2));
+    return Math.min(path === 'ls' ? 10 : 100, Math.max(0, Math.round(val)));
+  }
+  if (typeof def !== 'string') return val;                                    // on / off
+  if (STU_MODES[path]) return STU_MODES[path].includes(val) ? val : def;
+  if (path.endsWith('color')) return /^#[0-9a-f]{3,8}$/i.test(val) ? val : def;
+  if (path === 'font' || path === 'nk.font') return /^[\w .()-]{1,80}$/.test(val) || (path === 'nk.font' && !val) ? val : def;
+  return def;                                                                 // sh.root: never kept
+}
+const mergeProfile = saved => fillProfile(newProfile(), saved, '');
+/** The start-up placeholder and the loaded Dyslex-Kriyah face are the same font. */
+const realFont = f => f === DYSLEX_FONT ? ((fonts.find(x => /dyslex/i.test(x.file)) || {}).name || f) : f;
+/** A student's (or the screen's) settings in one tidy form, so two can be compared. */
+function stuForm(s) {
+  const col = p => { const c = mergeProfile(p); c.font = realFont(c.font); c.nk.font = realFont(c.nk.font); return c; };
+  return { R: col(s.R), L: col(s.L), tikkun: s.tikkun === true };
+}
+const stuSnap = () => stuForm({ R: profiles.R, L: profiles.L, tikkun });
+const stuFind = id => students.find(s => s.id === id);
+const stuName = () => (stuFind(stuCur) || {}).name || '';
+const stuId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const stuDirty = s => JSON.stringify(stuSnap()) !== JSON.stringify(stuForm(s));
+/** A sentence that ends in a name: no second full stop after "Dina R." */
+const stuDot = t => /[.!?]$/.test(t) ? t : t + '.';
+const stuCleanName = n => typeof n === 'string' ? n.replace(/\s+/g, ' ').trim().slice(0, 40) : '';
+function stuRead(key) { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; } }
+function stuWrite(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); stuStore = true; } catch (e) { stuStore = false; } }
+const stuSaveList = () => stuWrite(STU_KEY, { v: 1, list: students });
+/** Put saved settings on screen: both columns and Tikkun. The shoresh being searched stays. */
+function stuApply(s, draw = true) {
+  const f = stuForm(s);
+  for (const id of ['R', 'L']) { f[id].sh.root = profiles[id].sh.root; profiles[id] = f[id]; }
+  tikkun = f.tikkun;
+  if (!tikkun) side = 'R';
+  $('side-card').style.display = tikkun ? '' : 'none';
+  $('btn-tikkun').setAttribute('aria-pressed', String(tikkun));
+  _wordCache.clear(); _textHtmlCache.clear();
+  if (draw) { updateTanachToolsVisibility(); loadControls(); render(); }
+}
+/** After every settings change (applyStyles): remember the screen's settings, refresh the Save state. */
+function studentsChanged() { clearTimeout(stuTimer); stuTimer = setTimeout(stuRemember, 300); }
+function stuRemember() {
+  clearTimeout(stuTimer); stuTimer = 0;
+  if (!stuReady) return;
+  stuWrite(LAST_KEY, { v: 1, ...stuSnap(), student: stuCur || null });
+  stuStatus();
+}
+function stuNote(text, ok = true) {
+  stuNoteText = text; stuNoteOk = ok;
+  clearTimeout(stuNoteTimer);
+  stuNoteTimer = setTimeout(() => { stuNoteText = ''; stuStatus(); }, 6000);
+  stuStatus();
+}
+function stuStatus() {
+  const s = stuFind(stuCur), dirty = !!s && stuDirty(s), st = $('stu-status');
+  $('stu-save').disabled = !dirty;
+  $('stu-save').title = !s ? 'Pick a student, or add a new one' : dirty ? `Keep these settings for ${s.name}` : 'Already saved';
+  $('stu-rename').disabled = $('stu-delete').disabled = !s;
+  $('stu-export').disabled = !students.length;
+  let text = '', cls = '';
+  if (stuNoteText && (!stuNoteOk || !dirty)) { text = stuNoteText; cls = stuNoteOk ? 'ok' : 'warn'; }
+  else if (!stuStore) { text = 'This browser is not letting the app save. Settings last until the page closes.'; cls = 'warn'; }
+  else if (s) { text = dirty ? stuDot(`Changed. Click Save to keep this for ${s.name}`) : `✓ Saved for ${s.name}`; cls = dirty ? 'warn' : 'ok'; }
+  st.textContent = text; st.className = 'status' + (cls ? ' ' + cls : '');
+}
+function stuFill() {
+  students.sort((a, b) => a.name.localeCompare(b.name));
+  const pick = $('stu-pick');
+  pick.replaceChildren(new Option(students.length ? 'No student' : 'No students yet', ''), ...students.map(s => new Option(s.name, s.id)));
+  if (!stuFind(stuCur)) stuCur = '';
+  pick.value = stuCur;
+}
+/** Before leaving a student: offer to keep their unsaved changes. */
+function stuLeave() {
+  const s = stuFind(stuCur);
+  if (s && stuDirty(s) && confirm(`${s.name}'s settings have changed.\n\nSave them before switching?\nOK = save, Cancel = don't save`)) {
+    Object.assign(s, stuSnap()); stuSaveList();
+  }
+}
+function stuAsk(kind) {
+  if (kind === 'rename' && !stuFind(stuCur)) return;
+  stuAsking = kind;
+  $('stu-name-box').hidden = false;
+  $('stu-name').value = kind === 'rename' ? stuName() : '';
+  $('stu-name-ok').textContent = kind === 'rename' ? 'Rename' : 'Add';
+  $('stu-name').focus();
+}
+function stuAskEnd(ok) {
+  if (ok) {
+    const name = stuCleanName($('stu-name').value);
+    if (!name) { stuNote('Type a name first.', false); $('stu-name').focus(); return; }
+    const twin = students.find(x => x.name.toLowerCase() === name.toLowerCase() && !(stuAsking === 'rename' && x.id === stuCur));
+    if (twin) { stuNote(stuDot(`There is already a student called ${twin.name}`), false); $('stu-name').focus(); return; }
+    if (stuAsking === 'rename') stuFind(stuCur).name = name;
+    else { const s = { id: stuId(), name, ...stuSnap() }; students.push(s); stuCur = s.id; }
+    stuSaveList(); stuFill(); stuRemember();
+    stuNote(stuAsking === 'rename' ? stuDot(`Renamed to ${name}`) : `Added ${name} with the settings on screen.`);
+  }
+  stuAsking = ''; $('stu-name-box').hidden = true;
+}
+function stuDelete() {
+  const s = stuFind(stuCur); if (!s) return;
+  if (!confirm(`Delete ${s.name}?\n\nTheir saved settings will be gone. The page stays as it is.`)) return;
+  students = students.filter(x => x !== s); stuCur = '';
+  stuSaveList(); stuFill(); stuRemember(); stuNote(stuDot(`Deleted ${s.name}`));
+}
+/** The student list as a file, to move it to another computer or give it to another teacher. */
+function stuExport() {
+  if (!students.length) return;
+  const data = { app: 'Otiyot+ Press', kind: 'students', v: 1, students: students.map(({ name, R, L, tikkun }) => ({ name, R, L, tikkun })) };
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = 'Otiyot Press students.json';
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  const n = students.length;
+  stuNote(`Saving ${n} student${n > 1 ? 's' : ''} as "Otiyot Press students.json".`);
+}
+/** Adds the file's students; one with a name already here replaces that student's settings. */
+async function stuImport(file) {
+  let j = null;
+  try { j = JSON.parse(await file.text()); } catch (e) { /* not a student list */ }
+  const list = Array.isArray(j) ? j : j && Array.isArray(j.students) ? j.students : null;
+  let added = 0, replaced = 0, cur = false;
+  for (const x of list || []) {
+    const name = stuCleanName(x && x.name);
+    if (!name) continue;
+    const set = stuForm(x), old = students.find(s => s.name.toLowerCase() === name.toLowerCase());
+    if (old) { Object.assign(old, set); replaced++; cur = cur || old.id === stuCur; }
+    else { students.push({ id: stuId(), name, ...set }); added++; }
+  }
+  if (!added && !replaced) { stuNote(list ? 'No students found in that file.' : 'That file is not a student list.', false); return; }
+  stuSaveList(); stuFill();
+  if (cur) stuApply(stuFind(stuCur));
+  stuRemember();
+  const n = added + replaced;
+  stuNote(`Loaded ${n} student${n > 1 ? 's' : ''}` + (replaced ? ` (${replaced} already here, now updated)` : '') + '.');
+}
+function initStudents() {
+  if (!$('stu-pick')) return;
+  try { localStorage.setItem(LAST_KEY + '.test', '1'); localStorage.removeItem(LAST_KEY + '.test'); } catch (e) { stuStore = false; }
+  const saved = stuRead(STU_KEY);
+  students = (saved && Array.isArray(saved.list) ? saved.list : []).filter(s => s && stuCleanName(s.name))
+    .map(s => ({ id: typeof s.id === 'string' && s.id ? s.id : stuId(), name: stuCleanName(s.name), ...stuForm(s) }));
+  const last = stuRead(LAST_KEY);
+  if (last && typeof last === 'object' && last.R) {
+    stuApply(last, false);
+    stuCur = typeof last.student === 'string' ? last.student : '';
+  }
+  stuFill();
+  $('stu-pick').onchange = e => {
+    const next = e.target.value;
+    stuLeave();
+    stuCur = next; stuNoteText = '';
+    const s = stuFind(next);
+    if (s) stuApply(s);
+    stuRemember();
+  };
+  $('stu-save').onclick = () => {
+    const s = stuFind(stuCur); if (!s) return;
+    Object.assign(s, stuSnap()); stuSaveList(); stuNoteText = ''; stuRemember();
+  };
+  $('stu-new').onclick = () => stuAsk('new');
+  $('stu-rename').onclick = () => stuAsk('rename');
+  $('stu-name-ok').onclick = () => stuAskEnd(true);
+  $('stu-name-cancel').onclick = () => stuAskEnd(false);
+  $('stu-name').onkeydown = e => { if (e.key === 'Enter') stuAskEnd(true); else if (e.key === 'Escape') stuAskEnd(false); };
+  $('stu-delete').onclick = stuDelete;
+  $('stu-export').onclick = stuExport;
+  $('stu-import').onclick = () => $('stu-file').click();
+  $('stu-file').onchange = guard(async e => { const f = e.target.files[0]; e.target.value = ''; if (f) await stuImport(f); });
+  addEventListener('pagehide', () => { if (stuTimer) stuRemember(); });
+  stuReady = true;
+  stuStatus();
+}
+
 function init() {
   initPicker();
   panel('nk-strip', 'nk-panel', 'nk-chev'); panel('sh-strip', 'sh-panel', 'sh-chev'); panel('tp-strip', 'tp-panel', 'tp-chev');
@@ -3995,8 +4197,9 @@ function init() {
   // Print title: which sefer / which part, on the paper and as the PDF's file name
   let _docTitle = null;
   window.addEventListener('beforeprint', () => {
-    const lab = printLabel();
-    if (!lab) return;
+    const lab0 = printLabel();
+    if (!lab0) return;
+    const lab = stuName() ? lab0 + ' — ' + stuName() : lab0;   // the picked student, on paper and in the file name
     _docTitle = document.title;
     document.title = lab + ' — Otiyot+ Press';
     const v = $('text-viewer');
@@ -4227,6 +4430,7 @@ function init() {
   if ($('opt-rashi')) $('opt-rashi').checked = showRashi;
   if ($('opt-rashi-en')) $('opt-rashi-en').checked = showRashiEn;
   if ($('opt-tosafot')) $('opt-tosafot').checked = showTosafot;
+  initStudents();   // the student list, and the settings remembered from last time
   updateTanachToolsVisibility(); updateChapterUI();
   loadControls(); render(); autoReconnect();
 }
