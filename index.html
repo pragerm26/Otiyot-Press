@@ -464,6 +464,44 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
   font-size: 10px; color: var(--muted); cursor: pointer; text-decoration: underline;
 }
 .cp-resetall:hover { color: var(--ink); }
+/* Two sides: each setting card names the side it changes; the layout picker */
+.side-chip {
+  display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; vertical-align: 1px;
+  font-size: 9.5px; font-weight: 600; line-height: 1.5; white-space: nowrap;
+  color: #136f99; background: var(--sky-soft);
+}
+.side-chip[hidden] { display: none; }
+.side-label { font-size: 10.5px; font-weight: 500; color: #4f6d8a; margin-bottom: -3px; }
+#side-note { word-break: normal; font-size: 11px; }
+#side-note[hidden] { display: none; }
+.ts-card {
+  width: min(450px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto;
+  background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: 0 10px 30px rgba(13,35,64,.35); padding: 16px;
+}
+.ts-card .cp-title { font-size: 15px; color: var(--navy); }
+.ts-sub { font-size: 11.5px; color: #4f6d8a; margin: -4px 0 12px; }
+.ts-list { display: flex; flex-direction: column; gap: 8px; }
+.ts-opt {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px;
+  font-family: inherit; text-align: left; color: var(--ink); cursor: pointer;
+  background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+  transition: border-color .15s, background-color .15s;
+}
+.ts-opt:hover { border-color: var(--sky); background: rgba(41,171,226,.06); }
+.ts-opt:focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
+.ts-pic { display: flex; gap: 4px; flex-shrink: 0; }
+.ts-pg {
+  width: 72px; height: 46px; display: flex; align-items: center; justify-content: center;
+  font-size: 17px; line-height: 1; color: #111; background: #fff;
+  border: 1px solid var(--border); border-radius: 6px; overflow: hidden; white-space: nowrap;
+}
+.ts-pg [data-nk] { border-radius: 2px; }
+.ts-txt { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ts-name { font-size: 13px; font-weight: 600; color: var(--navy); }
+.ts-desc { font-size: 11px; line-height: 1.45; color: #4f6d8a; }
+.ts-keep { display: block; width: 100%; margin-top: 10px; }
+.ts-keep[hidden] { display: none; }
 
 /* ── Top bar: Tools (narrow screens) · tabs · Search, Tikkun, Print ── */
 .topbar { gap: 10px; padding-right: 16px; }
@@ -687,6 +725,26 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
 .viewer.tikkun { display: grid; grid-template-columns: 1fr 1fr; }
 .viewer.tikkun .pane { padding: 0 24px; }
 .viewer.tikkun .pane + .pane { border-right: 1px solid var(--border); }
+/* Two sides: the side the settings change is framed; each side's name tag stays in view */
+.side-tag { display: none; }
+.viewer.tikkun .pane { padding-bottom: 16px; transition: box-shadow .15s, background-color .15s; }
+.viewer.tikkun .pane.picked { border-radius: 10px; box-shadow: inset 0 0 0 2px var(--sky); background-color: rgba(41,171,226,.035); }
+.viewer.tikkun .pane:not(.picked) { cursor: pointer; }
+.viewer.tikkun .pane:not(.picked):hover { border-radius: 10px; box-shadow: inset 0 0 0 2px rgba(41,171,226,.3); }
+.viewer.tikkun .side-tag {
+  display: block; position: sticky; top: 8px; z-index: 4;
+  width: fit-content; margin: 10px auto 14px; padding: 6px 14px;
+  font: 500 12px/1.3 'Rubik', sans-serif; letter-spacing: 0; direction: ltr; white-space: nowrap;
+  color: var(--ink); background: #fff; border: 1px solid var(--border); border-radius: 999px;
+  box-shadow: 0 1px 4px rgba(13,35,64,.12); cursor: pointer; user-select: none;
+}
+.viewer.tikkun .pane.picked .side-tag { color: #fff; background: #136f99; border-color: #136f99; }
+.viewer.tikkun .side-tag:focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
+.viewer.measuring-pages .side-tag { display: none !important; }
+@media print {
+  .side-tag { display: none !important; }
+  .viewer.tikkun .pane { box-shadow: none !important; background: none !important; border-radius: 0 !important; }
+}
 
 .results { max-height: 160px; overflow-y: auto; font-size: 11.5px; }
 .results div { padding: 5px 7px; border-bottom: 1px solid var(--mist); }
@@ -1754,24 +1812,30 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
         </details>
       </div>
 
-<!-- Tikkun column picker (shown only in two-column mode) -->
+<!-- Two sides (Tikkun): which side the settings below change (shown only when Two sides is on) -->
       <div class="row" id="side-card" style="display:none">
         <div class="row-top">
           <div class="row-icon i-gold">📖</div>
           <div class="row-body">
-            <div class="row-title">Tikkun columns</div>
-            <div class="row-sub">Pick a column, then adjust settings below</div>
+            <div class="row-title">Two sides</div>
+            <div class="row-sub">Click a side of the page, or pick it here</div>
           </div>
         </div>
-        <div class="seg" id="side-seg">
-          <button class="active" data-m="R">Right column</button>
-          <button data-m="L">Left column</button>
+        <div class="side-label" id="side-seg-label">The settings below change</div>
+        <div class="seg" id="side-seg" dir="rtl" role="group" aria-labelledby="side-seg-label">
+          <button class="active" data-m="R">Right side</button>
+          <button data-m="B">Both</button>
+          <button data-m="L">Left side</button>
         </div>
         <div class="seg" id="content-seg">
           <button class="active" data-m="full">Niqqud &amp; trope</button>
           <button data-m="stam">Letters only</button>
         </div>
-        <button class="btn" id="side-copy">Copy settings to other column</button>
+        <div class="status warn" id="side-note" role="status" hidden></div>
+        <div class="stu-btns">
+          <button type="button" class="btn" id="side-copy" title="Make the other side the same as this one (it keeps its Niqqud &amp; trope or Letters only)">Copy to the other side</button>
+          <button type="button" class="btn" id="side-layout" title="Torah reading practice, with and without colour, or two of your own">Pick a layout</button>
+        </div>
       </div>
 
 <!-- Library status kept in DOM for JS, hidden from UI -->
@@ -1997,7 +2061,7 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
       </nav>
       <div class="top-actions">
         <button type="button" class="top-btn" id="btn-tools" aria-pressed="false" title="Find a word or a shoresh in the text"><span class="ti" aria-hidden="true">🔍</span><span class="tl">Search</span></button>
-        <button type="button" class="top-btn" id="btn-tikkun" aria-pressed="false" title="Tikkun: two columns side by side, each with its own settings"><span class="ti" aria-hidden="true">📖</span><span class="tl">Tikkun</span></button>
+        <button type="button" class="top-btn" id="btn-tikkun" aria-pressed="false" title="Two sides: the text twice, side by side, each side with its own settings (like a Tikkun)"><span class="ti" aria-hidden="true">📖</span><span class="tl">Two sides</span></button>
         <button type="button" class="top-btn primary" id="btn-print" title="Print the page, or save it as a PDF"><span class="ti" aria-hidden="true">🖨️</span><span class="tl">Print / PDF</span></button>
       </div>
     </header>
@@ -2126,6 +2190,32 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
       <button class="cp-btn primary" id="cp-apply">Apply</button>
     </div>
     <button class="cp-resetall" id="cp-resetall">Reset all niqqud colours</button>
+  </div>
+</div>
+
+<!-- Two sides: what the two sides are for (app.js "Two sides"). Each picture: right side, then left. -->
+<div class="cp-overlay" id="ts-overlay">
+  <div class="ts-card" role="dialog" aria-modal="true" aria-labelledby="ts-title" aria-describedby="ts-sub">
+    <div class="cp-head">
+      <div class="cp-title" id="ts-title">What are the two sides for?</div>
+      <button type="button" class="cp-close" id="ts-close" aria-label="Close">✕</button>
+    </div>
+    <p class="ts-sub" id="ts-sub">Pick one. You can still change each side after.</p>
+    <div class="ts-list">
+      <button type="button" class="ts-opt" data-k="torah">
+        <span class="ts-pic" dir="rtl" aria-hidden="true"><span class="ts-pg">בְּרֵאשִׁ֖ית</span><span class="ts-pg ts-scroll">בראשית</span></span>
+        <span class="ts-txt"><span class="ts-name">Torah reading practice</span><span class="ts-desc">Like a Tikkun. Right: niqqud and trope. Left: only the letters, as in a Sefer Torah.</span></span>
+      </button>
+      <button type="button" class="ts-opt" data-k="colour">
+        <span class="ts-pic" dir="rtl" aria-hidden="true"><span class="ts-pg"><span data-nk="shva_na">בְּ</span><span data-nk="tsere">רֵ</span>א<span data-nk="hiriq">שִׁ</span>ית</span><span class="ts-pg">בְּרֵאשִׁית</span></span>
+        <span class="ts-txt"><span class="ts-name">With and without colour</span><span class="ts-desc">Right: your colours. Left: the same text with no colour.</span></span>
+      </button>
+      <button type="button" class="ts-opt" data-k="own">
+        <span class="ts-pic" dir="rtl" aria-hidden="true"><span class="ts-pg">בְּרֵאשִׁית</span><span class="ts-pg">בְּרֵאשִׁית</span></span>
+        <span class="ts-txt"><span class="ts-name">Two of my own</span><span class="ts-desc">Both sides start like the page now. Then change each side.</span></span>
+      </button>
+    </div>
+    <button type="button" class="btn ts-keep" id="ts-keep" hidden>Go back to the last two sides</button>
   </div>
 </div>
 

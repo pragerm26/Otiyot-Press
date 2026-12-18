@@ -1226,8 +1226,15 @@ const newProfile = () => ({
   tp: { on: false, mode: 'char', op: 50, markOp: 100, keys: Object.fromEntries(TROPES.map(t => [t.k, { on: true, color: t.c }])) }
 });
 const profiles = { R: newProfile(), L: newProfile() };
-let side = 'R', tikkun = false;
-const P = () => profiles[side];
+let side = 'R', tikkun = false, bothSides = false;
+/** Two sides, "Both": the shown side, where each change is made on the other side too. */
+function bothView(a, b) {
+  return new Proxy(a, {
+    get: (t, k) => { const x = t[k], y = b[k]; return x && typeof x === 'object' && y && typeof y === 'object' ? bothView(x, y) : x; },
+    set: (t, k, v) => { t[k] = v; b[k] = v && typeof v === 'object' ? structuredClone(v) : v; return true; }
+  });
+}
+const P = () => tikkun && bothSides ? bothView(profiles[side], profiles[side === 'R' ? 'L' : 'R']) : profiles[side];
 /** Active opacity for the current mode of each feature. */
 const nkOp = p => (p.nk.mode === 'char' ? (p.nk.charOp ?? 100) : p.nk.op);
 const shOp = p => p.sh.mode === 'char' ? (p.sh.charOp ?? 100)
@@ -1484,6 +1491,7 @@ function applyStyles() {
     d.style.background = k ? k.color : '#ccc';
     d.classList.toggle('off', !k || !k.on || !p.tp.on);
   });
+  syncSideUI();
   studentsChanged();   // remember the settings, and show whether the picked student's are saved
   // After CSS is applied, check overlay alignment (font-dependent) on next frame
   requestAnimationFrame(verifyOverlays);
@@ -1916,17 +1924,19 @@ function updateTanachToolsVisibility() {
   const item = (library[corpus] || [])[titleSel && titleSel.value !== '' ? +titleSel.value : -1];
   const bookTitle = item ? item.title : '';
   const noRashiBooks = /^(Tamid|Middot|Kinnim)$/i;
-  const side = sideName(isGemara ? bookTitle : '');
-  const hasRashi = (isTanach || isGemara) && (!noRashiBooks.test(bookTitle) || side.en !== 'Rashi');
+  // The commentary's name (Rashi, or Tamid's Mefaresh). Not called "side": that is the Two sides
+  // side, which the Vilna daf resets below (the same name here made that line throw).
+  const cmt = sideName(isGemara ? bookTitle : '');
+  const hasRashi = (isTanach || isGemara) && (!noRashiBooks.test(bookTitle) || cmt.en !== 'Rashi');
   const hasTosafot = isGemara && !noRashiBooks.test(bookTitle);
   const labRashi = $('lab-rashi') && $('lab-rashi').querySelector('span');
-  if (labRashi) labRashi.textContent = side.en;
+  if (labRashi) labRashi.textContent = cmt.en;
 
   // Options this tab or book never has are hidden; the ones the Vilna daf already holds are greyed, saying so
   const vilnaOn = isGemara && showVilna;
   setToolAvail($('range-tools'), isText, '', true);
   setToolAvail($('lab-translation') || ($('opt-translation') && $('opt-translation').closest('label')), isText && !vilnaOn, 'Not on the Vilna daf', !isText);
-  setToolAvail($('lab-rashi'), hasRashi && !vilnaOn, `The Vilna daf already has ${side.en === 'Rashi' ? 'Rashi' : 'the ' + side.en}`, !hasRashi);
+  setToolAvail($('lab-rashi'), hasRashi && !vilnaOn, `The Vilna daf already has ${cmt.en === 'Rashi' ? 'Rashi' : 'the ' + cmt.en}`, !hasRashi);
   setToolAvail($('lab-rashi-en'), isTanach, '', true);
   setToolAvail($('lab-tosafot'), hasTosafot && !vilnaOn, 'The Vilna daf already has Tosafot', !hasTosafot);
   setToolAvail($('lab-vilna'), isGemara, '', true);
@@ -1938,10 +1948,10 @@ function updateTanachToolsVisibility() {
   });
   const tk = $('btn-tikkun');
   if (tk) {
-    if (vilnaOn && tikkun) { tikkun = false; side = 'R'; if ($('side-card')) $('side-card').style.display = 'none'; }
+    if (vilnaOn && tikkun) { tikkun = false; side = 'R'; bothSides = false; if ($('side-card')) $('side-card').style.display = 'none'; syncSideUI(); }
     tk.setAttribute('aria-pressed', String(tikkun));
     tk.disabled = vilnaOn;
-    tk.title = vilnaOn ? 'Tikkun columns are not available on the Vilna daf' : 'Tikkun: two columns side by side, each with its own settings';
+    tk.title = vilnaOn ? 'Two sides is not available on the Vilna daf' : 'Two sides: the text twice, side by side, each side with its own settings (like a Tikkun)';
   }
   setToolAvail($('lab-pdf-breaks') || ($('opt-pdf-breaks') && $('opt-pdf-breaks').closest('label')), true);
   setToolAvail($('lab-line-break') || ($('opt-line-break') && $('opt-line-break').closest('label')), (isText || isSiddur) && !vilnaOn, 'The Vilna daf keeps the page\'s own lines');
@@ -2620,7 +2630,9 @@ function render() {
     return { id, pieces, pos: 0 };
   });
 
-  v.innerHTML = jobs.map(j => `<div class="pane" id="pane-${j.id}">${j.id === ids[0] ? banner : ''}</div>`).join('');
+  // Two sides: each side starts with its name tag (syncSideUI writes it; a click on it picks that side)
+  const tag = id => tikkun ? `<button type="button" class="side-tag" data-side="${id}"></button>` : '';
+  v.innerHTML = jobs.map(j => `<div class="pane" id="pane-${j.id}">${tag(j.id)}${j.id === ids[0] ? banner : ''}</div>`).join('');
   v.classList.remove('is-preview');
   const loadBar = $('preview-load-bar');
   if (loadBar) loadBar.hidden = true;
@@ -2714,7 +2726,7 @@ function markPdfPageBreaks() {
 
   panes.forEach(pane => {
     const kids = [...pane.children].filter(
-      el => !el.classList.contains('pdf-page-end') && !el.classList.contains('range-banner')
+      el => !el.classList.contains('pdf-page-end') && !el.classList.contains('range-banner') && !el.classList.contains('side-tag')
     );
     if (!kids.length) return;
 
@@ -2822,9 +2834,9 @@ function loadControls() {
   $('tp-on').checked = p.tp.on; setSeg('tp-mode', p.tp.mode);
   { const op = tpOp(p); $('tp-op').value = op; $('tp-op-val').textContent = op + '%'; }
   buildTropes();
-  p.ls = Math.round(+p.ls) || 0;
+  profiles[side].ls = Math.round(+profiles[side].ls) || 0;   // the shown side only, also under "Both"
   $('font-picker').value = p.font; $('ls').value = p.ls; $('ls-val').textContent = p.ls + 'px'; $('fs').value = p.fs;
-  setSeg('side-seg', side); setSeg('content-seg', p.content);
+  setSeg('side-seg', bothSides ? 'B' : side); setSeg('content-seg', p.content);
   syncNkFontUI();
   applyStyles(); updateCount();
 }
@@ -2834,7 +2846,7 @@ function syncNkFontUI() {
   const sel = $('nk-font'), src = $('font-picker');
   if (!sel || !src) return;
   const p = P(), want = p.nk.font || '';
-  const list = [['', 'Same as letters'], ...[...src.options].map(o => [o.value, o.textContent.replace(/\s*\(Default\)$/, '')])];
+  const list = [['', 'Same as letters'], ...[...src.options].filter(o => !o.dataset.mixed).map(o => [o.value, o.textContent.replace(/\s*\(Default\)$/, '')])];
   const key = JSON.stringify(list);
   if (sel._opts !== key) { sel.replaceChildren(...list.map(([v, t]) => new Option(t, v))); sel._opts = key; }
   sel.value = want;
@@ -3835,7 +3847,7 @@ const stuSaveList = () => stuWrite(STU_KEY, { v: 1, list: students });
 function stuApply(s, draw = true) {
   const f = stuForm(s);
   for (const id of ['R', 'L']) { f[id].sh.root = profiles[id].sh.root; profiles[id] = f[id]; }
-  tikkun = f.tikkun;
+  tikkun = f.tikkun; bothSides = false;
   if (!tikkun) side = 'R';
   $('side-card').style.display = tikkun ? '' : 'none';
   $('btn-tikkun').setAttribute('aria-pressed', String(tikkun));
@@ -3977,6 +3989,93 @@ function initStudents() {
   addEventListener('pagehide', () => { if (stuTimer) stuRemember(); });
   stuReady = true;
   stuStatus();
+}
+
+/* ───────── Two sides (Tikkun): which side the settings change, and what the two sides are for ───────── */
+// The Sefer Torah font for "Torah reading practice": the first of these that is loaded
+const SCROLL_FONTS = ['Shlomo Stam.otf', 'Torah no crown.otf', 'Ashkenaz Torah.otf', 'Sefarad Torah.otf'];
+const scrollFont = () => (SCROLL_FONTS.map(f => fonts.find(x => x.file === f)).find(Boolean) || {}).name || profiles.R.font;
+/** Two sides' settings are the same, as two saved students would be (the searched shoresh doesn't count). */
+const sameSides = (a, b) => { const f = stuForm({ R: a, L: b }); return JSON.stringify(f.R) === JSON.stringify(f.L); };
+const SIDE_ROWS = ['row-font', 'row-size', 'row-spacing', 'row-niqqud', 'row-shoresh', 'row-trope'];
+/** Frame the side the settings change, name each side on the page, and mark each setting card
+ *  with its side. Runs with every applyStyles(). */
+function syncSideUI() {
+  const both = tikkun && bothSides;
+  ['R', 'L'].forEach(id => {
+    const pane = $('pane-' + id); if (!pane) return;
+    const on = tikkun && (both || side === id);
+    pane.classList.toggle('picked', on);
+    const tag = pane.querySelector(':scope > .side-tag');
+    if (tag) {
+      tag.textContent = (id === 'R' ? 'Right side' : 'Left side') +
+        (both ? ' · Changing both sides' : on ? ' · Changing this side' : ' · Click to change it');
+      tag.setAttribute('aria-pressed', String(on));
+    }
+  });
+  const chip = !tikkun ? '' : both ? 'Both sides' : side === 'R' ? 'Right side' : 'Left side';
+  document.querySelectorAll('.side-chip').forEach(c => { c.textContent = chip; c.hidden = !chip; });
+  const differ = both && !sameSides(profiles.R, profiles.L), note = $('side-note');
+  if (note) { note.hidden = !differ; note.textContent = differ ? 'The two sides are different. A change here goes to both.' : ''; }
+  if ($('side-copy')) $('side-copy').hidden = both;
+  // Under "Both", a font the two sides don't share shows no single font
+  const sel = $('font-picker');
+  let mixed = sel.querySelector('option[data-mixed]');
+  if (both && profiles.R.font !== profiles.L.font) {
+    if (!mixed) { mixed = new Option('One on each side', ''); mixed.dataset.mixed = '1'; mixed.disabled = true; sel.prepend(mixed); }
+    mixed.selected = true;
+  } else if (mixed) { mixed.remove(); sel.value = profiles[side].font; }
+  if (both && profiles.R.content !== profiles.L.content) setSeg('content-seg', '');
+}
+/** Turn Two sides on or off. The settings change the right side first. */
+function setTikkun(on) {
+  tikkun = on; side = 'R'; bothSides = false;
+  $('side-card').style.display = on ? '' : 'none';
+  $('btn-tikkun').setAttribute('aria-pressed', String(on));
+  _wordCache.clear(); _textHtmlCache.clear();
+  loadControls(); render();
+}
+let tsOpener = null;
+/** "What are the two sides for?" Turning Two sides on asks first; "Pick a layout" asks again. */
+function tsOpen(turningOn) {
+  tsOpener = document.activeElement;
+  const R = profiles.R, fam = f => `"${f}", 'Arial Hebrew', sans-serif`;
+  // The small pictures: the right side's font and colours, and the Sefer Torah font
+  document.querySelectorAll('#ts-overlay .ts-pg').forEach(e => {
+    e.style.fontFamily = fam(e.classList.contains('ts-scroll') ? scrollFont() : R.font);
+  });
+  document.querySelectorAll('#ts-overlay [data-nk]').forEach(e => {
+    const k = R.nk.keys[e.dataset.nk];
+    e.style.background = hexToRgba(k ? k.color : '#cccccc', 45);
+  });
+  // "The last two sides": only when turning on, and only if the left side was set up before
+  $('ts-keep').hidden = !(turningOn && !sameSides(profiles.L, R) && !sameSides(profiles.L, newProfile()));
+  $('ts-overlay').classList.add('open');
+  $('ts-overlay').querySelector('.ts-opt').focus();
+}
+function tsClose() {
+  $('ts-overlay').classList.remove('open');
+  if (tsOpener && tsOpener.focus && document.contains(tsOpener)) tsOpener.focus();
+  tsOpener = null;
+}
+/** The layouts. Each starts from the right side's settings as they are now. */
+function tsPick(kind) {
+  tsClose();
+  const R = profiles.R;
+  if (kind === 'torah') {          // like a Tikkun: niqqud and trope, and the letters as in a Sefer Torah
+    R.content = 'full';
+    const L = structuredClone(R);
+    L.content = 'stam'; L.font = scrollFont(); L.nk.on = L.sh.on = L.tp.on = false;
+    profiles.L = L;
+  } else if (kind === 'colour') {  // the same text with colour, and without it
+    if (!R.nk.on && !R.sh.on && !R.tp.on) R.nk.on = true;
+    const L = structuredClone(R);
+    L.nk.on = L.sh.on = L.tp.on = false;
+    profiles.L = L;
+  } else if (kind === 'own') {     // both start the same; then each side is changed on its own
+    profiles.L = structuredClone(R);
+  }                                // 'keep': the two sides as they were last time
+  setTikkun(true);
 }
 
 function init() {
@@ -4153,21 +4252,35 @@ function init() {
   $('fs').onkeydown = e => { if (e.key === 'Enter') { setSize(e.target.value); e.target.blur(); } };
   $('fs-minus').onclick = () => setSize(P().fs - 1); $('fs-plus').onclick = () => setSize(P().fs + 1);
 
-  // Tikkun: two columns, each with its own full settings profile (niqqud, shoresh, trope, font, size, content)
-  $('btn-tikkun').onclick = () => {
-    tikkun = !tikkun; $('side-card').style.display = tikkun ? '' : 'none';
-    if (!tikkun) side = 'R';
-    $('btn-tikkun').setAttribute('aria-pressed', String(tikkun));
-    loadControls(); render();
-  };
-  // Switching the active column loads that column’s independent settings into the sidebar
-  seg('side-seg', m => { side = m; loadControls(); });
-  // Content mode (full niqqud vs letters-only) is also per-column
+  // Two sides (Tikkun): two copies of the text, each side with its own full settings profile (niqqud,
+  // shoresh, trope, font, size, content). Turning it on first asks what the sides are for (tsOpen).
+  $('btn-tikkun').onclick = () => { if (tikkun) setTikkun(false); else tsOpen(true); };
+  $('side-layout').onclick = () => tsOpen(false);
+  document.querySelectorAll('#ts-overlay .ts-opt').forEach(b => { b.onclick = () => tsPick(b.dataset.k); });
+  $('ts-keep').onclick = () => tsPick('keep');
+  $('ts-close').onclick = tsClose;
+  $('ts-overlay').onclick = e => { if (e.target.id === 'ts-overlay') tsClose(); };
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('ts-overlay').classList.contains('open')) tsClose(); });
+  // Each setting card says which side it changes
+  SIDE_ROWS.forEach(id => {
+    const t = $(id) && $(id).querySelector('.row-title');
+    if (t) t.insertAdjacentHTML('beforeend', '<span class="side-chip" hidden></span>');
+  });
+  // Picking a side loads its settings into the sidebar; "Both" changes the two sides together
+  seg('side-seg', m => { bothSides = m === 'B'; if (!bothSides) side = m; loadControls(); });
+  // Click a side of the page, or its name tag, to change that side. Selecting text doesn't switch.
+  $('text-viewer').addEventListener('click', e => {
+    const pane = tikkun && e.target.closest('.pane'); if (!pane) return;
+    const id = pane.id === 'pane-L' ? 'L' : 'R', sel = getSelection();
+    if (!e.target.closest('.side-tag') && sel && !sel.isCollapsed) return;
+    if (id !== side || bothSides) { bothSides = false; side = id; loadControls(); }
+  });
+  // Content mode (full niqqud vs letters-only) is also per side
   seg('content-seg', m => { P().content = m; syncNkFontUI(); render(); });
   $('side-copy').onclick = () => {
     const o = side === 'R' ? 'L' : 'R';
-    const c = structuredClone(P());
-    // Keep the other column’s content mode (stam vs full) so you can still mix them
+    const c = structuredClone(profiles[side]);
+    // Keep the other side's content mode (stam vs full) so you can still mix them
     c.content = profiles[o].content;
     profiles[o] = c;
     render();
@@ -4260,7 +4373,7 @@ function init() {
   if ($('drawer-scrim')) $('drawer-scrim').onclick = () => setDrawer(false);
   // Esc closes the drawer, unless a colour picker is open in it (it closes first; capture runs before its handler)
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && appEl.classList.contains('drawer-open') && !$('cp-overlay').classList.contains('open')) setDrawer(false);
+    if (e.key === 'Escape' && appEl.classList.contains('drawer-open') && !document.querySelector('.cp-overlay.open')) setDrawer(false);
   }, true);
   if ($('btn-tools')) $('btn-tools').onclick = () => toggleTools();
   if ($('btn-tools-close')) $('btn-tools-close').onclick = () => toggleTools(false);
