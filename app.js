@@ -66,8 +66,18 @@ const FINAL = { 'ך': 'כ', 'ם': 'מ', 'ן': 'נ', 'ף': 'פ', 'ץ': 'צ' };
 /** When true, clusterKeys splits kamatz → kamatz / kamatz_katan via the closed-syllable heuristic. */
 let useAdvancedNikud = false;
 /** When true, clusterSpans adds the layers for a column whose vowels come from a second font
- *  (the Niqqud font): a letter class, and the vowel font's letter to paint over. */
+ *  (the Niqqud font): its vowels and dagesh drawn on their own, and a name for the kind of letter. */
 let useNkFont = false;
+/** Niqqud font: each kind of pointed letter (its letter with any shin/sin dot, dagesh or not, and its
+ *  other marks) gets a class name once (nq0, nq1, …), so the styles can move its vowels to where the
+ *  column's own font would put them. Grows as new kinds are drawn; render() restyles after drawing. */
+const NK_SPOT = new Map();
+function nkSpot(base, dag, vg) {
+  const key = base + (dag ? '\u05BC' : '') + '|' + vg;
+  let s = NK_SPOT.get(key);
+  if (!s) { s = { id: 'nq' + NK_SPOT.size, base, dag, vg }; NK_SPOT.set(key, s); }
+  return s.id;
+}
 const normRoot = s => [...s].map(c => FINAL[c] || c).join('');
 // U+034F (combining grapheme joiner) sits inside words in this Tanach text: the hidden ִ of
 // יְרוּשָׁלַ͏ִם, the double vowels of the Aseret HaDibrot. It is part of the word, not a break.
@@ -813,18 +823,20 @@ function clusterSpans(word) {
     //   .top-nv   letter + tropes + shin/sin (no vowels) — ink top for Niqqud-only
     //   .top-nt   letter + vowels + shin/sin (no tropes) — ink top for Trope marks-only
     // CSS picks which top layer is visible; block/word modes hide both.
-    // With a Niqqud font (useNkFont), .top-nt is drawn in that font as the vowel layer and
-    //   .nk-knock  its letter + shin/sin dot + rafe, painted over in the page colour,
-    // so only the vowels show under the letter of the column's own font (.top-nv).
+    // With a Niqqud font (useNkFont), its marks are drawn on their own, with no letter:
+    //   .nk-v  the vowels (and meteg), .nk-d  the dagesh,
+    // each moved by the styles to where the column's own font puts its own, beside .top-nv.
     const slice = c.b + c.marks.join('');
     let topNv = c.b; // no vowels
     let topNt = c.b; // no tropes
-    let knock = c.b; // the Niqqud font's letter, without its vowels
+    let vg = '', dag = false, dots = '';   // the Niqqud font's marks: vowels, dagesh; the shin/sin dot stays on the letter
     for (const m of c.marks) {
       const ink = m === '\u05C1' || m === '\u05C2' || m === '\u05BF';
       if (TROPE_RE.test(m) || ink) topNv += m;
       if (!TROPE_RE.test(m)) topNt += m;
-      if (ink) knock += m;
+      if (m === '\u05BC') dag = true;
+      else if (m === '\u05C1' || m === '\u05C2') dots += m;
+      else if (!ink && !TROPE_RE.test(m)) vg += m;
     }
     const tpClass = tropKeys.length ? ' tp' + tropKeys.map(k => ' tp-' + k).join('') : '';
     const keyClass = c.key ? ' k-' + c.key : '';
@@ -834,14 +846,18 @@ function clusterSpans(word) {
     if (!needOb) {
       return `<span class="c${keyClass}${tpClass}">${slice}</span>`;
     }
-    // l0–l26 = א–ת, so each letter of the Niqqud font can be fitted to the column font's letter.
-    // The layers are in paint order (the ink letter last), which the Niqqud font relies on.
-    const lc = c.b.charCodeAt(0) - 0x5D0;
-    const letterClass = useNkFont && lc >= 0 && lc <= 26 ? ' l' + lc : '';
-    return `<span class="c ob${keyClass}${tpClass}${letterClass}">` +
+    // l0–l26 = א–ת: a font that moves a mark when a letter follows (Koren's patach under ה ח ע)
+    // gets a hidden letter after these layers inside a word (sideCSS)
+    let cls = `c ob${keyClass}${tpClass} l${c.b.charCodeAt(0) - 0x5D0}`, lone = '';
+    if (useNkFont && (vg || dag)) {
+      // after a zero width joiner, so no font adds a dotted circle for a mark with no letter
+      cls += ' ' + nkSpot(c.b + dots, dag, vg);
+      if (vg) lone += `<span class="top nk-v" aria-hidden="true">\u200D${vg}</span>`;
+      if (dag) lone += `<span class="top nk-d" aria-hidden="true">\u200D\u05BC</span>`;
+    }
+    return `<span class="${cls}">` +
       `<span class="nk-full">${slice}</span>` +
-      `<span class="top top-nt" aria-hidden="true">${topNt}</span>` +
-      (useNkFont ? `<span class="top nk-knock" aria-hidden="true">${knock}</span>` : '') +
+      `<span class="top top-nt" aria-hidden="true">${topNt}</span>` + lone +
       `<span class="top top-nv" aria-hidden="true">${topNv}</span>` +
       `</span>`;
   });
@@ -1322,8 +1338,8 @@ const nkFontOf = p => (p.content === 'full' && p.nk.font && p.nk.font !== p.font
 const NK_LETTERS = Array.from({ length: 27 }, (_, i) => String.fromCharCode(0x5D0 + i)).join('');  // א–ת
 const _fontMetrics = new Map(), _nkFits = new Map();
 /** A font measured at 100px once it has loaded: its letter height (ink above the baseline, a few
- *  letters averaged), its line box (ascent + descent, per em), and for each letter א–ת its advance
- *  and how far its ink reaches from the advance's middle. null while it loads (it is asked to). */
+ *  letters averaged), its line box (ascent + descent, per em), and each letter א–ת's advance.
+ *  null while it loads (it is asked to). */
 function fontMetrics(fam) {
   let m = _fontMetrics.get(fam);
   if (m) return m;
@@ -1334,68 +1350,194 @@ function fontMetrics(fam) {
   }
   const cx = fontMetrics.cx || (fontMetrics.cx = document.createElement('canvas').getContext('2d'));
   cx.font = spec; cx.textAlign = 'center';
-  const adv = [], reach = [];
-  for (const ch of NK_LETTERS) {
-    const t = cx.measureText(ch);
-    adv.push(t.width); reach.push(Math.max(t.actualBoundingBoxLeft, t.actualBoundingBoxRight));
-  }
+  const adv = [...NK_LETTERS].map(ch => cx.measureText(ch).width);
   const tall = [...'בדהכמש'].reduce((s, ch) => s + cx.measureText(ch).actualBoundingBoxAscent, 0) / 6;
   const a = cx.measureText('א');
-  m = { tall: tall || 60, box: (a.fontBoundingBoxAscent + a.fontBoundingBoxDescent) / 100 || 1.2, adv, reach };
+  m = { tall: tall || 60, box: (a.fontBoundingBoxAscent + a.fontBoundingBoxDescent) / 100 || 1.2, adv };
   _fontMetrics.set(fam, m);
   return m;
 }
-/** How font `b`'s vowels sit on font `a`'s letters: `b` is sized so its letters stand as tall as
- *  `a`'s (r); per letter, half of `a`'s advance (room) and how far `b`'s ink reaches from the
- *  middle at that size (reach), per em. null until both fonts have loaded. */
+/** How font `b`'s vowels sit on font `a`'s letters: `b` is sized so its letters would stand as tall
+ *  as `a`'s (r); `a`'s line box (box). null until both fonts have loaded. */
 function nkFit(a, b) {
   const key = a + '\n' + b;
   let f = _nkFits.get(key);
   if (f) return f;
   const A = fontMetrics(a), B = fontMetrics(b);
   if (!A || !B) return null;
-  const r = Math.min(1.8, Math.max(0.55, A.tall / B.tall));
-  f = { r, box: A.box, room: A.adv.map(w => w / 200), reach: B.reach.map(w => w * r / 100) };
+  f = { r: Math.min(1.8, Math.max(0.55, A.tall / B.tall)), box: A.box };
   _nkFits.set(key, f);
   return f;
 }
 /** The fit for a column that shows coloured niqqud from a Niqqud font, else null. */
 const nkFontFit = p => { const nf = p.nk.on && nkFontOf(p); return nf ? nkFit(p.font, nf) : null; };
 
+/* ───────── Where a font's own anchors put a mark ───────── */
+// Fonts carry anchor points that place each vowel on each letter. The browser applies them; to learn
+// where, each font is drawn once on a hidden canvas: the letter with the mark, less the letter alone,
+// leaves the mark. Also with a letter after it (מ): a coloured letter is drawn on its own, and a font
+// may place a mark by what follows it (Koren puts a patach under ה ח ע further right only at the end
+// of a word). Measured at 72px: pen (the end of the text) at x = 2em, baseline at y = 1.8em.
+const SPOT_PX = 72, SPOT_W = 216, SPOT_H = 216, SPOT_X = 144, SPOT_Y = 130;
+const _spots = new Map(), _spotBase = new Map(), _ctxLetters = new Map();
+const spotFont = fam => `${SPOT_PX}px "${fam}", 'Arial Hebrew', David, sans-serif`;
+function spotCx() {
+  if (!spotCx.cx) {
+    const cv = document.createElement('canvas'); cv.width = SPOT_W; cv.height = SPOT_H;
+    spotCx.cx = cv.getContext('2d', { willReadFrequently: true });
+  }
+  return spotCx.cx;
+}
+/** The ink (alpha per pixel) of `s` drawn in font `fam`. */
+function spotInk(fam, s) {
+  const cx = spotCx();
+  cx.clearRect(0, 0, SPOT_W, SPOT_H);
+  cx.font = spotFont(fam); cx.direction = 'rtl'; cx.textAlign = 'right'; cx.fillStyle = '#000';
+  cx.fillText(s, SPOT_X, SPOT_Y);
+  const d = cx.getImageData(0, 0, SPOT_W, SPOT_H).data, a = new Uint8Array(SPOT_W * SPOT_H);
+  for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3];
+  return a;
+}
+/** The same for a letter with no marks: kept, as each is compared with many marks (a few at a time). */
+function spotBase(fam, s) {
+  const key = fam + '\n' + s;
+  let a = _spotBase.get(key);
+  if (!a) { if (_spotBase.size >= 16) _spotBase.clear(); a = spotInk(fam, s); _spotBase.set(key, a); }
+  return a;
+}
+/** Where `a` has ink that `b` has not: its box in px, to a fraction of a pixel from how much of the
+ *  edge pixels is inked; and `lost`, how many pixels of `b`'s ink `a` has not (the letter changed). */
+function inkBox(a, b) {
+  let l = SPOT_W, r = -1, t = SPOT_H, bt = -1, lost = 0;
+  const gain = i => a[i] - (b ? b[i] : 0);
+  for (let y = 0, i = 0; y < SPOT_H; y++) for (let x = 0; x < SPOT_W; x++, i++) {
+    const d = gain(i);
+    if (d > 60) { if (x < l) l = x; if (x > r) r = x; if (y < t) t = y; if (y > bt) bt = y; } else if (d < -60) lost++;
+  }
+  if (r < 0) return null;
+  let cl = 0, cr = 0, ct = 0, cb = 0;   // how much of each edge row / column is inked (0–1)
+  for (let y = t; y <= bt; y++) { cl = Math.max(cl, gain(y * SPOT_W + l)); cr = Math.max(cr, gain(y * SPOT_W + r)); }
+  for (let x = l; x <= r; x++) { ct = Math.max(ct, gain(t * SPOT_W + x)); cb = Math.max(cb, gain(bt * SPOT_W + x)); }
+  return { l: l + 1 - cl / 255, r: r + cr / 255, t: t + 1 - ct / 255, b: bt + cb / 255, lost };
+}
+/** Where font `fam`'s own anchors put `marks` on `base` (a letter, with any shin/sin dot or dagesh), in
+ *  em from the middle of the letter's advance and from the baseline (down is +): { x: the middle of
+ *  the marks, top, bot }. `mid`: with a letter after it. null while the font loads, when the font draws
+ *  no such marks there, or when the letter itself changes (the marks can't be told apart from it). */
+function anchorSpot(fam, base, marks, mid) {
+  const key = fam + '\n' + base + '\n' + marks + (mid ? '\n+' : '');
+  if (_spots.has(key)) return _spots.get(key);
+  if (!fontMetrics(fam)) return null;
+  const tail = mid ? '\u05DE' : '';
+  const box = inkBox(spotInk(fam, base + marks + tail), spotBase(fam, base + tail));
+  let s = null;
+  if (box && box.lost < 12) {
+    const cx = spotCx(); cx.font = spotFont(fam);
+    const c = SPOT_X - cx.measureText(base).width / 2;
+    s = { x: ((box.l + box.r) / 2 - c) / SPOT_PX, top: (box.t - SPOT_Y) / SPOT_PX, bot: (box.b - SPOT_Y) / SPOT_PX };
+  }
+  _spots.set(key, s);
+  return s;
+}
+/** The same for marks drawn on their own (after a zero width joiner), from where the text starts. */
+function loneSpot(fam, marks) {
+  const key = fam + '\n\u200D' + marks;
+  if (_spots.has(key)) return _spots.get(key);
+  if (!fontMetrics(fam)) return null;
+  const box = inkBox(spotInk(fam, '\u200D' + marks), null);
+  const s = box && { x: ((box.l + box.r) / 2 - SPOT_X) / SPOT_PX, top: (box.t - SPOT_Y) / SPOT_PX, bot: (box.b - SPOT_Y) / SPOT_PX };
+  _spots.set(key, s);
+  return s;
+}
+/** The letters (0–26 = א–ת) under which font `fam` moves a vowel when a letter follows. null while
+ *  it loads. */
+const CTX_VOWELS = ['\u05B7', '\u05B8', '\u05B0', '\u05B4', '\u05B9'];   // patach, kamatz, shva, hiriq, holam
+function contextLetters(fam) {
+  let out = _ctxLetters.get(fam);
+  if (out) return out;
+  if (!fontMetrics(fam)) return null;
+  out = [];
+  [...NK_LETTERS].forEach((b, i) => {
+    const moves = CTX_VOWELS.some(v => {
+      const e = anchorSpot(fam, b, v, false), m = anchorSpot(fam, b, v, true);
+      return e && m && (Math.abs(e.x - m.x) > 0.01 || Math.abs(e.top - m.top) > 0.01);
+    });
+    if (moves) out.push(i);
+  });
+  _ctxLetters.set(fam, out);
+  return out;
+}
+/** How far to move marks drawn on their own in font `nf` (at r em) so they land where font `font`'s own
+ *  anchors put its own: [x, y] in em of the marks' layer. Marks under the letter keep `font`'s gap below
+ *  it (their tops meet), marks above it their bottoms; `centre` (the dagesh): their middles meet. */
+function markShift(font, nf, r, base, marks, mid, centre) {
+  const b = loneSpot(nf, marks);
+  if (!b) return [0, 0];
+  let a = (mid && anchorSpot(font, base, marks, true)) || anchorSpot(font, base, marks, false), k = 1 / r;
+  // Not in this font (no such vowel, or it changes the letter): where the Niqqud font puts it on its own letter
+  if (!a) { a = anchorSpot(nf, base, marks, false); k = 1; }
+  if (!a) return [-b.x, 0];
+  const under = a.top + a.bot > 0;
+  const ay = centre ? (a.top + a.bot) / 2 : under ? a.top : a.bot;
+  const by = centre ? (b.top + b.bot) / 2 : under ? b.top : b.bot;
+  return [a.x * k - b.x, ay * k - by];
+}
+/** The styles that move each kind of pointed letter's Niqqud-font marks (NK_SPOT) for this column:
+ *  --vx/--vy for its vowels, --dx/--dy for its dagesh; the end of a word may differ (Koren). */
+function nkSpotCSS(pre, font, nf, r) {
+  const f = n => +n.toFixed(4) + 'em';
+  const vars = (s, mid) => {
+    let v = '';
+    if (s.vg) { const [x, y] = markShift(font, nf, r, s.base + (s.dag ? '\u05BC' : ''), s.vg, mid, false); v += `--vx:${f(x)};--vy:${f(y)};`; }
+    if (s.dag) { const [x, y] = markShift(font, nf, r, s.base, '\u05BC', mid, true); v += `--dx:${f(x)};--dy:${f(y)};`; }
+    return v;
+  };
+  const ctx = contextLetters(font) || [];
+  let css = '';
+  // by letter, so each letter is drawn alone once for all its marks
+  [...NK_SPOT.values()].sort((x, y) => x.base < y.base ? -1 : x.base > y.base ? 1 : 0).forEach(s => {
+    const moves = ctx.includes(s.base.charCodeAt(0) - 0x5D0);   // this font places its marks by the next letter
+    const mid = vars(s, moves);
+    css += `${pre}.${s.id}{${mid}}`;
+    if (moves) {
+      const end = vars(s, false);
+      if (end !== mid) css += `${pre}.w>.${s.id}:last-child{${end}}`;
+    }
+  });
+  return css;
+}
+
 /* ───────── Styles (scoped per column) ───────── */
 function sideCSS(id, p, prefix) {
   const pre = prefix || `#pane-${id} `;
   let css = '';
-  // Niqqud font (never on the daf): each pointed letter stacks .top-nt (that font's letter +
-  // vowels, coloured), .nk-knock (the same letter, painted over in the page colour) and .top-nv
-  // (this column's letter + tropes + shin/sin dot, ink), painted in that (DOM) order; .nk-full
-  // stays for its width and for selecting text. The vowel font is centred on the letter.
   const fit = !prefix && nkFontFit(p);
+  // A coloured letter is drawn on its own, as if it ended its word: where this column's font places a
+  // mark by the letter after it (Koren: a patach under ה ח ע sits further right at the end of a word),
+  // its layers get a hidden letter after them inside a word (ctxSel, at the end).
+  const lays = p.content === 'full' && ((p.nk.on && (fit || p.nk.mode === 'char')) || (p.tp.on && p.tp.mode === 'mark'));
+  const ctxL = !prefix && lays ? contextLetters(p.font) : null;
+  const ctxIs = ctxL && ctxL.length ? `:is(${ctxL.map(i => '.l' + i).join(',')}):not(:last-child)` : '';
+  const ctxSel = [];
+  // Niqqud font (never on the daf): each pointed letter stacks this column's letter + tropes + shin/sin
+  // dot (.top-nv, ink) and that font's vowels (.nk-v) and dagesh (.nk-d), drawn on their own and moved
+  // (nkSpotCSS) to where this column's font puts its own; .nk-full stays for its width and for selecting.
   if (fit) {
+    const nf = nkFontOf(p);
     const lay = 'font-kerning:none;font-feature-settings:normal;font-variant-ligatures:none;font-synthesis:none;' +
       'pointer-events:none;-webkit-user-select:none;user-select:none';
     css += `${pre}.c.ob{display:inline-grid;justify-items:start;align-items:baseline;white-space:nowrap;background:transparent}`;
     css += `${pre}.c.ob>*{grid-area:1/1}${pre}.c.ob>.nk-full{color:transparent}`;
     css += `${pre}.c.ob>.top-nv{display:block!important;font-family:var(--hf,'Rubik'),'Arial Hebrew',David,sans-serif!important;` +
       `font-size:inherit;font-weight:inherit;font-style:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;${lay}}`;
-    css += `${pre}.c.ob>.top-nt,${pre}.c.ob>.nk-knock{display:flex!important;width:0;justify-self:center;justify-content:center;` +
-      `font-family:"${nkFontOf(p)}",'Arial Hebrew',David,sans-serif!important;font-size:${fit.r.toFixed(3)}em;font-weight:inherit;` +
-      `font-style:inherit;line-height:0;letter-spacing:inherit;transform-origin:calc(var(--ls, 0px) / 2) 50%;${lay}}`;
-    css += `${pre}.c.ob>.top-nt{color:inherit}`;
-    css += `${pre}.c.ob>.nk-knock{color:var(--card,#fff);-webkit-text-stroke:.03em var(--card,#fff);paint-order:stroke fill}`;
-    // A vowel-font letter wider than this column's letter would be painted over past it, onto the
-    // letter beside it: narrow it to fit (room: half the letter + the letter spacing, less the
-    // painted-over outline). A transform paints after plain text, so that letter's ink layer gets
-    // one too and still comes last.
-    const em = p.fs * 4 / 3, ls = +p.ls || 0;
-    fit.reach.forEach((reach, i) => {
-      const room = fit.room[i] * em + ls - 0.015 * em, s = room / (reach * em);
-      if (s < 0.97) css += `${pre}.c.ob.l${i}>.top-nt,${pre}.c.ob.l${i}>.nk-knock{transform:scaleX(${Math.max(0.5, s).toFixed(3)})}` +
-        `${pre}.c.ob.l${i}>.top-nv{transform:scale(1)}`;
-    });
-    // A letter whose two vowel-font layers don't line up (verifyOverlays): the whole letter, column font
-    css += `${pre}.c.ob.ob-bad{display:inline}${pre}.c.ob.ob-bad>.top{display:none!important}` +
-      `${pre}.c.ob.ob-bad>.nk-full{display:inline;color:inherit}`;
+    // Each starts at the middle of the letter: the middle of its box, less half the letter spacing in the box
+    // (a mark drawn on its own gets no letter spacing of its own)
+    css += `${pre}.c.ob>.nk-v,${pre}.c.ob>.nk-d{display:flex!important;width:0;justify-self:center;justify-content:center;` +
+      `font-family:"${nf}",'Arial Hebrew',David,sans-serif!important;font-size:${fit.r.toFixed(3)}em;font-weight:inherit;` +
+      `font-style:inherit;line-height:0;letter-spacing:0;left:calc(var(--ls, 0px) / -2);position:relative;color:inherit;${lay}}`;
+    css += `${pre}.c.ob>.nk-v{transform:translate(var(--vx,0),var(--vy,0))}${pre}.c.ob>.nk-d{transform:translate(var(--dx,0),var(--dy,0))}`;
+    css += nkSpotCSS(pre, p.font, nf, fit.r);
+    if (ctxIs) ctxSel.push(`${pre}.w>.c.ob${ctxIs}>.top-nv::after`);
   }
   // Shared overlay layer metrics (niqqud-only + trope marks-only)
   const obLayer = `display:block!important;grid-area:1/1;` +
@@ -1409,15 +1551,12 @@ function sideCSS(id, p, prefix) {
     const k = p.nk.keys[n.k]; if (!k.on) return;
     const rgba = hexToRgba(k.color, nkOp(p));
     if (fit && p.nk.mode === 'block') {
-      // Block, Niqqud font: the tint as tall as the text (a band, not the whole grid line), and the
-      // vowel font's letter painted over in the tint as it shows on the page
-      const solid = `color-mix(in srgb, ${k.color} ${nkOp(p)}%, var(--card, #fff))`;
-      css += `${pre}.c.k-${n.k}:not(.ob),${pre}.c.k-${n.k}.ob-bad{background-color:${rgba}}`;
-      css += `${pre}.c.k-${n.k}.ob:not(.ob-bad){background:linear-gradient(${rgba},${rgba}) center/100% ${fit.box.toFixed(3)}em no-repeat}`;
-      css += `${pre}.c.k-${n.k}.ob>.nk-knock{color:${solid};-webkit-text-stroke-color:${solid}}`;
+      // Block, Niqqud font: the tint as tall as the text (a band, not the whole grid line)
+      css += `${pre}.c.k-${n.k}:not(.ob){background-color:${rgba}}`;
+      css += `${pre}.c.k-${n.k}.ob{background:linear-gradient(${rgba},${rgba}) center/100% ${fit.box.toFixed(3)}em no-repeat}`;
     } else if (fit) {
-      // Niqqud only, Niqqud font: colour the vowel layer (or the whole letter where there is none)
-      css += `${pre}.c.k-${n.k}.ob>.top-nt,${pre}.c.k-${n.k}:not(.ob),${pre}.c.k-${n.k}.ob-bad>.nk-full{color:${rgba}}`;
+      // Niqqud only, Niqqud font: colour its vowels and dagesh (or the whole letter where there are none)
+      css += `${pre}.c.k-${n.k}.ob>.nk-v,${pre}.c.k-${n.k}.ob>.nk-d,${pre}.c.k-${n.k}:not(.ob){color:${rgba}}`;
     } else if (p.nk.mode === 'block') {
       // Block: tinted background on the whole letter (Otiyot+ default)
       css += `${pre}.c.k-${n.k}{background-color:${rgba}}`;
@@ -1435,6 +1574,7 @@ function sideCSS(id, p, prefix) {
       css += `${pre}.c.k-${n.k}.ob-bad{display:inline}`;
       css += `${pre}.c.k-${n.k}.ob-bad>.top{display:none!important}`;
       css += `${pre}.c.k-${n.k}.ob-bad>.nk-full{display:inline;color:${rgba}}`;
+      if (ctxIs) ctxSel.push(`${pre}.w>.c.k-${n.k}.ob:not(.ob-bad)${ctxIs}>.nk-full::after`, `${pre}.w>.c.k-${n.k}.ob:not(.ob-bad)${ctxIs}>.top-nv::after`);
     }
   });
   if (p.sh.on && p.sh.root) {
@@ -1461,11 +1601,17 @@ function sideCSS(id, p, prefix) {
         css += `${pre}.c.tp-${t.k}.ob-bad{display:inline}`;
         css += `${pre}.c.tp-${t.k}.ob-bad>.top{display:none!important}`;
         css += `${pre}.c.tp-${t.k}.ob-bad>.nk-full{display:inline;color:${rgba}}`;
+        if (ctxIs) ctxSel.push(`${pre}.w>.c.tp-${t.k}.ob:not(.ob-bad)${ctxIs}>.nk-full::after`, `${pre}.w>.c.tp-${t.k}.ob:not(.ob-bad)${ctxIs}>.top-nt::after`);
       } else {
         // Whole word
         css += `${pre}.w.tp-${t.k}{background-color:${rgba};border-radius:4px}`;
       }
     });
+  }
+  // The hidden letter: a clear מ whose own width is taken back, so it only tells the font that a letter follows
+  if (ctxSel.length) {
+    const w = fontMetrics(p.font).adv[0x5DE - 0x5D0] / 100;
+    css += `${ctxSel.join(',')}{content:"\\5DE"/"";color:transparent;-webkit-text-stroke-color:transparent;margin-inline-end:calc(${-w.toFixed(4)}em - var(--ls, 0px))}`;
   }
   return css;
 }
@@ -1508,42 +1654,32 @@ function verifyOverlays() {
   const v = $('text-viewer');
   if (!v) return;
   const obs = v.querySelectorAll('.c.ob');
-  // A column with a Niqqud font: its two vowel-font layers (the vowels, and the letter painted
-  // over them) must line up; a font that reshapes the letter when a vowel attaches can't be
-  // painted over cleanly, so that letter falls back to whole-letter colour in the column's font.
+  // A column with a Niqqud font has no letter drawn twice, so nothing there to line up
   const nfOn = { R: !!nkFontFit(profiles.R), L: tikkun && !!nkFontFit(profiles.L) };
-  const rng = document.createRange();
-  const textBox = el => { rng.selectNodeContents(el); return rng.getBoundingClientRect(); };
-  const elBox = el => el.getBoundingClientRect();
-  // Each letter's two layers to compare: [letter, layer, layer, how to measure them]
+  // Each letter's two layers to compare: [letter, layer, layer]
   const checks = [];
   for (const ob of obs) {
     const pane = ob.closest('.pane');
     const id = pane && pane.id === 'pane-L' ? 'L' : 'R';
     const p = profiles[id];
-    if (pane && nfOn[id]) {
-      const vow = ob.querySelector(':scope > .top-nt'), kn = ob.querySelector(':scope > .nk-knock');
-      if (vow && kn) checks.push([ob, vow, kn, textBox]);
-      continue;
-    }
     // Active mark-only overlay: niqqud-only uses .top-nv, trope marks-only uses .top-nt
     const nkChar = p && p.nk.on && p.nk.mode === 'char' && p.content === 'full';
     const tpMark = p && p.tp.on && p.tp.mode === 'mark' && p.content === 'full';
-    if (!nkChar && !tpMark) {
+    if ((!nkChar && !tpMark) || (pane && nfOn[id])) {
       ob.classList.remove('ob-bad');
       continue;
     }
     const nk = ob.querySelector(':scope > .nk-full');
     const top = ob.querySelector(nkChar ? ':scope > .top-nv' : ':scope > .top-nt');
-    if (nk && top) checks.push([ob, nk, top, elBox]);
+    if (nk && top) checks.push([ob, nk, top]);
   }
   // Three passes (show every letter's layers, measure them all, then mark the bad ones), so the
   // page is laid out once, not once per letter: a long print spent ~6 ms a letter here. A letter
   // whose top layer the styles don't show (no colour for it) has nothing to line up.
   checks.forEach(([ob]) => ob.classList.remove('ob-bad'));
-  const bad = checks.filter(([, x, y, box]) => {
+  const bad = checks.filter(([, x, y]) => {
     if (!y.getClientRects().length) return false;
-    const a = box(x), b = box(y);
+    const a = x.getBoundingClientRect(), b = y.getBoundingClientRect();
     return Math.abs(a.width - b.width) > 0.6 || Math.abs(a.left - b.left) > 0.6 || Math.abs(a.top - b.top) > 0.6;
   });
   bad.forEach(([ob]) => ob.classList.add('ob-bad'));
