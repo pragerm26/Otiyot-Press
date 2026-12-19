@@ -1149,6 +1149,21 @@ const SIDDUR_MARKS = {
 };
 const PARSHIYOS = ("Bereishis,Noach,Lech Lecha,Vayeira,Chayei Sarah,Toldos,Vayeitzei,Vayishlach,Vayeishev,Mikeitz,Vayigash,Vayechi,Shemos,Va'eira,Bo,Beshalach,Yisro,Mishpatim,Terumah,Tetzaveh,Ki Sisa,Vayakhel,Pekudei,"
   + "Vayikra,Tzav,Shemini,Tazria,Metzora,Acharei Mos,Kedoshim,Emor,Behar,Bechukosai,Bamidbar,Naso,Beha'aloscha,Shelach,Korach,Chukas,Balak,Pinchas,Matos,Masei,Devarim,Va'eschanan,Eikev,Re'eh,Shoftim,Ki Seitzei,Ki Savo,Nitzavim,Vayeilech,Haazinu,V'Zos HaBerachah").split(',');
+/** The aliyos of the 54 parshiyos: parshiyos split by |, aliyos by a space ("2:4-19" = 2:4 to 2:19). From Sefaria's
+ *  index, checked against texts/01_Tanakh: every pasuk of the Chumash is in exactly one aliyah. */
+const ALIYOS = {
+  Genesis: '1:1-2:3 2:4-19 2:20-3:21 3:22-4:18 4:19-22 4:23-5:24 5:25-6:8|6:9-22 7:1-16 7:17-8:14 8:15-9:7 9:8-17 9:18-10:32 11:1-32|12:1-13 12:14-13:4 13:5-18 14:1-20 14:21-15:6 15:7-17:6 17:7-27|18:1-14 18:15-33 19:1-20 19:21-21:4 21:5-21 21:22-34 22:1-24|23:1-16 23:17-24:9 24:10-26 24:27-52 24:53-67 25:1-11 25:12-18|25:19-26:5 26:6-12 26:13-22 26:23-29 26:30-27:27 27:28-28:4 28:5-9|28:10-22 29:1-17 29:18-30:13 30:14-27 30:28-31:16 31:17-42 31:43-32:3|32:4-13 32:14-30 32:31-33:5 33:6-20 34:1-35:11 35:12-36:19 36:20-43|37:1-11 37:12-22 37:23-36 38:1-30 39:1-6 39:7-23 40:1-23|41:1-14 41:15-38 41:39-52 41:53-42:18 42:19-43:15 43:16-29 43:30-44:17|44:18-30 44:31-45:7 45:8-18 45:19-27 45:28-46:27 46:28-47:10 47:11-27|47:28-48:9 48:10-16 48:17-22 49:1-18 49:19-26 49:27-50:20 50:21-26',
+  Exodus: '1:1-17 1:18-2:10 2:11-25 3:1-15 3:16-4:17 4:18-31 5:1-6:1|6:2-13 6:14-28 6:29-7:7 7:8-8:6 8:7-18 8:19-9:16 9:17-35|10:1-11 10:12-23 10:24-11:3 11:4-12:20 12:21-28 12:29-51 13:1-16|13:17-14:8 14:9-14 14:15-25 14:26-15:26 15:27-16:10 16:11-36 17:1-16|18:1-12 18:13-23 18:24-27 19:1-6 19:7-19 19:20-20:14 20:15-23|21:1-19 21:20-22:3 22:4-26 22:27-23:5 23:6-19 23:20-25 23:26-24:18|25:1-16 25:17-30 25:31-26:14 26:15-30 26:31-37 27:1-8 27:9-19|27:20-28:12 28:13-30 28:31-43 29:1-18 29:19-37 29:38-46 30:1-10|30:11-31:17 31:18-33:11 33:12-16 33:17-23 34:1-9 34:10-26 34:27-35|35:1-20 35:21-29 35:30-36:7 36:8-19 36:20-37:16 37:17-29 38:1-20|38:21-39:1 39:2-21 39:22-32 39:33-43 40:1-16 40:17-27 40:28-38',
+  Leviticus: '1:1-13 1:14-2:6 2:7-16 3:1-17 4:1-26 4:27-5:10 5:11-26|6:1-11 6:12-7:10 7:11-38 8:1-13 8:14-21 8:22-29 8:30-36|9:1-16 9:17-23 9:24-10:11 10:12-15 10:16-20 11:1-32 11:33-47|12:1-13:5 13:6-17 13:18-23 13:24-28 13:29-39 13:40-54 13:55-59|14:1-12 14:13-20 14:21-32 14:33-53 14:54-15:15 15:16-28 15:29-33|16:1-17 16:18-24 16:25-34 17:1-7 17:8-18:5 18:6-21 18:22-30|19:1-14 19:15-22 19:23-32 19:33-37 20:1-7 20:8-22 20:23-27|21:1-15 21:16-22:16 22:17-33 23:1-22 23:23-32 23:33-44 24:1-23|25:1-13 25:14-18 25:19-24 25:25-28 25:29-38 25:39-46 25:47-26:2|26:3-5 26:6-9 26:10-46 27:1-15 27:16-21 27:22-28 27:29-34',
+  Numbers: '1:1-19 1:20-54 2:1-34 3:1-13 3:14-39 3:40-51 4:1-20|4:21-37 4:38-49 5:1-10 5:11-6:27 7:1-41 7:42-71 7:72-89|8:1-14 8:15-26 9:1-14 9:15-10:10 10:11-34 10:35-11:29 11:30-12:16|13:1-20 13:21-14:7 14:8-25 14:26-15:7 15:8-16 15:17-26 15:27-41|16:1-13 16:14-19 16:20-17:8 17:9-15 17:16-24 17:25-18:20 18:21-32|19:1-17 19:18-20:6 20:7-13 20:14-21 20:22-21:9 21:10-20 21:21-22:1|22:2-12 22:13-20 22:21-38 22:39-23:12 23:13-26 23:27-24:13 24:14-25:9|25:10-26:4 26:5-51 26:52-27:5 27:6-23 28:1-15 28:16-29:11 29:12-30:1|30:2-17 31:1-12 31:13-24 31:25-41 31:42-54 32:1-19 32:20-42|33:1-10 33:11-49 33:50-34:15 34:16-29 35:1-8 35:9-34 36:1-13',
+  Deuteronomy: '1:1-10 1:11-21 1:22-38 1:39-2:1 2:2-30 2:31-3:14 3:15-22|3:23-4:4 4:5-40 4:41-49 5:1-18 5:19-6:3 6:4-25 7:1-11|7:12-8:10 8:11-9:3 9:4-29 10:1-11 10:12-11:9 11:10-21 11:22-25|11:26-12:10 12:11-28 12:29-13:19 14:1-21 14:22-29 15:1-18 15:19-16:17|16:18-17:13 17:14-20 18:1-5 18:6-13 18:14-19:13 19:14-20:9 20:10-21:9|21:10-21 21:22-22:7 22:8-23:7 23:8-24 23:25-24:4 24:5-13 24:14-25:19|26:1-11 26:12-15 26:16-19 27:1-10 27:11-28:6 28:7-69 29:1-8|29:9-11 29:12-14 29:15-28 30:1-6 30:7-10 30:11-14 30:15-20|31:1-3 31:4-6 31:7-9 31:10-13 31:14-19 31:20-24 31:25-30|32:1-6 32:7-12 32:13-18 32:19-28 32:29-39 32:40-43 32:44-52|33:1-7 33:8-12 33:13-17 33:18-21 33:22-26 33:27-29 34:1-12',
+};
+const ALIYAH_NAMES = ['Rishon', 'Sheni', 'Shlishi', "Revi'i", 'Chamishi', 'Shishi', "Shevi'i"];
+/** [{ name, book, al: [['1:1', '2:3'], … 7] }], in the order of PARSHIYOS. */
+const PARSHA_LIST = Object.entries(ALIYOS).flatMap(([book, s]) => s.split('|').map(p => ({ book, al: p.split(' ').map(r => {
+  const [from, to] = r.split('-');
+  return [from, to.includes(':') ? to : from.split(':')[0] + ':' + to];
+}) }))).map((p, i) => ({ name: PARSHIYOS[i], ...p }));
 /** The openings to look for in a piece, by its place. None on fasts, special Shabbosos and most brachos: there a known opening is a quote. */
 function siddurMarksFor([, day, svc, part], path) {
   const M = SIDDUR_MARKS;
@@ -1476,6 +1491,7 @@ const $ = id => document.getElementById(id);
 const DYSLEX_FONT = 'UserFont_Dyslex_Kriyah';
 const newProfile = () => ({
   content: 'full', font: DYSLEX_FONT, ls: 0, fs: 12,
+  ws: 0, lh: 0,   // extra room between words (px) and between lines (percent)
   // Opacity is per mode everywhere:
   //   block / whole-word / underline  → op    (default 50%)
   //   marks-only / letters            → *Op   (default 100%)
@@ -1496,6 +1512,9 @@ function bothView(a, b) {
   });
 }
 const P = () => tikkun && bothSides ? bothView(profiles[side], profiles[side === 'R' ? 'L' : 'R']) : profiles[side];
+/** The settings of a column by its id: R and L on screen, or a student's while their sheets are printed. */
+const colOf = id => profiles[id] || clsCols[id];
+let clsCols = {};
 /** Active opacity for the current mode of each feature. */
 const nkOp = p => (p.nk.mode === 'char' ? (p.nk.charOp ?? 100) : p.nk.op);
 const shOp = p => p.sh.mode === 'char' ? (p.sh.charOp ?? 100)
@@ -1534,7 +1553,7 @@ const EMPTY_PAGE = `<div class="empty-state">
   <div class="empty-title">Choose a text to begin</div>
   <ol class="empty-steps">
     <li><span><b>Pick</b> Tanach, Mishna, Gemara or Siddur at the top.</span></li>
-    <li><span><b>Choose</b> a book and a chapter, or type a range.</span></li>
+    <li><span><b>Choose</b> a book and a chapter, or a parsha, or type a range.</span></li>
     <li><span><b>Set</b> the font, spacing and colours in the reading tools.</span></li>
     <li><span><b>Print</b> it, or save it as a PDF, with the button at the top.</span></li>
   </ol>
@@ -1867,6 +1886,7 @@ function applyStyles() {
   ['R', 'L'].forEach(id => {
     const pane = $('pane-' + id), p = profiles[id]; if (!pane) return;
     pane.style.setProperty('--fs', p.fs + 'pt'); pane.style.setProperty('--ls', p.ls + 'px'); pane.style.setProperty('--hf', p.font);
+    pane.style.setProperty('--ws', p.ws + 'px'); pane.style.setProperty('--lh', p.lh);
   });
   const p = P();
   [...$('nk-dots').children].forEach((d, i) => {
@@ -1885,7 +1905,7 @@ function applyStyles() {
   syncSideUI();
   studentsChanged();   // remember the settings, and show whether the picked student's are saved
   // After CSS is applied, check overlay alignment (font-dependent) on next frame
-  requestAnimationFrame(verifyOverlays);
+  requestAnimationFrame(() => verifyOverlays());
 }
 
 /**
@@ -1895,18 +1915,18 @@ function applyStyles() {
  * whole letter takes the highlight colour — no fringe, no guessing.
  * Non-destructive (class only) so switching fonts/modes can recover.
  */
-function verifyOverlays() {
-  const v = $('text-viewer');
+function verifyOverlays(v = $('text-viewer')) {
   if (!v) return;
   const obs = v.querySelectorAll('.c.ob');
   // A column with a Niqqud font has no letter drawn twice, so nothing there to line up
-  const nfOn = { R: !!nkFontFit(profiles.R), L: tikkun && !!nkFontFit(profiles.L) };
+  const nfOn = {};
   // Each letter's two layers to compare: [letter, layer, layer]
   const checks = [];
   for (const ob of obs) {
     const pane = ob.closest('.pane');
-    const id = pane && pane.id === 'pane-L' ? 'L' : 'R';
-    const p = profiles[id];
+    const id = pane ? pane.id.slice(5) : 'R';
+    const p = colOf(id);
+    if (!(id in nfOn)) nfOn[id] = !!nkFontFit(p);
     // Active mark-only overlay: niqqud-only uses .top-nv, trope marks-only uses .top-nt
     const nkChar = p && p.nk.on && p.nk.mode === 'char' && p.content === 'full';
     const tpMark = p && p.tp.on && p.tp.mode === 'mark' && p.content === 'full';
@@ -2322,7 +2342,8 @@ function updateTanachToolsVisibility() {
   setToolAvail($('lab-tosafot'), hasTosafot && !vilnaOn, 'The Vilna daf already has Tosafot', !hasTosafot);
   setToolAvail($('lab-vilna'), isGemara, '', true);
   setToolAvail($('lab-vilna-nk'), vilnaOn, '', true);
-  // The Vilna daf keeps the page's own letter sizes and is one page: no font size, no Tikkun columns
+  // The Vilna daf keeps the page's own letter sizes and is one page: no font size, word or line spacing, no Tikkun columns
+  ['ws', 'lh'].forEach(id => { const e = $(id); if (e) { e.disabled = vilnaOn; e.title = vilnaOn ? 'The Vilna daf keeps the page\'s own lines' : ''; } });
   ['fs', 'fs-minus', 'fs-plus'].forEach(id => {
     const e = $(id); if (!e) return;
     e.disabled = vilnaOn; e.title = vilnaOn ? 'The Vilna daf keeps the page\'s own letter sizes' : '';
@@ -2518,7 +2539,7 @@ function applyRoot(id, scope) {
     pane.querySelectorAll('.sh').forEach(e => e.classList.remove('sh'));
     pane.querySelectorAll('.rm').forEach(e => e.classList.remove('rm'));
   }
-  const t = normRoot(stripMarks(profiles[id].sh.root).replace(/\s/g, ''));
+  const t = normRoot(stripMarks(colOf(id).sh.root).replace(/\s/g, ''));
   let n = 0;
   if (t.length >= 2) {
     const mark = (w, idx) => {
@@ -2560,9 +2581,8 @@ function applyRoot(id, scope) {
   }
   return n;
 }
-function applyRootDaf(root) {
+function applyRootDaf(root, p = profiles.R) {
   root.querySelectorAll('.vl-ch.sh, .vl-ch.rm').forEach(e => e.classList.remove('sh', 'rm'));
-  const p = profiles.R;
   if (!p.sh.on) return 0;
   const t = normRoot(stripMarks(p.sh.root).replace(/\s/g, ''));
   if (t.length < 2) return 0;
@@ -2765,6 +2785,57 @@ function vilnaFontStack(name) {
   return '"' + n.replace(/"/g, '') + '","Rubik","Arial Hebrew","Noto Sans Hebrew",sans-serif';
 }
 
+/** The amudim to show. The Vilna daf stays one amud at a time (measured layout is heavy); the chapter menu picks which. */
+function vilnaLabels() {
+  const visible = getVisibleChapters();
+  const chapSel = $('select-chapter');
+  let idx = chapSel ? parseInt(chapSel.value, 10) : 0;
+  if (!Number.isFinite(idx) || idx < 0 || idx >= visible.length) idx = 0;
+  let labels = visible[idx] && visible[idx].label ? [visible[idx].label] : [];
+  // "Whole selection": every amud in the range (capped — each amud is a full measured page)
+  if (chapSel && chapSel.value === 'all') {
+    const VILNA_MAX = 10;
+    labels = visible.map(c => c.label).filter(Boolean);
+    if (labels.length > VILNA_MAX) {
+      toast(`Showing the first ${VILNA_MAX} amudim — set a range to see others`);
+      labels = labels.slice(0, VILNA_MAX);
+    }
+  }
+  return labels;
+}
+/** The daf engine's options for one set of settings, once its font is ready to measure. */
+async function vilnaOptsFor(p) {
+  // Prefer local Otiyot fonts; fall back to the engine defaults.
+  // Char budgets INCLUDE spaces (medium targets).
+  // Tuned: Rashi +4; Gemara −6 total from prior pass (−2 then −4).
+  // Coordinate engine only uses font family/weight from opts.
+  // Line sizes come from the shas_json measured boxes (sz), not from these numbers.
+  // Use the sidebar Hebrew Font for both Gemara and commentary.
+  // Line sizes still come from shas_json (sz); only the face changes.
+  const face = vilnaFontStack(p.font);
+  const vilnaOpts = {
+    fonts: {
+      gemara:  { family: face, weight: 400, boldWeight: 700 },
+      comment: { family: face, weight: 400, boldWeight: 700 },
+    },
+    letterSpacing: +p.ls || 0,
+    niqqud: showVilnaNiqqud,   // Sefaria niqqud + . , on the Gemara (shas_niqqud/)
+    // Colour the daf's niqqud with the same rules/classes as the text view (in one font: the
+    // daf is built after awaits, so the flag is set again here)
+    clusterSpans: word => { useNkFont = false; return clusterSpans(word).spans; },
+  };
+  // Ensure the chosen face is ready before measuring lines
+  try {
+    if (document.fonts && document.fonts.load) {
+      await Promise.all([
+        document.fonts.load('400 18px ' + (p.font || 'Rubik')),
+        document.fonts.load('700 18px ' + (p.font || 'Rubik')),
+      ]);
+    }
+  } catch (_) { /* proceed with fallback metrics */ }
+  return vilnaOpts;
+}
+
 async function renderVilnaGemara() {
   const v = $('text-viewer');
   if (!v) return;
@@ -2780,55 +2851,14 @@ async function renderVilnaGemara() {
     v.innerHTML = `<div class="empty-state"><div class="empty-title">Choose a masechta</div></div>`;
     return;
   }
-  // Vilna stays one amud at a time (measured layout is heavy); chapter menu picks which
-  const visible = getVisibleChapters();
-  const chapSel = $('select-chapter');
-  let idx = chapSel ? parseInt(chapSel.value, 10) : 0;
-  if (!Number.isFinite(idx) || idx < 0 || idx >= visible.length) idx = 0;
-  let labels = visible[idx] && visible[idx].label ? [visible[idx].label] : [];
-  // "Whole selection": every amud in the range (capped — each amud is a full measured page)
-  if (chapSel && chapSel.value === 'all') {
-    const VILNA_MAX = 10;
-    labels = visible.map(c => c.label).filter(Boolean);
-    if (labels.length > VILNA_MAX) {
-      toast(`Showing the first ${VILNA_MAX} amudim — set a range to see others`);
-      labels = labels.slice(0, VILNA_MAX);
-    }
-  }
+  const labels = vilnaLabels();
   if (!labels.length) {
     v.innerHTML = `<div class="empty-state"><div class="empty-title">Pick a daf</div><div class="empty-sub">Select a daf or set a range like 2a–3b.</div></div>`;
     return;
   }
   const use = labels;
   v.innerHTML = `<div class="empty-state"><div class="empty-title">Loading Vilna layout…</div><div class="empty-sub">${use.map(esc).join(' · ')}</div></div>`;
-  // Prefer local Otiyot fonts; fall back to the engine defaults.
-  // Char budgets INCLUDE spaces (medium targets).
-  // Tuned: Rashi +4; Gemara −6 total from prior pass (−2 then −4).
-  // Coordinate engine only uses font family/weight from opts.
-  // Line sizes come from the shas_json measured boxes (sz), not from these numbers.
-  // Use the sidebar Hebrew Font for both Gemara and commentary.
-  // Line sizes still come from shas_json (sz); only the face changes.
-  const face = vilnaFontStack(P().font);
-  const vilnaOpts = {
-    fonts: {
-      gemara:  { family: face, weight: 400, boldWeight: 700 },
-      comment: { family: face, weight: 400, boldWeight: 700 },
-    },
-    letterSpacing: +P().ls || 0,
-    niqqud: showVilnaNiqqud,   // Sefaria niqqud + . , on the Gemara (shas_niqqud/)
-    // Colour the daf's niqqud with the same rules/classes as the text view (in one font: the
-    // daf is built after awaits, so the flag is set again here)
-    clusterSpans: word => { useNkFont = false; return clusterSpans(word).spans; },
-  };
-  // Ensure the chosen face is ready before measuring lines
-  try {
-    if (document.fonts && document.fonts.load) {
-      await Promise.all([
-        document.fonts.load('400 18px ' + (P().font || 'Rubik')),
-        document.fonts.load('700 18px ' + (P().font || 'Rubik')),
-      ]);
-    }
-  } catch (_) { /* proceed with fallback metrics */ }
+  const vilnaOpts = await vilnaOptsFor(P());
   try {
     const html = await VilnaGemara.buildVilnaRange(bookTitle, use, vilnaOpts);
     v.innerHTML = html;
@@ -2867,64 +2897,14 @@ async function renderVilnaGemara() {
   }
 }
 
-function render() {
-  const v = $('text-viewer');
-  if (!v) return;
-  const token = ++_renderToken;   // cancels any chunked render still streaming in
-  _pendingFlush = null;
-  // Vilna three-column layout for Gemara (async)
-  if (corpus === 'gemara' && showVilna && chapters.length) {
-    renderVilnaGemara();
-    return;
-  }
-  v.classList.remove('vilna-mode');
-  const ids = tikkun ? ['R', 'L'] : ['R'];
-  const src = getSource();
-  const hasReal = chapters.length > 0;
-  v.classList.toggle('tikkun', tikkun);
-
-  if (corpus === 'siddur' && hasReal && !src.length) {
-    v.innerHTML = `<div class="empty-state"><div class="empty-icon">סידור</div><div class="empty-title">Choose a tefillah</div><div class="empty-sub">Pick the day, then the tefillah, then the piece. Or type its name.</div><button type="button" class="btn sky" id="sid-start">Choose a tefillah</button></div>`;
-    $('sid-start').onclick = e => { e.stopPropagation(); openSiddurPicker(); };   // not a click outside the menu, which closes it
-    applyStyles(); updateCount(); return;   // the count must not describe the page that was here before
-  }
-  // Empty state when no book loaded (sample only if nothing chosen)
-  if (!hasReal && !src.some(c => c.verses && c.verses.length && c.num)) {
-    v.innerHTML = loadProblem ? problemPage(loadProblem) : EMPTY_PAGE;
-    applyStyles(); updateCount();
-    return;
-  }
-
-  let banner = '';
-  if (pasukRange && (corpus === 'tanach' || corpus === 'mishna' || corpus === 'gemara')) {
-    let left, right;
-    if (corpus === 'gemara') {
-      left = pasukRange.fromLabel || (pasukRange.from.ch + (pasukRange.from.v ? 'b' : 'a'));
-      right = pasukRange.toLabel || (pasukRange.to.ch + (pasukRange.to.v ? 'b' : 'a'));
-    } else if (corpus === 'mishna') {
-      left = String(pasukRange.from.ch);
-      right = String(pasukRange.to.ch);
-    } else {
-      const fmt = (r) => r.v >= 9999 ? String(r.ch) : `${r.ch}:${r.v}`;
-      left = fmt(pasukRange.from); right = fmt(pasukRange.to);
-    }
-    banner = `<div class="range-banner">Showing ${left} – ${right} (inclusive)</div>`;
-  }
-
-  // Classic full render — entire selection in the DOM (no virtual list)
-  v.classList.remove('has-rashi');
-  if (v._virtScroll) {
-    v.removeEventListener('scroll', v._virtScroll);
-    v._virtScroll = null;
-  }
-
-  // Chunked render: build the first screenful right away, stream the rest in idle slices.
-  // Each unit is a thunk, so HTML for off-screen verses is not even generated until its turn.
-  const jobs = ids.map(id => {
-    const stam = profiles[id].content === 'stam';
+/** The pieces of the page for each column in ids, with that column's settings (profs). Each is a function that
+ *  writes its HTML, so what is off-screen is not even written until its turn. */
+function pageJobs(ids, src, profs) {
+  return ids.map(id => {
+    const stam = profs[id].content === 'stam';
     // Honour this column's advanced-niqqud and Niqqud font settings while generating its HTML
-    useAdvancedNikud = !!(profiles[id].nk && profiles[id].nk.advanced);
-    useNkFont = !!nkFontOf(profiles[id]);
+    useAdvancedNikud = !!(profs[id].nk && profs[id].nk.advanced);
+    useNkFont = !!nkFontOf(profs[id]);
     const pieces = [];
     src.forEach((c, ci) => {
       if (c.where) pieces.push(() => `<div class="ch sid-where" dir="ltr">${esc(c.where)}</div>`);
@@ -2933,8 +2913,8 @@ function render() {
       const isGemara = corpus === 'gemara';
       (c.verses || []).forEach((txt, i) => pieces.push(() => {
         // Re-assert in case another column's job ran in between (chunked)
-        useAdvancedNikud = !!(profiles[id].nk && profiles[id].nk.advanced);
-        useNkFont = !!nkFontOf(profiles[id]);
+        useAdvancedNikud = !!(profs[id].nk && profs[id].nk.advanced);
+        useNkFont = !!nkFontOf(profs[id]);
         if (corpus === 'siddur') return siddurLineHTML(txt, c, stam);
         const vnRaw = verseNums ? verseNums[i] : (i + 1);
         const vn = (corpus === 'tanach' || corpus === 'mishna') ? toGimatria(vnRaw) : vnRaw;
@@ -3018,6 +2998,67 @@ function render() {
     });
     return { id, pieces, pos: 0 };
   });
+}
+
+function render() {
+  const v = $('text-viewer');
+  if (!v) return;
+  const token = ++_renderToken;   // cancels any chunked render still streaming in
+  _pendingFlush = null;
+  studentsChanged();   // remember what is on the page (pageNow)
+  // Vilna three-column layout for Gemara (async)
+  if (corpus === 'gemara' && showVilna && chapters.length) {
+    renderVilnaGemara();
+    return;
+  }
+  v.classList.remove('vilna-mode');
+  syncParsha();
+  const ids = tikkun ? ['R', 'L'] : ['R'];
+  const src = getSource();
+  const hasReal = chapters.length > 0;
+  v.classList.toggle('tikkun', tikkun);
+
+  if (corpus === 'siddur' && hasReal && !src.length) {
+    v.innerHTML = `<div class="empty-state"><div class="empty-icon">סידור</div><div class="empty-title">Choose a tefillah</div><div class="empty-sub">Pick the day, then the tefillah, then the piece. Or type its name.</div><button type="button" class="btn sky" id="sid-start">Choose a tefillah</button></div>`;
+    $('sid-start').onclick = e => { e.stopPropagation(); openSiddurPicker(); };   // not a click outside the menu, which closes it
+    applyStyles(); updateCount(); return;   // the count must not describe the page that was here before
+  }
+  // Empty state when no book loaded (sample only if nothing chosen)
+  if (!hasReal && !src.some(c => c.verses && c.verses.length && c.num)) {
+    v.innerHTML = loadProblem ? problemPage(loadProblem) : EMPTY_PAGE;
+    if (!loadProblem && sheets.length) {
+      v.querySelector('.empty-state').insertAdjacentHTML('beforeend', '<button type="button" class="btn sky" id="sheet-start">Open one of my sheets</button>');
+      $('sheet-start').onclick = e => { e.stopPropagation(); $('sheet-menu').open = true; };   // not a click outside the menu, which closes it
+    }
+    applyStyles(); updateCount();
+    return;
+  }
+
+  let banner = '';
+  if (pasukRange && (corpus === 'tanach' || corpus === 'mishna' || corpus === 'gemara')) {
+    let left, right;
+    if (corpus === 'gemara') {
+      left = pasukRange.fromLabel || (pasukRange.from.ch + (pasukRange.from.v ? 'b' : 'a'));
+      right = pasukRange.toLabel || (pasukRange.to.ch + (pasukRange.to.v ? 'b' : 'a'));
+    } else if (corpus === 'mishna') {
+      left = String(pasukRange.from.ch);
+      right = String(pasukRange.to.ch);
+    } else {
+      const fmt = (r) => r.v >= 9999 ? String(r.ch) : `${r.ch}:${r.v}`;
+      left = fmt(pasukRange.from); right = fmt(pasukRange.to);
+    }
+    banner = `<div class="range-banner">${parNow ? `${esc(parName(parNow))} (${left} – ${right})` : `Showing ${left} – ${right} (inclusive)`}</div>`;
+  }
+
+  // Classic full render — entire selection in the DOM (no virtual list)
+  v.classList.remove('has-rashi');
+  if (v._virtScroll) {
+    v.removeEventListener('scroll', v._virtScroll);
+    v._virtScroll = null;
+  }
+
+  // Chunked render: build the first screenful right away, stream the rest in idle slices.
+  const jobs = pageJobs(ids, src, profiles);
 
   // Two sides: each side starts with its name tag (syncSideUI writes it; a click on it picks that side)
   const tag = id => tikkun ? `<button type="button" class="side-tag" data-side="${id}"></button>` : '';
@@ -3026,8 +3067,9 @@ function render() {
   const loadBar = $('preview-load-bar');
   if (loadBar) loadBar.hidden = true;
 
-  // characters of HTML for the initial locked preview; a part of the Siddur (a few hundred words) shows whole
-  const FIRST_BUDGET = corpus === 'siddur' ? 500000 : 90000;
+  // characters of HTML for the initial locked preview: about 50 pesukim, so nearly every aliyah and perek shows
+  // whole (a slider step takes ~0.1 s there); a part of the Siddur (a few hundred words) shows whole
+  const FIRST_BUDGET = corpus === 'siddur' ? 500000 : 400000;
   const sliceInto = budget => {
     let more = false;
     jobs.forEach(j => {
@@ -3097,6 +3139,7 @@ function printLabel() {
     return refs.length ? book + ' ' + (refs.length > 1 ? refs[0] + '–' + refs[refs.length - 1] : refs[0]) : book;
   }
   const word = CH_WORD[corpus] || '';
+  if (parNow) return `${parName(parNow)} (${book} ${parRange(parNow.n, parNow.a).join('–')})`;
   const from = $('range-from') ? $('range-from').value.trim() : '', to = $('range-to') ? $('range-to').value.trim() : '';
   if (pasukRange && from) return book + ' · ' + (to && to !== from ? from + '–' + to : from);
   const vis = getVisibleChapters();
@@ -3232,6 +3275,7 @@ function loadControls() {
   buildTropes();
   profiles[side].ls = Math.round(+profiles[side].ls) || 0;   // the shown side only, also under "Both"
   $('font-picker').value = p.font; $('ls').value = p.ls; $('ls-val').textContent = p.ls + 'px'; $('fs').value = p.fs;
+  $('ws').value = p.ws; $('ws-val').textContent = p.ws + 'px'; $('lh').value = p.lh; $('lh-val').textContent = '+' + p.lh + '%';
   setSeg('side-seg', bothSides ? 'B' : side); setSeg('content-seg', p.content);
   syncNkFontUI();
   applyStyles(); updateCount();
@@ -3379,6 +3423,11 @@ function finishLibraryLoad(label) {
   }
   updateTanachToolsVisibility(); updateChapterUI();
   fillSections();
+  if (!pageReady) {   // the first time: back to the page that was open last
+    const last = tidyPage(stuRead(PAGE_KEY));
+    pageReady = true;
+    if (last) guard(openPage)(last, true);
+  }
 }
 
 // Always load the library from the local relative path ./texts
@@ -3834,16 +3883,80 @@ function fillChapterSelect() {
     chapSel.innerHTML =
       visible.map((c, i) => `<option value="${i}">${CH_WORD[corpus] || ''}${esc(c.label)}</option>`).join('') +
       (visible.length > 1 ? '<option value="all">Whole selection</option>' : '');
+    // A range of pesukim shows whole, so the menu says "Whole selection" while it is on
+    const was = chapSel._range; chapSel._range = corpus === 'tanach' && !!pasukRange && visible.length > 1;
     if (visible.length) {
-      if (prev === 'all') chapSel.value = 'all';
+      if (chapSel._range || (prev === 'all' && !was)) chapSel.value = 'all';
       else {
         const keep = parseInt(prev, 10);
         chapSel.value = (Number.isFinite(keep) && keep >= 0 && keep < visible.length) ? String(keep) : '0';
       }
+      const at = pageWant ? visible.findIndex(c => c.label === pageWant.ch) : -1;   // a sheet being opened names its chapter
+      if (at >= 0) chapSel.value = String(at); else if (pageWant && pageWant.ch === 'all' && visible.length > 1) chapSel.value = 'all';
     }
   }
-  siddurSel = new Set();
+  siddurSel = new Set(pageWant ? sidFind(pageWant.sid) : []);
+  const first = chapters[Math.min(...siddurSel)];
+  if (first) Object.assign(sidView, { day: first.day, svc: first.svc, part: first.part });
   buildSiddurPicker(); updateChapterUI();
+}
+
+/* ───────── Parsha and aliyah (Chumash): a quick way to a range ───────── */
+let parNow = null;   // { n: parsha, a: aliyah, or -1 for all of it } while the range on the page is exactly that
+const parRange = (n, a) => { const al = PARSHA_LIST[n].al; return a < 0 ? [al[0][0], al[6][1]] : al[a]; };
+const parName = at => PARSHA_LIST[at.n].name + (at.a < 0 ? '' : ' · ' + ALIYAH_NAMES[at.a]);
+function parFind() {
+  const it = curItem();
+  if (corpus !== 'tanach' || !it || !pasukRange) return null;
+  const ref = r => r.ch + ':' + r.v, from = ref(pasukRange.from), to = ref(pasukRange.to);
+  for (let n = 0; n < PARSHA_LIST.length; n++) if (PARSHA_LIST[n].book === it.title)
+    for (let a = -1; a < 7; a++) { const r = parRange(n, a); if (r[0] === from && r[1] === to) return { n, a }; }
+  return null;
+}
+/** The two menus and ◀ ▶ follow the page (every render): a typed range that is a whole parsha shows as that parsha. */
+function syncParsha() {
+  const sel = $('select-parsha'), al = $('select-aliyah'); if (!sel || !al) return;
+  parNow = parFind();
+  sel.hidden = corpus !== 'tanach' || $('select-category').value !== 'Torah';
+  sel.value = parNow ? String(parNow.n) : '';
+  al.hidden = sel.hidden || !parNow;
+  al.value = parNow ? String(parNow.a) : '-1';
+  if (parNow) [['ch-prev', 'Previous '], ['ch-next', 'Next ']].forEach(([id, word]) => {
+    const b = $(id); b.title = word + (parNow.a < 0 ? 'parsha' : 'aliyah'); b.setAttribute('aria-label', b.title);
+  });
+}
+/** Show a parsha (a = -1) or one of its aliyos, opening its Chumash first if another book is open. */
+const pickParsha = guard(async (n, a) => {
+  const i = library.tanach.findIndex(x => x.title === PARSHA_LIST[n].book);
+  if (i < 0) { toast(PARSHA_LIST[n].book + ' is not in the library', 'warn'); return; }
+  [$('range-from').value, $('range-to').value] = parRange(n, a);
+  if ($('select-title').value !== String(i)) { $('select-title').value = String(i); await openBook(); }
+  else await applyTanachOptions();
+  $('text-viewer').scrollTop = 0;
+});
+/** ◀ ▶ while a parsha is on the page: the next parsha, or the next aliyah (on into the next parsha). */
+function stepParsha(d) {
+  let { n, a } = parNow;
+  if (a < 0) n += d;
+  else { a += d; if (a > 6) { n++; a = 0; } else if (a < 0) { n--; a = 6; } }
+  if (PARSHA_LIST[n]) pickParsha(n, a);
+}
+/** Another book was picked: the parsha's range belongs to the last one. */
+function dropParsha() {
+  if (!parNow) return;
+  $('range-from').value = $('range-to').value = ''; pasukRange = null;
+}
+function initParsha() {
+  const sel = $('select-parsha'); if (!sel) return;
+  const books = [...new Set(PARSHA_LIST.map(p => p.book))];
+  sel.innerHTML = '<option value="">Parsha</option>' + books.map(b => `<optgroup label="${b}">` +
+    PARSHA_LIST.map((p, i) => p.book === b ? `<option value="${i}">${esc(p.name)}</option>` : '').join('') + '</optgroup>').join('');
+  $('select-aliyah').innerHTML = '<option value="-1">Whole parsha</option>' + ALIYAH_NAMES.map((a, i) => `<option value="${i}">${esc(a)}</option>`).join('');
+  sel.onchange = () => {
+    if (sel.value !== '') { pickParsha(+sel.value, -1); return; }
+    $('select-chapter').value = '0'; onChapterChange();   // "Parsha": back to choosing by chapter
+  };
+  $('select-aliyah').onchange = e => { if (parNow) pickParsha(parNow.n, +e.target.value); };
 }
 
 async function applyTanachOptions() {
@@ -3962,7 +4075,7 @@ const openBook = guard(async () => {
       fillChapterSelect();
       updateTanachToolsVisibility();
       const chapSel = $('select-chapter');
-      if (chapSel && chapters.length) chapSel.value = '0';
+      if (chapSel && chapters.length && !pageWant) chapSel.value = '0';
       toast(item.title + ' · ' + labels.length + ' amudim (local)', 'ok');
       render();
       return;
@@ -4013,7 +4126,7 @@ const openBook = guard(async () => {
     await applyTanachOptions();
   } else {
     render();
-    openSiddurPicker();   // nothing is chosen yet: the menu is the next step
+    if (!siddurSel.size) openSiddurPicker();   // nothing is chosen yet: the menu is the next step
   }
 });
 
@@ -4042,6 +4155,7 @@ const onChapterChange = guard(async () => {
 });
 function stepChapter(d) {
   if (corpus === 'siddur') { stepSiddur(d); return; }
+  if (parNow) { stepParsha(d); return; }
   const s = $('select-chapter');
   if (!s || !s.options.length) return;
   // Clear range so arrows navigate chapters instead of being overridden
@@ -4358,7 +4472,7 @@ function fillProfile(def, val, path) {
   if (typeof def === 'number') {
     if (!isFinite(val)) return def;
     if (path === 'fs') return Math.min(200, Math.max(6, Math.round(val * 2) / 2));
-    return Math.min(path === 'ls' ? 10 : 100, Math.max(0, Math.round(val)));
+    return Math.min({ ls: 10, ws: 40 }[path] || 100, Math.max(0, Math.round(val)));
   }
   if (typeof def !== 'string') return val;                                    // on / off
   if (STU_MODES[path]) return STU_MODES[path].includes(val) ? val : def;
@@ -4402,7 +4516,8 @@ function stuRemember() {
   clearTimeout(stuTimer); stuTimer = 0;
   if (!stuReady) return;
   stuWrite(LAST_KEY, { v: 1, ...stuSnap(), student: stuCur || null });
-  stuStatus();
+  if (pageReady && !pageWant) stuWrite(PAGE_KEY, pageNow());
+  stuStatus(); syncSheets();
 }
 function stuNote(text, ok = true) {
   stuNoteText = text; stuNoteOk = ok;
@@ -4416,6 +4531,7 @@ function stuStatus() {
   $('stu-save').title = !s ? 'Pick a student, or add a new one' : dirty ? `Keep these settings for ${s.name}` : 'Already saved';
   $('stu-rename').disabled = $('stu-delete').disabled = !s;
   $('stu-export').disabled = !students.length;
+  $('stu-class').disabled = !students.length; $('btn-print-class').hidden = students.length < 2;
   let text = '', cls = '';
   if (stuNoteText && (!stuNoteOk || !dirty)) { text = stuNoteText; cls = stuNoteOk ? 'ok' : 'warn'; }
   else if (!stuStore) { text = 'This browser is not letting the app save. Settings last until the page closes.'; cls = 'warn'; }
@@ -4463,15 +4579,18 @@ function stuDelete() {
   students = students.filter(x => x !== s); stuCur = '';
   stuSaveList(); stuFill(); stuRemember(); stuNote(stuDot(`Deleted ${s.name}`));
 }
+/** Hand the teacher a file to keep (it goes to their Downloads). */
+function saveFile(name, data) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
 /** The student list as a file, to move it to another computer or give it to another teacher. */
 function stuExport() {
   if (!students.length) return;
-  const data = { app: 'Otiyot+ Press', kind: 'students', v: 1, students: students.map(({ name, R, L, tikkun }) => ({ name, R, L, tikkun })) };
-  const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
-  const a = document.createElement('a');
-  a.href = url; a.download = 'Otiyot Press students.json';
-  document.body.append(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  saveFile('Otiyot Press students.json', { app: 'Otiyot+ Press', kind: 'students', v: 1, students: students.map(({ name, R, L, tikkun }) => ({ name, R, L, tikkun })) });
   const n = students.length;
   stuNote(`Saving ${n} student${n > 1 ? 's' : ''} as "Otiyot Press students.json".`);
 }
@@ -4531,6 +4650,290 @@ function initStudents() {
   addEventListener('pagehide', () => { if (stuTimer) stuRemember(); });
   stuReady = true;
   stuStatus();
+}
+
+/* ───────── Sheets: a page kept by name, to open again ───────── */
+// A sheet keeps what is on the page (the text, Rashi and the rest, the shoresh searched) and how it looks. While a
+// student is picked, opening one keeps that student's settings. No student is named in a sheet. The page on screen
+// is also remembered, so a reload brings it back. Words changed by hand ("Edit the text") are not kept.
+const SHEET_KEY = 'otiyot-press.sheets', PAGE_KEY = 'otiyot-press.page';
+const PAGE_OPTS = { translation: 'opt-translation', rashi: 'opt-rashi', rashiEn: 'opt-rashi-en', tosafot: 'opt-tosafot', vilna: 'opt-vilna', vilnaNk: 'opt-vilna-nk', lines: 'opt-line-break', notes: 'opt-sid-notes' };
+let sheets = [], sheetCur = '', sheetTyped = false;
+let pageReady = false;   // the last page was put back (or there was none), so what is on screen may be remembered
+let pageWant = null;     // the page being opened, while its book loads
+/** A Siddur piece by its place and name, not its number, which may change in a later version. Twins are counted: "…|2". */
+function sidKeys() {
+  const seen = new Map();
+  return chapters.map(c => {
+    const k = [c.day, c.svc, c.part, c.label].join('|'), n = (seen.get(k) || 0) + 1;
+    seen.set(k, n);
+    return n > 1 ? k + '|' + n : k;
+  });
+}
+function sidFind(keys) {
+  const all = new Map(sidKeys().map((k, i) => [k, i]));
+  return keys.map(k => all.get(k)).filter(i => i !== undefined);
+}
+/** What is on the page now, as plain data; null for an empty page. */
+function pageNow() {
+  const it = curItem(); if (!it || !chapters.length) return null;
+  const pg = { corpus, book: it.title, from: '', to: '', ch: '', sid: [], root: [profiles.R.sh.root, profiles.L.sh.root], opts: {} };
+  for (const k in PAGE_OPTS) pg.opts[k] = $(PAGE_OPTS[k]).checked;
+  if (corpus === 'siddur') { const keys = sidKeys(); pg.sid = [...siddurSel].sort((a, b) => a - b).map(i => keys[i]); return pg; }
+  if (pasukRange) {
+    const ref = (r, lab) => corpus === 'gemara' ? lab : corpus === 'mishna' || r.v >= 9999 ? String(r.ch) : r.ch + ':' + r.v;
+    pg.from = ref(pasukRange.from, pasukRange.fromLabel); pg.to = ref(pasukRange.to, pasukRange.toLabel);
+  }
+  const v = $('select-chapter').value, at = getVisibleChapters()[+v];
+  pg.ch = v === 'all' ? 'all' : at ? String(at.label) : '';
+  return pg;
+}
+/** A saved page, checked bit by bit (it may come from a file): what is wrong or missing is left out. */
+function tidyPage(x) {
+  if (!x || typeof x !== 'object' || !['tanach', 'mishna', 'gemara', 'siddur'].includes(x.corpus) || typeof x.book !== 'string') return null;
+  const str = (v, re) => typeof v === 'string' && re.test(v) ? v : '';
+  const ref = v => str(v, /^\d{1,3}(:\d{1,3}|[ab])?$/), o = x.opts && typeof x.opts === 'object' ? x.opts : {}, opts = {};
+  for (const k in PAGE_OPTS) opts[k] = typeof o[k] === 'boolean' ? o[k] : k === 'notes';
+  return { corpus: x.corpus, book: x.book.slice(0, 80), from: ref(x.from), to: ref(x.to), ch: str(x.ch, /^(all|\d{1,3}[ab]?)$/),
+    sid: (Array.isArray(x.sid) ? x.sid : []).filter(k => typeof k === 'string' && k.length < 200).slice(0, 800),
+    root: [0, 1].map(i => str(Array.isArray(x.root) ? x.root[i] : '', /^[א-ת ]{0,12}$/)), opts };
+}
+/** Put a page on screen: its tab, book, options, and range, chapter or pieces. */
+async function openPage(pg, quiet) {
+  const list = library[pg.corpus] || [], i = list.findIndex(x => x.title === pg.book);
+  if (i < 0) { if (!quiet) toast(pg.book + ' is not in the library', 'warn'); return false; }
+  pageWant = pg;
+  try {
+    showTab(pg.corpus);
+    $('select-category').value = list[i].section; fillBooks(); $('select-title').value = String(i);
+    const o = pg.opts;
+    for (const k in PAGE_OPTS) $(PAGE_OPTS[k]).checked = o[k];
+    showTranslation = o.translation; showRashi = o.rashi; showRashiEn = o.rashi && o.rashiEn; showTosafot = o.tosafot;
+    showVilna = o.vilna; showVilnaNiqqud = o.vilnaNk; lineBreakPostPasuk = o.lines; sidNotes = o.notes;
+    ['R', 'L'].forEach((id, k) => { profiles[id].sh.root = pg.root[k]; });
+    $('range-from').value = pg.from; $('range-to').value = pg.to;
+    if (pg.corpus !== 'siddur') pasukRange = parseRangeFromBoxes();
+    updateTanachToolsVisibility();
+    await openBook();
+    loadControls();
+    $('text-viewer').scrollTop = 0;
+  } finally { pageWant = null; studentsChanged(); }
+  return true;
+}
+const sheetCleanName = n => typeof n === 'string' ? n.replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+const tidySheet = x => {
+  const name = sheetCleanName(x && x.name), page = tidyPage(x && x.page);
+  return name && page ? { id: typeof x.id === 'string' && x.id ? x.id : stuId(), name, at: +x.at || 0, page, ...stuForm(x) } : null;
+};
+const sheetFind = id => sheets.find(s => s.id === id);
+const sheetSame = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function sheetStore() { stuWrite(SHEET_KEY, { v: 1, list: sheets }); return stuStore; }
+/** "Genesis 12:1–12:13 · Rashi", under a sheet's name. */
+function sheetAbout({ corpus: c, book, from, to, ch, sid, opts: o }) {
+  const at = c === 'siddur' ? ` · ${sid.length} piece${sid.length === 1 ? '' : 's'}` : from ? ` ${from}${to && to !== from ? '–' + to : ''}` : ch && ch !== 'all' ? ' ' + ch : '';
+  const more = [o.vilna && 'Vilna daf', o.translation && 'English', o.rashi && sideName(c === 'gemara' ? book : '').en, o.tosafot && 'Tosafot'].filter(Boolean);
+  return [book + at, ...(c === 'siddur' ? [] : more)].join(' · ');
+}
+function sheetNote(text, ok = true) { const e = $('sheet-note'); e.textContent = text; e.className = 'status ' + (ok ? 'ok' : 'warn'); }
+/** The name offered for the page: the open sheet's while its text is still on the page, else what the page is. */
+function syncSheets() {
+  if (!$('sheet-menu')) return;
+  const pg = pageNow(), open = sheetFind(sheetCur), can = !!pg && (pg.corpus !== 'siddur' || pg.sid.length > 0);
+  if (!sheetTyped) $('sheet-name').value = !can ? '' : open && sheetSame(open.page, pg) ? open.name : printLabel();
+  $('sheet-name').disabled = $('sheet-save').disabled = !can;
+  $('sheet-name').placeholder = can ? 'Name this sheet' : 'Choose a text first';
+  $('sheet-export').disabled = !sheets.length;
+}
+function sheetFill() {
+  sheets.sort((a, b) => b.at - a.at);
+  const row = s => {
+    const div = document.createElement('div'), go = document.createElement('button'), del = document.createElement('button');
+    div.className = 'sheet-row' + (s.id === sheetCur ? ' on' : '');
+    go.type = del.type = 'button'; go.className = 'sheet-go'; del.className = 'sheet-del';
+    const nm = document.createElement('span'), sub = document.createElement('span');
+    nm.className = 'sheet-nm'; nm.textContent = s.name; nm.dir = 'auto'; sub.className = 'sheet-sub'; sub.textContent = sheetAbout(s.page);
+    go.append(nm, sub); go.onclick = () => openSheet(s.id);
+    del.textContent = '✕'; del.title = 'Delete ' + s.name; del.setAttribute('aria-label', del.title); del.onclick = e => { e.stopPropagation(); sheetDelete(s.id); };
+    div.append(go, del);
+    return div;
+  };
+  const none = document.createElement('div'); none.className = 'sheet-none'; none.textContent = 'No sheets yet. Choose a text, then click Save.';
+  $('sheet-list').replaceChildren(...(sheets.length ? sheets.map(row) : [none]));
+  syncSheets();
+}
+function sheetSave() {
+  const name = sheetCleanName($('sheet-name').value), page = pageNow();
+  if (!page) return;
+  if (!name) { sheetNote('Type a name first.', false); $('sheet-name').focus(); return; }
+  const twin = sheets.find(s => s.name.toLowerCase() === name.toLowerCase());
+  if (twin && !confirm(`There is already a sheet called ${twin.name}.\n\nReplace it with the page on screen?`)) return;
+  const s = twin || { id: stuId() };
+  Object.assign(s, { name, at: Date.now(), page: tidyPage(page), ...stuSnap() });
+  if (!twin) sheets.push(s);
+  sheetCur = s.id; sheetTyped = false;
+  const kept = sheetStore();
+  sheetFill();
+  if (!kept) sheetNote('This browser is not letting the app save, so the sheet is gone when the page closes.', false);
+  else sheetNote($('opt-edit').checked ? 'Saved. Words you changed by hand are not kept in a sheet.' : '✓ Saved', !$('opt-edit').checked);
+}
+const openSheet = guard(async id => {
+  const s = sheetFind(id); if (!s) return;
+  $('sheet-menu').open = false;
+  if (!stuFind(stuCur)) stuApply(s, false);
+  if (!await openPage(s.page)) return;
+  sheetCur = id; sheetTyped = false; sheetNote('');
+  sheetFill();
+  toast(stuName() ? `${s.name}, with ${stuName()}'s settings` : s.name, 'ok');
+});
+function sheetDelete(id) {
+  const s = sheetFind(id);
+  if (!s || !confirm(`Delete the sheet ${stuDot(s.name)}\n\nThe page on screen stays as it is.`)) return;
+  sheets = sheets.filter(x => x !== s);
+  if (sheetCur === id) sheetCur = '';
+  sheetStore(); sheetFill(); sheetNote(stuDot('Deleted ' + s.name));
+}
+/** Adds a file's sheets. A name that is already here for another page gets a number, so nothing is lost. */
+async function sheetImport(file) {
+  let j = null;
+  try { j = JSON.parse(await file.text()); } catch (e) { /* not a list of sheets */ }
+  const list = j && Array.isArray(j.sheets) ? j.sheets : null;
+  let n = 0;
+  for (const x of list || []) {
+    const s = tidySheet(x); if (!s) continue;
+    const named = nm => sheets.find(y => y.name.toLowerCase() === nm.toLowerCase());
+    const twin = named(s.name);
+    if (twin && sheetSame(twin.page, s.page)) { Object.assign(twin, { ...s, id: twin.id }); n++; continue; }
+    if (twin) { let k = 2; while (named(`${s.name} (${k})`)) k++; s.name += ` (${k})`; }
+    sheets.push({ ...s, id: stuId() }); n++;
+  }
+  if (!n) { sheetNote(list ? 'No sheets found in that file.' : 'That file has no sheets in it.', false); return; }
+  const kept = sheetStore(); sheetFill();
+  sheetNote(kept ? `Loaded ${n} sheet${n > 1 ? 's' : ''}.` : 'This browser is not letting the app save them.', kept);
+}
+function initSheets() {
+  if (!$('sheet-menu')) return;
+  const saved = stuRead(SHEET_KEY);
+  sheets = (saved && Array.isArray(saved.list) ? saved.list : []).map(tidySheet).filter(Boolean);
+  $('sheet-menu').ontoggle = () => { if ($('sheet-menu').open) { sheetTyped = false; sheetNote(''); sheetFill(); } };
+  $('sheet-name').oninput = () => { sheetTyped = true; };
+  $('sheet-name').onkeydown = e => { if (e.key === 'Enter') sheetSave(); };
+  $('sheet-menu').onkeydown = e => { if (e.key === 'Escape') { $('sheet-menu').open = false; $('sheet-menu').firstElementChild.focus(); } };
+  $('sheet-save').onclick = sheetSave;
+  $('sheet-export').onclick = () => {
+    saveFile('Otiyot Press sheets.json', { app: 'Otiyot+ Press', kind: 'sheets', v: 1, sheets: sheets.map(({ id, ...s }) => s) });
+    sheetNote(`Saving ${sheets.length} sheet${sheets.length > 1 ? 's' : ''} as "Otiyot Press sheets.json".`);
+  };
+  $('sheet-import').onclick = () => $('sheet-file').click();
+  $('sheet-file').onchange = guard(async e => { const f = e.target.files[0]; e.target.value = ''; if (f) await sheetImport(f); });
+  sheetFill();
+}
+
+/* ───────── Print for several students: the text on the page, once for each ticked student ───────── */
+// Every ticked student gets the same text in their own saved settings, with their name on top, starting on a new page.
+// The sheets are built in #class-print, off the screen, printed in one go, then thrown away; the page stays as it was.
+let clsOn = 0;                  // how many students' sheets are ready to print
+const clsSkip = new Set();      // the students unticked last time (until the page closes)
+const frame = () => new Promise(r => requestAnimationFrame(() => setTimeout(r)));
+function clsSync() {
+  const boxes = [...$('cls-list').querySelectorAll('input')], n = boxes.filter(b => b.checked).length;
+  $('cls-go').disabled = !n; $('cls-go').textContent = n ? `Print for ${n} student${n > 1 ? 's' : ''}` : 'Tick a student';
+  $('cls-all').textContent = n === boxes.length ? 'Untick all' : 'Tick all';
+}
+function clsOpen() {
+  const pg = pageNow(), src = pg ? getSource() : [];
+  if (!src.length) { toast('Choose a text first', 'warn'); return; }
+  $('cls-what').textContent = printLabel() + ', in each student\'s own settings, with their name on top.';
+  $('cls-list').replaceChildren(...students.map(s => {
+    const lab = document.createElement('label'), box = document.createElement('input'), name = document.createElement('span');
+    lab.className = 'chk'; box.type = 'checkbox'; box.value = s.id; box.checked = !clsSkip.has(s.id); name.textContent = s.name;
+    box.onchange = () => { clsSkip[box.checked ? 'delete' : 'add'](s.id); clsSync(); };
+    lab.append(box, name);
+    return lab;
+  }));
+  $('cls-overlay').classList.add('open');
+  clsSync(); $('cls-go').focus();
+}
+const clsClose = () => { $('cls-overlay').classList.remove('open'); };
+/** Empty the students' sheets again (after printing, or when building them stopped). */
+function clsEnd() {
+  clsOn = 0; clsCols = {};
+  $('class-print').replaceChildren(); $('dyn-class').textContent = ''; $('dyn').media = '';
+  document.body.classList.remove('class-on');
+}
+/** One student's settings, ready to print: the lesson's shoresh, and a font this computer has. */
+function clsForm(s) {
+  const f = stuForm(s.id === stuCur ? stuSnap() : s), have = new Set([...$('font-picker').options].map(o => o.value));   // the picked student: as on screen
+  f.R.sh.root = profiles.R.sh.root; f.L.sh.root = profiles.L.sh.root || profiles.R.sh.root;
+  for (const p of [f.R, f.L]) {
+    if (!have.has(p.font)) p.font = realFont(DYSLEX_FONT);
+    if (p.nk.font && !have.has(p.nk.font)) p.nk.font = '';
+  }
+  return { name: s.name, ...f };
+}
+async function clsBuild(list, step) {
+  const daf = corpus === 'gemara' && showVilna, src = daf ? null : getSource(), title = printLabel(), book = curItem().title;
+  const labels = daf ? vilnaLabels() : null, box = $('class-print'), css = [];
+  for (const [i, f] of list.entries()) {
+    step(i);
+    await frame();
+    const cols = f.tikkun && !daf ? ['R', 'L'] : ['R'], used = cols.flatMap(c => [f[c].font, nkFontOf(f[c])]).filter(Boolean);
+    await Promise.all(used.map(n => document.fonts.load(`16px "${n}"`, 'אבג').catch(() => {})));
+    const one = document.createElement('div'), head = document.createElement('div'), page = document.createElement('section');
+    one.className = 'class-one' + (daf ? ' class-daf' : ''); one.id = 'cls-' + i;
+    head.className = 'print-title'; head.textContent = daf ? f.name : title + ' — ' + f.name;
+    page.className = 'viewer' + (daf ? ' vilna-mode' : cols.length > 1 ? ' tikkun' : '');
+    one.append(head, page); box.append(one);
+    if (daf) {
+      page.innerHTML = await VilnaGemara.buildVilnaRange(book, labels, await vilnaOptsFor(f.R));
+      css.push(sideCSS('R', f.R, `#cls-${i} .vilna-daf `));
+      $('dyn-class').textContent = css.join('');
+      applyRootDaf(page, f.R);
+      continue;
+    }
+    for (const job of pageJobs(cols, src, f)) {
+      const id = i + job.id, p = f[job.id], pane = document.createElement('div');
+      clsCols[id] = p;
+      pane.className = 'pane'; pane.id = 'pane-' + id;
+      for (const [k, v] of [['--fs', p.fs + 'pt'], ['--ls', p.ls + 'px'], ['--hf', p.font], ['--ws', p.ws + 'px'], ['--lh', p.lh]]) pane.style.setProperty(k, v);
+      pane.innerHTML = job.pieces.map(f => f()).join('');
+      page.append(pane);
+      css.push(sideCSS(id, p));
+      $('dyn-class').textContent = css.join('');
+      if (p.sh.on && p.sh.root) applyRoot(id);
+    }
+    verifyOverlays(page);
+  }
+  if (daf) { await frame(); await document.fonts.ready; await frame(); }   // the daf engine settles its lines a moment after they are placed
+}
+const clsPrint = guard(async () => {
+  const ids = new Set([...$('cls-list').querySelectorAll('input')].filter(b => b.checked).map(b => b.value));
+  const list = students.filter(s => ids.has(s.id)).map(clsForm); if (!list.length) return;
+  const go = $('cls-go'), text = $('cls-overlay').querySelectorAll('button, input');
+  if (!printBigOk(list.length)) return;
+  text.forEach(b => { b.disabled = true; });
+  try {
+    clsEnd();
+    await clsBuild(list, i => { go.textContent = `Getting ready: ${i + 1} of ${list.length}`; });
+    clsOn = list.length;
+    document.body.classList.add('class-on');
+    clsClose();
+    window.print();
+  } catch (e) { clsEnd(); throw e; } finally { text.forEach(b => { b.disabled = false; }); clsSync(); }
+});
+/** Asks first when the print would be very long. */
+function printBigOk() { return true; }
+function initClassPrint() {
+  if (!$('cls-overlay')) return;
+  $('stu-class').onclick = $('btn-print-class').onclick = clsOpen;
+  $('cls-close').onclick = $('cls-cancel').onclick = clsClose;
+  $('cls-overlay').onclick = e => { if (e.target.id === 'cls-overlay') clsClose(); };
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('cls-overlay').classList.contains('open')) clsClose(); });
+  $('cls-all').onclick = () => {
+    const boxes = [...$('cls-list').querySelectorAll('input')], on = !boxes.every(b => b.checked);
+    boxes.forEach(b => { b.checked = on; clsSkip[on ? 'delete' : 'add'](b.value); });
+    clsSync();
+  };
+  $('cls-go').onclick = clsPrint;
 }
 
 /* ───────── Two sides (Tikkun): which side the settings change, and what the two sides are for ───────── */
@@ -4620,6 +5023,29 @@ function tsPick(kind) {
   setTikkun(true);
 }
 
+/** Go to a tab (Tanach, Mishna, Gemara, Siddur): nothing chosen there yet. */
+function showTab(c) {
+  corpus = c;
+  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x.dataset.c === c));
+  chapters = [];
+  rashiChapters = null;
+  translationChapters = null;
+  pasukRange = null; siddurSel = new Set();
+  if ($('range-from')) $('range-from').value = '';
+  if ($('range-to')) $('range-to').value = '';
+  if ($('pasuk-range')) $('pasuk-range').value = '';
+  if ($('opt-translation')) { $('opt-translation').checked = false; }
+  if ($('opt-rashi')) { $('opt-rashi').checked = false; }
+  if ($('opt-rashi-en')) { $('opt-rashi-en').checked = false; }
+  if ($('opt-tosafot')) { $('opt-tosafot').checked = false; }
+  showTranslation = false; showRashi = false; showRashiEn = false; showTosafot = false; /* showVilna persists */
+  rashiEnChapters = null; tosafotChapters = null;
+  const chapSel = $('select-chapter');
+  if (chapSel) chapSel.innerHTML = '<option value="">Chapter</option>';
+  updateTanachToolsVisibility();
+  fillSections();
+  // fillBooks (via fillSections) calls render() to clear stale text
+}
 function init() {
   initPicker();
   panel('nk-strip', 'nk-panel', 'nk-chev'); panel('sh-strip', 'sh-panel', 'sh-chev'); panel('tp-strip', 'tp-panel', 'tp-chev');
@@ -4764,10 +5190,11 @@ function init() {
   };
 
   let _lsVilnaTimer = null;
+  const pageMarksSoon = debounce(() => markPdfPageBreaks(), 300);   // the "PDF page ends" marks follow the new size
   const applyLs = (v) => {
     P().ls = +v;
     $('ls-val').textContent = v + 'px';
-    applyStylesSoon();
+    applyStylesSoon(); pageMarksSoon();
     // Vilna paints letter-spacing inline — rebuild daf after a short debounce
     if (corpus === 'gemara' && showVilna) {
       clearTimeout(_lsVilnaTimer);
@@ -4776,6 +5203,9 @@ function init() {
   };
   $('ls').oninput = e => applyLs(e.target.value);
   $('ls').onchange = e => applyLs(e.target.value);
+  // Words and lines: the daf keeps the page's own, so these are off there (updateTanachToolsVisibility)
+  $('ws').oninput = e => { P().ws = +e.target.value; $('ws-val').textContent = e.target.value + 'px'; applyStylesSoon(); pageMarksSoon(); };
+  $('lh').oninput = e => { P().lh = +e.target.value; $('lh-val').textContent = '+' + e.target.value + '%'; applyStylesSoon(); pageMarksSoon(); };
   $('font-picker').onchange = e => {
     P().font = e.target.value;
     // Rebuild HTML so overlay layers are fresh for the new face (verifyOverlays
@@ -4788,7 +5218,7 @@ function init() {
   const setSize = v => {
     let n = parseFloat(String(v).replace(',', '.'));
     if (!isFinite(n)) n = P().fs;
-    P().fs = Math.min(200, Math.max(6, Math.round(n * 2) / 2)); $('fs').value = P().fs; applyStyles();
+    P().fs = Math.min(200, Math.max(6, Math.round(n * 2) / 2)); $('fs').value = P().fs; applyStyles(); pageMarksSoon();
   };
   $('fs').onchange = e => setSize(e.target.value);
   $('fs').onkeydown = e => { if (e.key === 'Enter') { setSize(e.target.value); e.target.blur(); } };
@@ -4833,7 +5263,7 @@ function init() {
     if (btn) btn.onclick = guard(() => openFolder(k));
     if (chg) chg.onclick = guard(() => openFolder(k, true));
   });
-  window.addEventListener('beforeprint', () => { if (_pendingFlush) _pendingFlush(); });
+  window.addEventListener('beforeprint', () => { if (_pendingFlush && !clsOn) _pendingFlush(); });
   // Copy: a stacked letter (Niqqud only, Trope marks only, a Niqqud font) is a small grid, which
   // the browser copies as a line of its own; copy the selected text as plain letters instead.
   const stacked = p => p.content === 'full' &&
@@ -4854,6 +5284,12 @@ function init() {
   window.addEventListener('beforeprint', () => {
     const lab0 = printLabel();
     if (!lab0) return;
+    if (clsOn) {   // several students: each sheet has its own title; only the file name is needed here
+      _docTitle = document.title;
+      document.title = `${lab0} — ${clsOn} student${clsOn > 1 ? 's' : ''} — Otiyot+ Press`;
+      $('dyn').media = 'not all';   // the screen's colours stay off the students' dafim
+      return;
+    }
     const lab = stuName() ? lab0 + ' — ' + stuName() : lab0;   // the picked student, on paper and in the file name
     _docTitle = document.title;
     document.title = lab + ' — Otiyot+ Press';
@@ -4869,6 +5305,7 @@ function init() {
   window.addEventListener('afterprint', () => {
     document.querySelectorAll('.print-title').forEach(e => e.remove());
     if (_docTitle != null) { document.title = _docTitle; _docTitle = null; }
+    if (clsOn) clsEnd();
   });
   // After print: drop back to the locked preview so the on-screen view never stays "fully loaded"
   window.addEventListener('afterprint', () => {
@@ -4921,28 +5358,11 @@ function init() {
   if ($('btn-tools-close')) $('btn-tools-close').onclick = () => toggleTools(false);
   $('tabs').onclick = e => {
     const tab = e.target.closest('.tab'); if (!tab || tab.disabled) return;
-    corpus = tab.dataset.c;
-    document.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x === tab));
-    chapters = [];
-    rashiChapters = null;
-    translationChapters = null;
-    pasukRange = null; siddurSel = new Set();
-    if ($('range-from')) $('range-from').value = '';
-    if ($('range-to')) $('range-to').value = '';
-    if ($('pasuk-range')) $('pasuk-range').value = '';
-    if ($('opt-translation')) { $('opt-translation').checked = false; }
-    if ($('opt-rashi')) { $('opt-rashi').checked = false; }
-    if ($('opt-rashi-en')) { $('opt-rashi-en').checked = false; }
-    if ($('opt-tosafot')) { $('opt-tosafot').checked = false; }
-    showTranslation = false; showRashi = false; showRashiEn = false; showTosafot = false; /* showVilna persists */
-    rashiEnChapters = null; tosafotChapters = null;
-    const chapSel = $('select-chapter');
-    if (chapSel) chapSel.innerHTML = '<option value="">Chapter</option>';
-    updateTanachToolsVisibility();
-    fillSections();
-    // fillBooks (via fillSections) calls render() to clear stale text
+    showTab(tab.dataset.c);
   };
-  $('select-category').onchange = fillBooks; $('select-title').onchange = openBook;
+  $('select-category').onchange = () => { dropParsha(); fillBooks(); };
+  $('select-title').onchange = () => { dropParsha(); openBook(); };
+  initParsha();
   $('select-chapter').onchange = onChapterChange;
 
   // Tanach range + Translation / Rashi
@@ -5067,7 +5487,7 @@ function init() {
   initSiddurPicker();
   // The Siddur and More menus close on a click anywhere else (composedPath: a click may redraw the menu it was in)
   document.addEventListener('click', e => {
-    ['siddur-picker', 'more-menu'].forEach(id => { const d = $(id); if (d && d.open && !e.composedPath().includes(d)) d.open = false; });
+    ['siddur-picker', 'more-menu', 'sheet-menu'].forEach(id => { const d = $(id); if (d && d.open && !e.composedPath().includes(d)) d.open = false; });
   });
   // Sync checkbox UI to JS defaults
   if ($('opt-vilna')) $('opt-vilna').checked = showVilna;
@@ -5079,6 +5499,7 @@ function init() {
   if ($('opt-rashi-en')) $('opt-rashi-en').checked = showRashiEn;
   if ($('opt-tosafot')) $('opt-tosafot').checked = showTosafot;
   initStudents();   // the student list, and the settings remembered from last time
+  initSheets(); initClassPrint();
   updateTanachToolsVisibility(); updateChapterUI();
   loadControls(); render(); autoReconnect();
 }
