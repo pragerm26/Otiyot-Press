@@ -1202,132 +1202,118 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
 
 select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
 
-/* Siddur multi-section checkbox picker */
-.sid-picker { position: relative; }
+/* Siddur menu: day → tefillah → part → piece, or a search */
+.bb-row:has(> .sid-picker) { position: relative; }   /* the menu is placed by the row, so it fits a narrow page too */
 .sid-picker[hidden] { display: none !important; }
-.sid-picker summary {
+.sid-picker > summary {
   list-style: none; cursor: pointer; user-select: none;
+  max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   padding: 7px 12px; font-size: 12px; font-weight: 500;
   background: var(--mist); border: 1px solid var(--border); border-radius: 9px;
 }
-.sid-picker summary::-webkit-details-marker { display: none; }
-.sid-picker summary::after { content: ' ▾'; color: var(--muted); }
-.sid-picker[open] summary { border-color: var(--sky); }
+.sid-picker > summary::-webkit-details-marker { display: none; }
+.sid-picker > summary::after { content: ' ▾'; color: var(--muted); }
+.sid-picker > summary:hover, .sid-picker[open] > summary { border-color: var(--sky); }
 .sid-pop {
-  position: absolute; top: calc(100% + 4px); left: 0; z-index: 30;
-  width: 360px; max-height: 520px; overflow-y: auto;
+  --soft: #56708a;   /* small grey words that still read easily on white */
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 40;
+  display: flex; flex-direction: column;
+  width: min(680px, 100%); height: min(580px, calc(100vh - 150px));
   background: var(--card); border: 1px solid var(--border);
-  border-radius: 10px; box-shadow: 0 8px 24px rgba(13,35,64,.18); padding: 8px;
+  border-radius: 14px; box-shadow: 0 12px 32px rgba(13,35,64,.2); overflow: hidden;
 }
-.sid-actions { display: flex; gap: 6px; margin-bottom: 8px; }
-.sid-actions .btn { flex: 1; }
-.sid-pop .chk { display: flex; white-space: normal; padding: 3px 6px; border-radius: 6px; }
-.sid-pop .chk:hover { background: rgba(41,171,226,.08); }
-
-/* ── Level 1: Weekday / Shabbos / Yom Tov / Other ─────────────────── */
-.sid-cat {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  margin-bottom: 6px;
-  background: var(--mist);
-  overflow: hidden;
+#sid-q {
+  flex: none; margin: 12px 12px 0; padding: 10px 14px;
+  font: 400 14px/1.3 'Rubik', sans-serif; color: var(--ink);
+  background: var(--mist); border: 1px solid var(--border); border-radius: 10px; outline: none;
 }
-.sid-cat:last-child { margin-bottom: 0; }
-.sid-cat-sum {
-  list-style: none;
-  cursor: pointer;
-  user-select: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 10px;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--navy);
+#sid-q::placeholder { color: var(--soft); }
+#sid-q:focus { border-color: var(--sky); box-shadow: 0 0 0 3px var(--sky-soft); }
+.sid-days { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px; }
+.sid-days button, .sid-svcs button, .sid-open, .sid-all, .sid-chip { font-family: inherit; cursor: pointer; }
+.sid-days button {
+  flex: 1 1 auto; padding: 8px 10px; font-size: 13px; font-weight: 500; white-space: nowrap;
+  color: var(--ink); background: var(--card); border: 1px solid var(--border); border-radius: 9px;
 }
-.sid-cat-sum::-webkit-details-marker { display: none; }
-.sid-cat-sum::after {
-  content: '▸';
-  font-size: 11px;
-  color: var(--muted);
-  transition: transform .15s;
-  margin-left: 8px;
+.sid-days button:hover { border-color: var(--sky); }
+.sid-days button[aria-pressed="true"] { color: #fff; background: var(--navy); border-color: var(--navy); }
+.sid-days button.has { box-shadow: inset 0 -3px 0 var(--gold); }
+.sid-main { flex: 1; min-height: 0; display: grid; grid-template-columns: 168px minmax(0, 1fr); border-top: 1px solid var(--border); }
+.sid-svcs { overflow-y: auto; padding: 8px; background: var(--mist); border-right: 1px solid var(--border); }
+.sid-svcs button {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%;
+  padding: 9px 10px; font-size: 13px; font-weight: 500; text-align: left;
+  color: var(--ink); background: none; border: none; border-radius: 8px;
 }
-.sid-cat[open] > .sid-cat-sum::after { transform: rotate(90deg); }
-.sid-cat-name { flex: 1; }
-.sid-cat-count {
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--muted);
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 1px 7px;
-  margin-right: 4px;
+.sid-svcs button:hover { background: rgba(41,171,226,.1); }
+.sid-svcs button[aria-pressed="true"] { background: var(--card); color: var(--navy); font-weight: 600; box-shadow: inset 3px 0 0 var(--sky), 0 1px 3px rgba(13,35,64,.1); }
+.sid-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.sid-svcs .has .sid-dot { background: var(--gold); }
+.sid-list { overflow-y: auto; padding: 8px 10px 12px; }
+.sid-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 32px; padding: 0 6px 6px; font-size: 14px; font-weight: 600; color: var(--navy); }
+.sid-part { margin-bottom: 6px; border: 1px solid var(--border); border-radius: 10px; }
+.sid-part-head { display: flex; align-items: center; gap: 6px; padding-right: 8px; }
+.sid-open {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px;
+  padding: 10px; font-size: 13px; font-weight: 500; text-align: left;
+  color: var(--ink); background: none; border: none; border-radius: 10px;
 }
-.sid-cat-body {
-  padding: 4px 6px 8px;
-  background: var(--card);
-  border-top: 1px solid var(--border);
+.sid-open::before { content: '▸'; flex: none; font-size: 11px; color: var(--soft); transition: transform .15s; }
+.sid-open[aria-expanded="true"]::before { transform: rotate(90deg); }
+.sid-open:hover { background: rgba(41,171,226,.08); }
+.sid-part.open { border-color: var(--sky); }
+.sid-part.open .sid-open { color: var(--navy); font-weight: 600; }
+.sid-num { margin-left: auto; font-size: 11.5px; font-weight: 400; color: var(--soft); white-space: nowrap; }
+.sid-num.on { padding: 2px 8px; font-weight: 500; color: var(--navy); background: var(--gold-soft); border-radius: 999px; }
+.sid-all {
+  flex: none; padding: 6px 11px; font-size: 12px; font-weight: 500;
+  color: #136f99; background: var(--card); border: 1px solid rgba(41,171,226,.5); border-radius: 999px;
 }
-
-/* ── Level 2: service (Shacharis / Mincha / Kabbalas Shabbos…) ─────── */
-.sid-svc {
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  margin: 5px 0;
-  background: var(--mist);
-  overflow: hidden;
+.sid-all:hover { background: var(--sky-soft); }
+.sid-all.on { color: var(--soft); border-color: var(--border); }
+.sid-part > .sid-pieces { padding: 0 6px 6px; border-top: 1px solid var(--border); }
+.sid-piece { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 4px 8px; border-radius: 8px; cursor: pointer; }
+.sid-piece:hover { background: rgba(41,171,226,.08); }
+.sid-piece:has(input:checked) { background: var(--sky-soft); }
+.sid-piece input { flex: none; width: 17px; height: 17px; margin: 0; accent-color: #136f99; cursor: pointer; }
+.sid-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.sid-name { font-size: 13.5px; color: var(--ink); }
+.sid-at { font-size: 11.5px; font-weight: 400; color: var(--soft); }
+.sid-he { flex: none; max-width: 48%; font-size: 15px; color: var(--soft); text-align: right; }
+.sid-group { padding: 10px 6px 6px; font-size: 12px; font-weight: 600; color: var(--soft); }
+.sid-group:first-child { padding-top: 2px; }
+.sid-nothing { padding: 14px 8px; font-size: 13px; line-height: 1.5; color: var(--soft); }
+.sid-picker.searching .sid-days, .sid-picker.searching .sid-svcs { display: none; }
+.sid-picker.searching .sid-main { grid-template-columns: minmax(0, 1fr); margin-top: 10px; }
+.sid-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); background: var(--mist); }
+.sid-chosen { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sid-chip {
+  display: inline-flex; gap: 5px; max-width: 170px; padding: 5px 10px; font-size: 12px; font-weight: 500;
+  color: var(--navy); background: var(--card); border: 1px solid var(--border); border-radius: 999px;
 }
-.sid-svc-sum {
-  list-style: none;
-  cursor: pointer;
-  user-select: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 6px 9px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--navy);
-}
-.sid-svc-sum::-webkit-details-marker { display: none; }
-.sid-svc-sum::after {
-  content: '▸';
-  font-size: 10px;
-  color: var(--muted);
-  transition: transform .15s;
-  margin-left: 6px;
-}
-.sid-svc[open] > .sid-svc-sum::after { transform: rotate(90deg); }
-.sid-svc-name { flex: 1; }
-.sid-svc-count {
-  font-size: 10px;
-  font-weight: 500;
-  color: var(--muted);
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  padding: 0 6px;
-  margin-right: 3px;
-}
-.sid-svc-body {
-  padding: 3px 5px 6px;
-  background: var(--card);
-  border-top: 1px solid var(--border);
+.sid-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sid-chip:hover { border-color: #c0392b; color: #c0392b; }
+.sid-none { font-size: 12px; color: var(--soft); white-space: nowrap; }
+.sid-foot .btn { flex: none; }
+.sid-foot .btn:disabled { opacity: .45; cursor: default; }
+.sid-pop :is(button, input):focus-visible { outline: 2px solid var(--sky); outline-offset: -2px; }
+#sid-q:focus-visible { outline: none; }
+@media (max-width: 640px) {
+  .sid-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .sid-svcs { display: flex; gap: 4px; overflow: auto hidden; scrollbar-width: none; padding: 6px 8px; border-right: none; border-bottom: 1px solid var(--border); }
+  .sid-svcs button { width: auto; white-space: nowrap; }
+  .sid-svcs button[aria-pressed="true"] { box-shadow: inset 0 -3px 0 var(--sky); }
+  .sid-picker.searching .sid-main { grid-template-rows: minmax(0, 1fr); }
 }
 
-/* ── Level 3: section headers (Pesukei D'Zimra, Birchos HaShachar…) ── */
-.sid-sec-title {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: .04em;
-  text-transform: uppercase;
-  color: var(--sky);
-  padding: 7px 6px 2px;
-  margin-top: 3px;
-}
-.sid-sec-title:first-child { margin-top: 0; }
+/* The Siddur on the page: the place, the tefillah's name, its lines, and instructions in small grey letters */
+.viewer .ch.sid-where { margin-top: 1.4em; padding: 0; border: none; font: 500 max(.42em, 8.5pt)/1.5 'Rubik', sans-serif; color: #56708a; }
+.viewer .ch.sid-title { font: 600 max(.6em, 11pt)/1.5 'Rubik', sans-serif; color: var(--navy); }
+.viewer .ch.sid-where + .ch.sid-title { margin-top: 0; }
+.viewer .sid-note { font: 400 max(.55em, 9pt)/1.5 'Rubik', 'Arial Hebrew', sans-serif; letter-spacing: 0; color: #56708a; }
+.viewer p.sid-only-note { font-size: max(.55em, 9pt); line-height: 1.5; margin: .5em 0; break-after: avoid; }
+.viewer p.sid-only-note .sid-note { font-size: 1em; }
+.viewer .sid-h { font-size: .9em; font-weight: 600; letter-spacing: 0; text-align: center; margin: .7em 0 .2em; break-after: avoid; }
 
 /* ── Smaller screens ── */
 @media (max-width: 1100px) {
@@ -2077,13 +2063,19 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
         <select id="select-title" aria-label="Book"><option value="">Book</option></select>
         <select id="select-chapter" aria-label="Chapter"><option value="">Chapter</option></select>
         <details id="siddur-picker" class="sid-picker" hidden>
-          <summary id="siddur-count">Sections</summary>
+          <summary id="siddur-count">Choose a tefillah</summary>
           <div class="sid-pop">
-            <div class="sid-actions">
-              <button class="btn" id="siddur-all">All</button>
-              <button class="btn" id="siddur-none">None</button>
+            <input type="search" id="sid-q" dir="auto" placeholder="Find a tefillah: ashrei or אשרי" aria-label="Find a tefillah, in English or Hebrew letters" autocomplete="off" spellcheck="false">
+            <div class="sid-days" id="sid-days" role="group" aria-label="Day"></div>
+            <div class="sid-main">
+              <div class="sid-svcs" id="sid-svcs" role="group" aria-label="Tefillah"></div>
+              <div class="sid-list" id="siddur-list"></div>
             </div>
-            <div id="siddur-list"></div>
+            <div class="sid-foot">
+              <div class="sid-chosen" id="sid-chosen" aria-live="polite"></div>
+              <button type="button" class="btn" id="siddur-none">Clear</button>
+              <button type="button" class="btn sky" id="sid-done">Done</button>
+            </div>
           </div>
         </details>
         <div class="ch-nav">
@@ -2111,6 +2103,7 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
         <label class="chk pill layer" id="lab-tosafot"><input type="checkbox" id="opt-tosafot"><span>Tosafot</span></label>
         <label class="chk pill layer" id="lab-vilna" title="The traditional Vilna page: the Gemara with Rashi and Tosafot around it"><input type="checkbox" id="opt-vilna"><span>Vilna daf</span></label>
         <label class="chk pill layer" id="lab-vilna-nk" title="Niqqud and . , on the Gemara of the Vilna daf (from Sefaria). Lines spread out to make room for the vowels."><input type="checkbox" id="opt-vilna-nk"><span>Daf niqqud</span></label>
+        <label class="chk pill layer" id="lab-sid-notes" title="What the siddur says to do, in small grey letters. Turn it off to leave only the davening." hidden><input type="checkbox" id="opt-sid-notes" checked><span>Instructions</span></label>
         <span class="bb-sep" aria-hidden="true"></span>
         <label class="chk pill" id="lab-line-break" title="When on, each unit starts on a new line. When off, text flows continuously."><input type="checkbox" id="opt-line-break"><span>Each pasuk on a new line</span></label>
         <div class="sp"></div>
