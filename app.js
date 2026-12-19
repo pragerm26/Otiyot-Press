@@ -1133,7 +1133,7 @@ const SIDDUR_MARKS = {
     [/^ברוך אתה ה אלהינו מלך העולם (לעד )?האל אבינו/, "HaTov V'HaMeitiv"], [/^הרחמן/, 'HaRachaman'],
   ],
   maggid: [
-    [/^הא לחמא/, 'Ha Lachma Anya'], [/^מה נשתנה/, 'Mah Nishtanah'], [/^עבדים היינו/, 'Avadim Hayinu'], [/^ברוך המקום/, 'The four sons'], [/^מתחלה עובדי/, 'Mitchilah'], [/^והיא שעמדה/, "V'Hi She'amdah"], [/^צא ולמד/, "Tzei U'Lmad"],
+    [/^הא לחמא/, 'Maggid: Ha Lachma Anya'], [/^מה נשתנה/, 'Mah Nishtanah'], [/^עבדים היינו/, 'Avadim Hayinu'], [/^ברוך המקום/, 'The four sons'], [/^מתחלה עובדי/, 'Mitchilah'], [/^והיא שעמדה/, "V'Hi She'amdah"], [/^צא ולמד/, "Tzei U'Lmad"],
     [/^אלו עשר מכות/, 'The ten makkos'], [/^כמה מעלות/, 'Dayeinu'], [/^רבן גמליאל/, 'Rabban Gamliel: Pesach, Matzah, Maror'], [/^בכל דור ודור/, "B'Chol Dor VaDor"], [/^לפיכך/, "L'Fichach"],
   ],
   yom: [['ראשון|אחד', 'Sunday'], ['שני', 'Monday'], ['שלישי', 'Tuesday'], ['רביעי', 'Wednesday'], ['חמישי', 'Thursday'], ['ה?שש?י', 'Friday'], ['שבת', 'Shabbos']].map(([he, en]) => [new RegExp('^היום יום (' + he + ') '), 'Shir Shel Yom: ' + en])
@@ -1198,10 +1198,18 @@ function siddurStretch(text, small, plain) {
   return groups.map(g => [g[0] || 't', g[1]]);
 }
 const SID_BRACHA = /^\s*(?:<b>)?\s*(אבות|גבורות|קדושה|בינה|תשובה|סליחה|גאולה|רפואה|דין|צדיקים|עבודה|הודאה|שלום|כתר)\s*(?:<\/b>)?\s*(?=$|<small>)/;   // the names Sefard prints over the brachos of Shemoneh Esrei
+/** Sefard's Haggadah prints most of its instructions with niqqud, so they are known by their opening words (letters only). */
+const SID_HAGGADAH = new RegExp('^(?:' + [
+  'ב(?:שבת|חול) מתחילין', 'במוצאי שבת מוסיפין', 'שותה רב כוס', 'נוטלי[ןם] את הידים', 'טובלין כרפס', 'בעל הבית יבצע', 'מגלה את המצות',
+  'מסיר הקערה', 'מניח את הקערה', 'מכסה את המצות', 'יניח הכוס', 'נוהגין להטיף טפה', 'מראה ביד', 'מראה את המ(?:צות|רור)', 'מגביהים את הכוס',
+  'שותין את הכוס', 'ו?שות(?:ין|ה) בהסי?בת', 'יקח המצות', 'כל אחד מהמסבים לוקח', 'אוכלים ושותים', 'מוזגין כוס', 'בארץ ישראל אומרים',
+  'יש נוהגין בחוץ לארץ', 'בליל (?:ראשון|שני) אומרים',
+].join('|') + ')');
 /** A line of the file → its runs: 't' davening, 'n' instruction, 'h' heading, 'br' a new line. */
 function siddurRuns(raw, plain) {
   const runs = [];
   let depth = 0, head = false;
+  const note = /^\s*<small>/.test(raw) && SID_HAGGADAH.test(String(raw).replace(/<[^>]*>|[^א-ת ]/g, '').trim());
   const add = (k, s) => { const last = runs[runs.length - 1]; if (last && last[0] === k) last[1] += s; else runs.push([k, s]); };
   String(raw).replace(SID_BRACHA, '<h>$1</h>')
     .replace(/<big>([\s\S]*?)<\/big>/g, (m, x) => x.replace(/<[^>]*>|[^א-ת]/g, '').length < 2 ? x : `<h>${x}</h>`)   // the large ע and ד of שמע ישראל are letters, not a heading
@@ -1214,6 +1222,7 @@ function siddurRuns(raw, plain) {
         const s = tok.replace(/<[^>]*>|_{3,}/g, '');
         if (!s) return;
         if (head) add('h', s);
+        else if (note) add('n', s);
         else if (!/[א-ת]/.test(s)) add(runs.length && runs[runs.length - 1][0] === 'n' ? 'n' : 't', s);   // a space or a bracket goes with what is before it
         else siddurStretch(s, depth > 0, plain).forEach(([k, x]) => add(k, x));
       }
