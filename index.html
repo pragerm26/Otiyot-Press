@@ -277,6 +277,12 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
 .dot.off { opacity: .2; }
 .hint { font-size: 11px; font-weight: 500; color: var(--muted); }
 .strip:hover .hint { color: var(--ink); }
+/* Where the keyboard is (a mouse click shows no ring). Menus have their blue border: Chrome would ring them on a click too. */
+.strip:focus-visible, .tab:focus-visible, .btn:focus-visible, .swatch:focus-visible, button.cp-chip:focus-visible,
+input[type=range]:focus-visible, .switch input:focus-visible + .track {
+  outline: 2px solid var(--sky); outline-offset: 2px;
+}
+.seg button:focus-visible { outline: 2px solid var(--sky); outline-offset: -2px; }
 .chev { font-size: 10px; color: var(--muted); }
 .panel {
   display: none;
@@ -588,6 +594,15 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
   font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--navy);
 }
 .preview-end-sub { font-size: 11.5px; font-weight: 400; color: var(--muted); margin-top: 3px; }
+.btn-more-preview {
+  font-family: inherit; font-size: 13px; font-weight: 600;
+  padding: 8px 14px;
+  background: transparent; color: #fff;
+  border: 1.5px solid rgba(255,255,255,.45); border-radius: 999px; cursor: pointer;
+  white-space: nowrap; transition: background .15s, border-color .15s;
+}
+.btn-more-preview:hover { background: rgba(255,255,255,.12); border-color: #fff; }
+.btn-more-preview:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .btn-full-preview {
   display: inline-flex; align-items: center; gap: 8px;
   font-family: inherit; font-size: 13px; font-weight: 600;
@@ -602,6 +617,7 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
 .btn-full-preview:active { transform: none; box-shadow: none; }
 .btn-full-preview:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 @media (max-width: 640px) { .preview-note .preview-sub { display: none; } }
+@media (max-width: 480px) { .preview-note { display: none; } .preview-load-bar { padding: 7px; gap: 8px; } }
 /* Keep the last lines of the preview clear of the floating pill */
 .viewer.is-preview { position: relative; padding-bottom: 104px; }
 .footer {
@@ -1952,7 +1968,7 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
           </div>
         </label>
         <div class="divider"></div>
-        <div class="strip" id="nk-strip" title="Customise individual niqqud">
+        <div class="strip" id="nk-strip" title="Customise individual niqqud" role="button" tabindex="0" aria-expanded="false" aria-controls="nk-panel" aria-label="Customize niqqud colours">
           <div class="dots" id="nk-dots"></div>
           <span class="hint">Customize</span>
           <span class="chev" id="nk-chev">▼</span>
@@ -1969,7 +1985,7 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
             </div>
             <div>
               <div class="op-top"><span>Opacity</span><span id="nk-op-val">50%</span></div>
-              <input type="range" id="nk-op" min="10" max="100" value="50">
+              <input type="range" id="nk-op" min="10" max="100" value="50" aria-label="Niqqud highlight opacity">
             </div>
             <div>
               <div class="op-top"><label for="nk-font">Niqqud font</label></div>
@@ -2014,7 +2030,7 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
         </div>
         <div class="note" id="sh-count"></div>
         <div class="divider"></div>
-        <div class="strip" id="sh-strip">
+        <div class="strip" id="sh-strip" role="button" tabindex="0" aria-expanded="false" aria-controls="sh-panel" aria-label="Customize shoresh highlight">
           <div class="dots"><div class="dot" id="sh-dot" style="background:#e8b840"></div></div>
           <span class="hint">Customize</span>
           <span class="chev" id="sh-chev">▼</span>
@@ -2032,7 +2048,7 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
             </div>
             <div>
               <div class="op-top"><span>Opacity</span><span id="sh-op-val">50%</span></div>
-              <input type="range" id="sh-op" min="10" max="100" value="50">
+              <input type="range" id="sh-op" min="10" max="100" value="50" aria-label="Shoresh highlight opacity">
             </div>
             <div class="note">Matches words built on that root (prefixes, suffixes, weak letters allowed).</div>
           </div>
@@ -2053,7 +2069,7 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
           </div>
         </label>
         <div class="divider"></div>
-        <div class="strip" id="tp-strip" title="Customise individual trope colours">
+        <div class="strip" id="tp-strip" title="Customise individual trope colours" role="button" tabindex="0" aria-expanded="false" aria-controls="tp-panel" aria-label="Customize trope colours">
           <div class="dots" id="tp-dots"></div>
           <span class="hint">Customize</span>
           <span class="chev" id="tp-chev">▼</span>
@@ -2070,7 +2086,7 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
             </div>
             <div>
               <div class="op-top"><span>Opacity</span><span id="tp-op-val">50%</span></div>
-              <input type="range" id="tp-op" min="10" max="100" value="50">
+              <input type="range" id="tp-op" min="10" max="100" value="50" aria-label="Trope highlight opacity">
             </div>
           </div>
           <div id="tp-rows"></div>
@@ -2089,19 +2105,19 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
         <span class="ti" aria-hidden="true">☰</span><span class="tl">Tools</span>
       </button>
       <nav class="tabs" id="tabs">
-        <button class="tab active" data-c="tanach">
+        <button class="tab active" data-c="tanach" aria-pressed="true">
           <span class="tab-he">תנ״ך</span>
           <span class="tab-en">Tanach</span>
         </button>
-        <button class="tab" data-c="mishna">
+        <button class="tab" data-c="mishna" aria-pressed="false">
           <span class="tab-he">משנה</span>
           <span class="tab-en">Mishna</span>
         </button>
-        <button class="tab" data-c="gemara">
+        <button class="tab" data-c="gemara" aria-pressed="false">
           <span class="tab-he">גמרא</span>
           <span class="tab-en">Gemara</span>
         </button>
-        <button class="tab" data-c="siddur">
+        <button class="tab" data-c="siddur" aria-pressed="false">
           <span class="tab-he">סידור</span>
           <span class="tab-en">Siddur</span>
         </button>
@@ -2215,10 +2231,11 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
           </div>
         </div>
         <div class="preview-load-bar" id="preview-load-bar" role="status" hidden>
-          <span class="preview-note" title="Only the first portion is rendered on screen, so word and root search cover just this slice. Print opens the complete text.">
+          <span class="preview-note" title="Only the first portion is rendered on screen, so word and root search cover just this slice. Show more adds the next part. Print opens the complete text.">
             <span class="preview-badge">Preview only</span>
             <span class="preview-sub">Showing the first part of the text</span>
           </span>
+          <button type="button" class="btn-more-preview" id="btn-more-preview" title="Put the next part of the text on the screen">Show more</button>
           <button type="button" class="btn-full-preview" id="btn-full-preview">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="7" rx="1"/></svg>
             Print full text
