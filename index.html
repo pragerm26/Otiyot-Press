@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Otiyot+ Press</title>
-<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300;400;500;600;700&family=Frank+Ruhl+Libre:wght@400;500;700&family=Noto+Sans+Hebrew:wght@400;500;700&family=David+Libre:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
 :root {
   --sky: #29abe2;
@@ -167,6 +167,11 @@ label.row-top { cursor: pointer; }
 .row-title { font-size: 12.5px; font-weight: 500; line-height: 1.2; }
 .row-sub { font-size: 10px; color: var(--muted); font-weight: 300; margin-top: 2px; }
 .val { font-size: 12px; font-weight: 500; color: var(--sky); margin-left: auto; }
+.sp-line { display: grid; grid-template-columns: 48px 1fr 44px; align-items: center; gap: 8px; }
+.sp-line label { font-size: 12px; color: var(--ink); }
+.sp-line .val { margin: 0; text-align: right; }
+.sp-line input { min-width: 0; width: 100%; }
+.sp-line input:disabled { opacity: .4; cursor: not-allowed; }
 
 /* ── Switch ── */
 .switch { position: relative; width: 40px; height: 24px; flex-shrink: 0; }
@@ -245,6 +250,18 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
   color: #fff; font-weight: 600;
 }
 .btn.sky:hover { opacity: .9; }
+/* Student profiles */
+.stu-btns { display: flex; gap: 6px; }
+.stu-btns .btn { flex: 1; }
+.btn.sky:disabled { opacity: .45; cursor: not-allowed; }
+.stu-name { display: flex; flex-direction: column; gap: 6px; }
+.stu-name[hidden] { display: none; }
+#stu-status { word-break: normal; font-size: 11px; }
+#stu-status:empty { display: none; }
+.status.warn { color: #8a5a00; font-weight: 500; }
+.stu-more > summary { font-size: 11px; font-weight: 500; color: var(--muted); cursor: pointer; }
+.stu-more > summary:hover { color: var(--ink); }
+.stu-more-body { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 
 /* ── Expandable panels ── */
 .divider { height: 1px; background: var(--border); margin: 0 -12px; }
@@ -452,25 +469,77 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
   font-size: 10px; color: var(--muted); cursor: pointer; text-decoration: underline;
 }
 .cp-resetall:hover { color: var(--ink); }
+/* Two sides: each setting card names the side it changes; the layout picker */
+.side-chip {
+  display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; vertical-align: 1px;
+  font-size: 9.5px; font-weight: 600; line-height: 1.5; white-space: nowrap;
+  color: #136f99; background: var(--sky-soft);
+}
+.side-chip[hidden] { display: none; }
+.side-label { font-size: 10.5px; font-weight: 500; color: #4f6d8a; margin-bottom: -3px; }
+#side-note { word-break: normal; font-size: 11px; }
+#side-note[hidden] { display: none; }
+.ts-card {
+  width: min(450px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto;
+  background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: 0 10px 30px rgba(13,35,64,.35); padding: 16px;
+}
+.ts-card .cp-title { font-size: 15px; color: var(--navy); }
+.ts-sub { font-size: 11.5px; color: #4f6d8a; margin: -4px 0 12px; }
+.ts-list { display: flex; flex-direction: column; gap: 8px; }
+.ts-opt {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px;
+  font-family: inherit; text-align: left; color: var(--ink); cursor: pointer;
+  background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+  transition: border-color .15s, background-color .15s;
+}
+.ts-opt:hover { border-color: var(--sky); background: rgba(41,171,226,.06); }
+.ts-opt:focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
+.ts-pic { display: flex; gap: 4px; flex-shrink: 0; }
+.ts-pg {
+  width: 72px; height: 46px; display: flex; align-items: center; justify-content: center;
+  font-size: 17px; line-height: 1; color: #111; background: #fff;
+  border: 1px solid var(--border); border-radius: 6px; overflow: hidden; white-space: nowrap;
+}
+.ts-pg [data-nk] { border-radius: 2px; }
+.ts-txt { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ts-name { font-size: 13px; font-weight: 600; color: var(--navy); }
+.ts-desc { font-size: 11px; line-height: 1.45; color: #4f6d8a; }
+.ts-keep { display: block; width: 100%; margin-top: 10px; }
+.ts-keep[hidden] { display: none; }
 
-/* ── Print / footer ── */
-.print {
-  padding: 4px 12px 8px;
-  display: flex; flex-direction: column; gap: 6px;
+/* ── Top bar: Tools (narrow screens) · tabs · Search, Tikkun, Print ── */
+.topbar { gap: 10px; padding-right: 16px; overflow: visible; z-index: 45; }   /* My sheets opens over the bars below */
+.topbar .tabs { min-width: 0; }
+.top-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-shrink: 0; }
+.top-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  height: 36px; padding: 0 14px; flex-shrink: 0;
+  font-family: inherit; font-size: 12.5px; font-weight: 500; white-space: nowrap;
+  color: #fff; background: rgba(255,255,255,.08);
+  border: 1px solid rgba(255,255,255,.16); border-radius: 10px;
+  cursor: pointer; transition: background .15s, border-color .15s, box-shadow .15s;
 }
-.print-label {
-  font-size: 10px; font-weight: 600; color: var(--muted);
-  text-transform: uppercase; letter-spacing: .7px; padding-left: 2px;
+.top-btn:hover:not(:disabled) { background: rgba(255,255,255,.16); border-color: rgba(255,255,255,.3); }
+.top-btn:focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
+.top-btn:disabled { opacity: .4; cursor: not-allowed; }
+.top-btn .ti { font-size: 14px; line-height: 1; }
+/* Search / Tikkun while on */
+.top-btn[aria-pressed="true"] { background: var(--gold); border-color: var(--gold); color: var(--navy); font-weight: 600; }
+.top-btn.primary {
+  background: var(--sky); border-color: var(--sky); font-weight: 600;
+  box-shadow: 0 2px 10px rgba(41,171,226,.35);
 }
-.print .btn {
-  padding: 9px 10px; text-align: left;
-  display: flex; gap: 8px; align-items: center;
-  border-radius: 11px; background: var(--card);
+.top-btn.primary:hover:not(:disabled) { background: #3fb8eb; border-color: #3fb8eb; }
+.drawer-btn { display: none; margin-left: 12px; }
+.drawer-close {
+  display: none; margin-left: auto; flex-shrink: 0;
+  width: 32px; height: 32px; align-items: center; justify-content: center;
+  font-family: inherit; font-size: 14px; color: #fff; cursor: pointer;
+  background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16); border-radius: 8px;
 }
-.print .btn:hover {
-  border-color: rgba(41,171,226,.4);
-  box-shadow: 0 0 0 3px rgba(41,171,226,.06);
-}
+.drawer-close:hover { background: rgba(255,255,255,.16); }
+.drawer-scrim { display: none; }
 /* Floating preview pill: one compact notice + print action, bottom-centre of the sheet */
 .page-wrap { position: relative; }
 .preview-load-bar {
@@ -570,14 +639,6 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
 .tab-he { font-size: 16px; font-weight: 500; line-height: 1; }
 .tab-en { font-size: 10px; font-weight: 400; letter-spacing: .3px; opacity: .75; }
 
-.bookbar {
-  display: flex; align-items: center; gap: 8px;
-  padding: 10px 16px; background: var(--card);
-  border-bottom: 1px solid var(--border); flex-shrink: 0;
-}
-.bookbar select { width: auto; min-width: 120px; }
-.bookbar .sp { flex: 1; }
-
 .work { flex: 1; display: flex; min-height: 0; position: relative; }
 .page-wrap { flex: 1; min-width: 0; padding: 14px; display: flex; }
 .viewer {
@@ -591,7 +652,16 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
   letter-spacing: var(--ls, 0);
 }
 /* Letter cluster. Niqqud-only mode stacks .nk-full under .top (Otiyot+ overlay). */
-.viewer .c { unicode-bidi: isolate; }
+/* Never isolate a letter (unicode-bidi): a font may place a vowel by the letter after it (Koren's
+   patach under ה ח ע), and an isolated letter counts as the end of its word. No kerning, so plain
+   and stacked letters are equally wide and the two sides break their lines alike. */
+.viewer .c { font-kerning: none; font-variant-ligatures: none; }
+/* A stacked letter is an inline-grid, and the line may break beside one: keep each word whole */
+.viewer .w { white-space: nowrap; }
+/* While copying (app.js), stacked letters are laid out inline, so they copy as plain letters */
+#text-viewer.copying .pane .c.ob { display: inline !important; }
+#text-viewer.copying .pane .c.ob > .top { display: none !important; }
+#text-viewer.copying .pane .c.ob > .nk-full { display: inline !important; }
 /* Overlay layer is only shown by Niqqud-only mode (dyn CSS); otherwise it must never double the letter */
 .viewer .c.ob > .top { display: none; }
 .viewer .c.ob > .nk-full,
@@ -643,7 +713,10 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
   font-family: var(--hf, 'Rubik'), 'Arial Hebrew', David, sans-serif;
   font-size: var(--fs, 12pt);
   letter-spacing: var(--ls, 0);
+  word-spacing: var(--ws, 0);
+  line-height: calc(2.3 * (1 + var(--lh, 0) / 100));   /* .viewer's 2.3, plus the extra */
 }
+.pane :is(.ch, .tr-block, .rashi-en, .layer-label, .side-tag, .range-banner, .sid-note, .pdf-page-end) { word-spacing: 0; }
 /* Skip layout/paint for off-screen pasuk rows — big win on long ranges */
 .pasuk-row, .viewer .pane > .w, .viewer .pane > div:not(.ch):not(.range-banner):not(.pdf-page-end) {
   content-visibility: auto;
@@ -663,11 +736,38 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
 .viewer.tikkun { display: grid; grid-template-columns: 1fr 1fr; }
 .viewer.tikkun .pane { padding: 0 24px; }
 .viewer.tikkun .pane + .pane { border-right: 1px solid var(--border); }
+/* Two sides: the side the settings change is framed; each side's name tag stays in view */
+.side-tag { display: none; }
+.viewer.tikkun .pane { padding-bottom: 16px; transition: box-shadow .15s, background-color .15s; }
+.viewer.tikkun .pane.picked { border-radius: 10px; box-shadow: inset 0 0 0 2px var(--sky); background-color: rgba(41,171,226,.035); }
+.viewer.tikkun .pane:not(.picked) { cursor: pointer; }
+.viewer.tikkun .pane:not(.picked):hover { border-radius: 10px; box-shadow: inset 0 0 0 2px rgba(41,171,226,.3); }
+.viewer.tikkun .side-tag {
+  display: block; position: sticky; top: 8px; z-index: 4;
+  width: fit-content; margin: 10px auto 14px; padding: 6px 14px;
+  font: 500 12px/1.3 'Rubik', sans-serif; letter-spacing: 0; direction: ltr; white-space: nowrap;
+  color: var(--ink); background: #fff; border: 1px solid var(--border); border-radius: 999px;
+  box-shadow: 0 1px 4px rgba(13,35,64,.12); cursor: pointer; user-select: none;
+}
+.viewer.tikkun .pane.picked .side-tag { color: #fff; background: #136f99; border-color: #136f99; }
+.viewer.tikkun .side-tag:focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
+.viewer.measuring-pages .side-tag { display: none !important; }
+@media print {
+  .side-tag { display: none !important; }
+  .viewer.tikkun .pane { box-shadow: none !important; background: none !important; border-radius: 0 !important; }
+}
 
 .results { max-height: 160px; overflow-y: auto; font-size: 11.5px; }
 .results div { padding: 5px 7px; border-bottom: 1px solid var(--mist); }
 .results [data-r] { cursor: pointer; }
 .results [data-r]:hover { background: var(--mist); }
+.results .rs-hit { padding: 8px 9px; }
+.results .rs-hit div { padding: 0; border: none; }
+.rs-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.rs-root { font-size: 17px; font-weight: 600; color: var(--navy); }
+.rs-occ { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.rs-ex { margin-top: 2px; font-size: 11px; color: var(--ink); }
+.rs-ex span { font-size: 13px; }
 
 /* Search slide-over — hidden by default, full-width page */
 .utility {
@@ -685,12 +785,6 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
 .utility.open { display: flex; }
 
 
-.range-tools { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.tanach-tools {
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  padding-left: 8px; border-left: 1px solid var(--border); margin-left: 4px;
-}
-.tanach-tools[hidden] { display: none !important; }
 .range-label {
   display: flex; align-items: center; gap: 6px;
   font-size: 11px; font-weight: 500; color: var(--muted); white-space: nowrap;
@@ -815,10 +909,27 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
 .pasuk-tosafot .comm-unit + .comm-unit {
   margin-top: .55em;
 }
-/* Vilna columns — same rule, higher specificity so it wins over body weight */
+/* Vilna columns — dibbur hamatchil (lemma) bold + slightly larger, classic look */
+/* Gemara section markers */
+.vilna-daf .gm-mark {
+  font-weight: 700 !important;
+  font-synthesis: weight !important;
+}
+/* Tosafot/Rashi dibbur: first word enlarged, rest of lemma bold */
+.vilna-daf .dh-first {
+  font-size: 1.12em; /* only slightly larger than body tosafot */
+  font-weight: 700 !important;
+  font-synthesis: weight !important;
+  line-height: 1;
+}
+/* Rest of dibbur lemma: same size as body, not bold */
+.vilna-daf .dh-rest {
+  font-size: 1em !important;
+  font-weight: 400 !important;
+}
 .vilna-daf .dh,
-.vilna-daf .vb.comm .dh,
-.vilna-daf .vb .dh {
+.vilna-daf .vl.dh,
+.vilna-daf .vl .dh {
   font-weight: 700 !important;
   font-synthesis: weight !important;
 }
@@ -907,52 +1018,52 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
 }
 .controls::-webkit-scrollbar-thumb:hover { background: var(--muted); }
 
+/* ── Book bar: row 1 = what to show, row 2 = what to add ── */
 .bookbar {
-  flex-wrap: wrap;
-  gap: 8px 10px;
-  padding: 10px 16px;
-  box-shadow: 0 1px 0 var(--border);
+  display: flex; flex-direction: column; align-items: stretch; gap: 8px;
+  padding: 10px 16px; background: var(--card);
+  border-bottom: 1px solid var(--border); box-shadow: 0 1px 0 var(--border);
+  flex-shrink: 0;
 }
+.bookbar [hidden] { display: none !important; }
+.bb-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .bookbar select {
-  min-width: 110px;
-  max-width: 180px;
-  background: var(--mist);
-  border-radius: 9px;
-  font-weight: 500;
+  width: auto; min-width: 110px; max-width: 200px;
+  background: var(--mist); border-radius: 9px; font-weight: 500;
 }
 .bookbar select:hover { border-color: rgba(41,171,226,.4); }
-.bookbar .btn {
-  background: var(--card);
-  min-width: 34px;
+.bookbar .btn { background: var(--card); min-width: 34px; }
+.bookbar .btn.sky { background: var(--sky); border-color: var(--sky); color: #fff; }
+.bookbar .sp { flex: 1; }
+.ch-nav { display: flex; gap: 4px; }
+.range-tools {
+  display: inline-flex; align-items: center; gap: 6px;
+  margin-left: 4px; padding-left: 12px; border-left: 1px solid var(--border);
 }
-/* keep the blue "Go" button blue (the rule above would otherwise turn it white-on-white) */
-.bookbar .btn.sky {
-  background: var(--sky);
-  border-color: var(--sky);
-  color: #fff;
-}
-
-.range-tools { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.tanach-tools {
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  padding: 0;
-  background: transparent;
-  border: none;
-  border-radius: 0;
-  margin-left: 0;
-}
-.tanach-tools[hidden] { display: none !important; }
-.range-label {
-  display: flex; align-items: center; gap: 6px;
-  font-size: 11px; font-weight: 500; color: var(--muted); white-space: nowrap;
-}
+.bb-or { font-size: 11px; font-weight: 500; color: var(--muted); margin-right: 2px; white-space: nowrap; }
+.range-dash { color: var(--muted); }
+.range-label { display: flex; align-items: center; }
 .range-label input {
-  width: 118px; padding: 6px 8px; font-size: 12px; font-weight: 500;
+  width: 72px; padding: 6px 8px; font-size: 12px; font-weight: 500;
   border: 1px solid var(--border); border-radius: 8px;
   color: var(--ink); background: var(--card);
   font-variant-numeric: tabular-nums;
 }
+.range-label input::placeholder { color: #a9bccd; font-weight: 400; }
 .range-label input:focus { border-color: var(--sky); outline: none; box-shadow: 0 0 0 3px var(--sky-soft); }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap;
+}
+.bb-label {
+  font-size: 10px; font-weight: 600; color: var(--muted);
+  text-transform: uppercase; letter-spacing: .7px; margin-right: 2px;
+}
+.bb-sep { width: 1px; height: 20px; background: var(--border); margin: 0 2px; }
+/* no "Add" heading or divider on a tab with nothing to add (Siddur) */
+.bb-layers:not(:has(.layer:not([hidden]))) :is(.bb-label, .bb-sep) { display: none; }
+
+/* Checkboxes (Siddur sections, More menu) */
 .chk {
   display: flex; align-items: center; gap: 5px;
   font-size: 11.5px; font-weight: 500; color: var(--ink);
@@ -964,33 +1075,101 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
 .chk input { accent-color: var(--sky); width: 14px; height: 14px; cursor: pointer; }
 .chk input:checked + span, .chk:has(input:checked) { color: var(--navy); }
 
-/* Locked / unavailable on this tab — visible but grayed out and not clickable */
-.chk.unavailable,
-.tanach-tools .unavailable {
-  opacity: 0.42;
-  pointer-events: none;
-  cursor: not-allowed;
-  filter: grayscale(0.35);
+/* Pill toggles in the book bar: "+ Rashi" off, "✓ Rashi" on */
+.pill {
+  position: relative; gap: 6px; height: 30px; padding: 0 13px 0 11px;
+  font-size: 12px; background: var(--card);
+  border: 1px solid var(--border); border-radius: 999px;
+  transition: background .15s, border-color .15s, color .15s;
 }
-.chk.unavailable:hover { background: transparent; }
-/* Range tools: gray From/To/Go when locked, but Clear stays fully clickable (Siddur etc.) */
-.range-tools.unavailable {
-  /* don't kill pointer-events on the whole group — Clear must work */
+.pill input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+.pill::before { content: '+'; width: 10px; text-align: center; font-weight: 600; color: var(--muted); }
+.pill:hover { background: var(--card); border-color: rgba(41,171,226,.5); }
+.pill:has(input:checked) { background: var(--sky-soft); border-color: var(--sky); color: var(--navy); }
+.pill:has(input:checked)::before { content: '✓'; color: var(--sky); }
+.pill:has(input:focus-visible) { outline: 2px solid var(--sky); outline-offset: 2px; }
+/* Greyed: the page already has it (the Vilna daf holds Rashi and Tosafot); the tooltip says so */
+.bookbar .unavailable { opacity: .45; cursor: not-allowed; filter: grayscale(.35); }
+.bookbar .unavailable:hover { border-color: var(--border); background: var(--card); }
+
+/* More ▾: the page tools used less often */
+.more { position: relative; }
+.more > summary {
+  list-style: none; display: inline-flex; align-items: center; gap: 6px;
+  height: 30px; padding: 0 12px;
+  font-size: 12px; font-weight: 500; color: var(--ink); cursor: pointer; user-select: none;
+  background: var(--card); border: 1px solid var(--border); border-radius: 999px;
 }
-.range-tools.unavailable label.range-label,
-.range-tools.unavailable #btn-range-apply,
-.range-tools.unavailable input[type="text"] {
-  opacity: 0.42;
-  filter: grayscale(0.35);
-  cursor: not-allowed;
-  pointer-events: none;
+.more > summary::-webkit-details-marker { display: none; }
+.more > summary:hover, .more[open] > summary { border-color: var(--sky); }
+/* a dot while the page is editable, so that isn't forgotten */
+.more:has(#opt-edit:checked) > summary::after {
+  content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--gold);
 }
-.range-tools.unavailable #btn-range-clear {
-  opacity: 1;
-  filter: none;
-  pointer-events: auto;
-  cursor: pointer;
+.more-pop {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 40;
+  width: 250px; padding: 6px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: 0 10px 28px rgba(13,35,64,.16);
 }
+.more-pop .chk { padding: 8px 10px; white-space: normal; font-size: 12px; }
+.more-sep { height: 1px; background: var(--border); margin: 6px 4px; }
+.more-item {
+  display: block; width: 100%; text-align: left;
+  font-family: inherit; font-size: 12px; font-weight: 500;
+  padding: 8px 10px; border: none; border-radius: 8px;
+  background: none; color: var(--ink); cursor: pointer;
+}
+.more-item:hover { background: var(--mist); }
+.more-item.danger { color: #c0392b; }
+.more-item.danger:hover { background: rgba(229,115,115,.1); }
+
+/* Print for several students: the button beside Print, the dialog, and the sheets themselves */
+.print-btns { display: flex; gap: 2px; }
+#btn-print-class { width: 38px; padding: 0; }
+#btn-print-class[hidden] { display: none; }
+.print-btns:has(#btn-print-class:not([hidden])) #btn-print { border-radius: 10px 4px 4px 10px; }
+.print-btns #btn-print-class { border-radius: 4px 10px 10px 4px; }
+.cls-list { display: flex; flex-direction: column; gap: 4px; max-height: 40vh; overflow-y: auto; }
+.cls-list .chk { padding: 8px 10px; font-size: 13px; border: 1px solid var(--border); border-radius: 10px; flex-shrink: 0; }
+.cls-list .chk:hover { border-color: var(--sky); }
+.cls-all { font: 500 12px 'Rubik', sans-serif; color: #136f99; background: none; border: none; padding: 8px 2px; cursor: pointer; text-decoration: underline; }
+.cls-tip { font-size: 11.5px; line-height: 1.45; color: #4f6d8a; margin: 4px 0 12px; }
+#class-print { position: absolute; left: -30000px; top: 0; width: 740px; }   /* laid out, so it can be measured, but out of sight */
+#class-print .viewer { max-width: none; min-height: 0; padding: 0; border: none; box-shadow: none; overflow: visible; }
+#class-print :is(p, div, span) { content-visibility: visible !important; }
+@media print {
+  #class-print { display: none; position: static; width: auto; }
+  body.class-on .app { display: none !important; }
+  body.class-on #class-print { display: block; }
+  .class-one + .class-one { break-before: page; }
+  .class-daf { position: relative; }
+  .class-daf > .print-title { position: absolute; top: 0; left: 0; margin: 0; padding: 0; border: none; font-size: 9pt; }
+}
+
+/* My sheets (top bar): save this page by name, open one saved before */
+.more > summary.top-btn { height: 36px; padding: 0 14px; font-size: 12.5px; color: #fff; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16); border-radius: 10px; }
+.more[open] > summary.top-btn { background: var(--gold); border-color: var(--gold); color: var(--navy); font-weight: 600; }
+.sheet-pop { width: min(340px, 92vw); padding: 12px; color: var(--ink); z-index: 60; }
+.sheet-label { display: block; font-size: 12px; font-weight: 600; color: var(--navy); margin: 0 0 6px; }
+.sheet-new { display: flex; gap: 6px; margin-bottom: 4px; }
+.sheet-new input { flex: 1; min-width: 0; }
+#sheet-note { min-height: 16px; margin-bottom: 8px; }
+.sheet-list { max-height: min(320px, 45vh); overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.sheet-row { display: flex; align-items: stretch; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; flex-shrink: 0; }
+.sheet-row:hover { border-color: var(--sky); }
+.sheet-row.on { border-color: var(--sky); background: var(--sky-soft); }
+.sheet-row button { font-family: inherit; background: none; border: none; cursor: pointer; color: var(--ink); }
+.sheet-go { flex: 1; min-width: 0; padding: 8px 10px; text-align: left; display: flex; flex-direction: column; gap: 2px; }
+.sheet-nm { font-size: 13px; font-weight: 500; text-align: left; overflow-wrap: anywhere; }
+.sheet-sub { font-size: 11px; color: #4f6d8a; }
+.sheet-del { width: 34px; font-size: 12px; color: #7d8ea1 !important; }
+.sheet-del:hover { color: #c0392b !important; background: rgba(229,115,115,.1) !important; }
+.sheet-row button:focus-visible { outline: 2px solid var(--sky); outline-offset: -2px; border-radius: 9px; }
+.sheet-none { font-size: 12px; color: #4f6d8a; padding: 6px 2px; }
+
+/* The font card speaks only when the fonts could not load */
+#status-fonts.ok, #status-fonts:empty { display: none; }
 
 .viewer {
   box-shadow: var(--shadow);
@@ -1005,6 +1184,24 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
 .viewer .empty-state .empty-icon { font-size: 36px; opacity: .5; }
 .viewer .empty-state .empty-title { font-size: 15px; font-weight: 500; color: var(--ink); }
 .viewer .empty-state .empty-sub { font-size: 12px; max-width: 280px; line-height: 1.45; }
+.viewer .empty-state { font-family: 'Rubik', sans-serif; letter-spacing: 0; line-height: 1.45; }
+.viewer .empty-steps {
+  list-style: none; counter-reset: step;
+  display: flex; flex-direction: column; gap: 10px;
+  margin-top: 12px; text-align: left; max-width: 380px;
+}
+.viewer .empty-steps li {
+  counter-increment: step;
+  display: flex; align-items: center; gap: 11px;
+  font-size: 12.5px; color: var(--ink);
+}
+.viewer .empty-steps li::before {
+  content: counter(step); flex-shrink: 0;
+  width: 24px; height: 24px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--sky-soft); color: var(--sky); font-size: 11.5px; font-weight: 600;
+}
+.viewer .empty-steps b { font-weight: 600; color: var(--navy); }
 
 .viewer .ch {
   font-size: .55em; color: var(--gold); font-weight: 600;
@@ -1014,7 +1211,7 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
   border-bottom: 1px solid rgba(232,184,64,.25);
 }
 .viewer .range-banner {
-  direction: ltr; text-align: center;
+  direction: ltr; text-align: center; font-family: 'Rubik', sans-serif; line-height: 1.6;
   font-size: 11px; font-weight: 500; color: var(--sky);
   background: var(--sky-soft); border-radius: 8px;
   padding: 6px 12px; margin: 0 0 1em;
@@ -1039,6 +1236,7 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 .toast.ok { background: #1a5c38; }
 .toast.warn { background: #8a4b00; }
+@media print { .toast { display: none !important; } }   /* a message still showing when Print is pressed */
 
 /* Loading spinner in status */
 .status.loading::before {
@@ -1056,136 +1254,160 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
 
 select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
 
-/* Siddur multi-section checkbox picker */
-.sid-picker { position: relative; }
+/* Siddur menu: day → tefillah → part → piece, or a search */
+.bb-row:has(> .sid-picker) { position: relative; }   /* the menu is placed by the row, so it fits a narrow page too */
 .sid-picker[hidden] { display: none !important; }
-.sid-picker summary {
+.sid-picker > summary {
   list-style: none; cursor: pointer; user-select: none;
+  max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   padding: 7px 12px; font-size: 12px; font-weight: 500;
   background: var(--mist); border: 1px solid var(--border); border-radius: 9px;
 }
-.sid-picker summary::-webkit-details-marker { display: none; }
-.sid-picker summary::after { content: ' ▾'; color: var(--muted); }
-.sid-picker[open] summary { border-color: var(--sky); }
+.sid-picker > summary::-webkit-details-marker { display: none; }
+.sid-picker > summary::after { content: ' ▾'; color: var(--muted); }
+.sid-picker > summary:hover, .sid-picker[open] > summary { border-color: var(--sky); }
 .sid-pop {
-  position: absolute; top: calc(100% + 4px); left: 0; z-index: 30;
-  width: 360px; max-height: 520px; overflow-y: auto;
+  --soft: #56708a;   /* small grey words that still read easily on white */
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 40;
+  display: flex; flex-direction: column;
+  width: min(680px, 100%); height: min(580px, calc(100vh - 150px));
   background: var(--card); border: 1px solid var(--border);
-  border-radius: 10px; box-shadow: 0 8px 24px rgba(13,35,64,.18); padding: 8px;
+  border-radius: 14px; box-shadow: 0 12px 32px rgba(13,35,64,.2); overflow: hidden;
 }
-.sid-actions { display: flex; gap: 6px; margin-bottom: 8px; }
-.sid-actions .btn { flex: 1; }
-.sid-pop .chk { display: flex; white-space: normal; padding: 3px 6px; border-radius: 6px; }
-.sid-pop .chk:hover { background: rgba(41,171,226,.08); }
-
-/* ── Level 1: Weekday / Shabbos / Yom Tov / Other ─────────────────── */
-.sid-cat {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  margin-bottom: 6px;
-  background: var(--mist);
-  overflow: hidden;
+#sid-q {
+  flex: none; margin: 12px 12px 0; padding: 10px 14px;
+  font: 400 14px/1.3 'Rubik', sans-serif; color: var(--ink);
+  background: var(--mist); border: 1px solid var(--border); border-radius: 10px; outline: none;
 }
-.sid-cat:last-child { margin-bottom: 0; }
-.sid-cat-sum {
-  list-style: none;
-  cursor: pointer;
-  user-select: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 10px;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--navy);
+#sid-q::placeholder { color: var(--soft); }
+#sid-q:focus { border-color: var(--sky); box-shadow: 0 0 0 3px var(--sky-soft); }
+.sid-days { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px; }
+.sid-days button, .sid-svcs button, .sid-open, .sid-all, .sid-chip { font-family: inherit; cursor: pointer; }
+.sid-days button {
+  flex: 1 1 auto; padding: 8px 10px; font-size: 13px; font-weight: 500; white-space: nowrap;
+  color: var(--ink); background: var(--card); border: 1px solid var(--border); border-radius: 9px;
 }
-.sid-cat-sum::-webkit-details-marker { display: none; }
-.sid-cat-sum::after {
-  content: '▸';
-  font-size: 11px;
-  color: var(--muted);
-  transition: transform .15s;
-  margin-left: 8px;
+.sid-days button:hover { border-color: var(--sky); }
+.sid-days button[aria-pressed="true"] { color: #fff; background: var(--navy); border-color: var(--navy); }
+.sid-days button.has { box-shadow: inset 0 -3px 0 var(--gold); }
+.sid-main { flex: 1; min-height: 0; display: grid; grid-template-columns: 168px minmax(0, 1fr); border-top: 1px solid var(--border); }
+.sid-svcs { overflow-y: auto; padding: 8px; background: var(--mist); border-right: 1px solid var(--border); }
+.sid-svcs button {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%;
+  padding: 9px 10px; font-size: 13px; font-weight: 500; text-align: left;
+  color: var(--ink); background: none; border: none; border-radius: 8px;
 }
-.sid-cat[open] > .sid-cat-sum::after { transform: rotate(90deg); }
-.sid-cat-name { flex: 1; }
-.sid-cat-count {
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--muted);
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 1px 7px;
-  margin-right: 4px;
+.sid-svcs button:hover { background: rgba(41,171,226,.1); }
+.sid-svcs button[aria-pressed="true"] { background: var(--card); color: var(--navy); font-weight: 600; box-shadow: inset 3px 0 0 var(--sky), 0 1px 3px rgba(13,35,64,.1); }
+.sid-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.sid-svcs .has .sid-dot { background: var(--gold); }
+.sid-list { overflow-y: auto; padding: 8px 10px 12px; }
+.sid-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 32px; padding: 0 6px 6px; font-size: 14px; font-weight: 600; color: var(--navy); }
+.sid-part { margin-bottom: 6px; border: 1px solid var(--border); border-radius: 10px; }
+.sid-part-head { display: flex; align-items: center; gap: 6px; padding-right: 8px; }
+.sid-open {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px;
+  padding: 10px; font-size: 13px; font-weight: 500; text-align: left;
+  color: var(--ink); background: none; border: none; border-radius: 10px;
 }
-.sid-cat-body {
-  padding: 4px 6px 8px;
-  background: var(--card);
-  border-top: 1px solid var(--border);
+.sid-open::before { content: '▸'; flex: none; font-size: 11px; color: var(--soft); transition: transform .15s; }
+.sid-open[aria-expanded="true"]::before { transform: rotate(90deg); }
+.sid-open:hover { background: rgba(41,171,226,.08); }
+.sid-part.open { border-color: var(--sky); }
+.sid-part.open .sid-open { color: var(--navy); font-weight: 600; }
+.sid-num { margin-left: auto; font-size: 11.5px; font-weight: 400; color: var(--soft); white-space: nowrap; }
+.sid-num.on { padding: 2px 8px; font-weight: 500; color: var(--navy); background: var(--gold-soft); border-radius: 999px; }
+.sid-all {
+  flex: none; padding: 6px 11px; font-size: 12px; font-weight: 500;
+  color: #136f99; background: var(--card); border: 1px solid rgba(41,171,226,.5); border-radius: 999px;
 }
-
-/* ── Level 2: service (Shacharis / Mincha / Kabbalas Shabbos…) ─────── */
-.sid-svc {
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  margin: 5px 0;
-  background: var(--mist);
-  overflow: hidden;
+.sid-all:hover { background: var(--sky-soft); }
+.sid-all.on { color: var(--soft); border-color: var(--border); }
+.sid-part > .sid-pieces { padding: 0 6px 6px; border-top: 1px solid var(--border); }
+.sid-piece { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 4px 8px; border-radius: 8px; cursor: pointer; }
+.sid-piece:hover { background: rgba(41,171,226,.08); }
+.sid-piece:has(input:checked) { background: var(--sky-soft); }
+.sid-piece input { flex: none; width: 17px; height: 17px; margin: 0; accent-color: #136f99; cursor: pointer; }
+.sid-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.sid-name { font-size: 13.5px; color: var(--ink); }
+.sid-at { font-size: 11.5px; font-weight: 400; color: var(--soft); }
+.sid-he { flex: none; max-width: 48%; font-size: 15px; color: var(--soft); text-align: right; }
+.sid-group { padding: 10px 6px 6px; font-size: 12px; font-weight: 600; color: var(--soft); }
+.sid-group:first-child { padding-top: 2px; }
+.sid-nothing { padding: 14px 8px; font-size: 13px; line-height: 1.5; color: var(--soft); }
+.sid-picker.searching .sid-days, .sid-picker.searching .sid-svcs { display: none; }
+.sid-picker.searching .sid-main { grid-template-columns: minmax(0, 1fr); margin-top: 10px; }
+.sid-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); background: var(--mist); }
+.sid-chosen { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sid-chip {
+  display: inline-flex; gap: 5px; max-width: 170px; padding: 5px 10px; font-size: 12px; font-weight: 500;
+  color: var(--navy); background: var(--card); border: 1px solid var(--border); border-radius: 999px;
 }
-.sid-svc-sum {
-  list-style: none;
-  cursor: pointer;
-  user-select: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 6px 9px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--navy);
-}
-.sid-svc-sum::-webkit-details-marker { display: none; }
-.sid-svc-sum::after {
-  content: '▸';
-  font-size: 10px;
-  color: var(--muted);
-  transition: transform .15s;
-  margin-left: 6px;
-}
-.sid-svc[open] > .sid-svc-sum::after { transform: rotate(90deg); }
-.sid-svc-name { flex: 1; }
-.sid-svc-count {
-  font-size: 10px;
-  font-weight: 500;
-  color: var(--muted);
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  padding: 0 6px;
-  margin-right: 3px;
-}
-.sid-svc-body {
-  padding: 3px 5px 6px;
-  background: var(--card);
-  border-top: 1px solid var(--border);
+.sid-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sid-chip:hover { border-color: #c0392b; color: #c0392b; }
+.sid-none { font-size: 12px; color: var(--soft); white-space: nowrap; }
+.sid-foot .btn { flex: none; }
+.sid-foot .btn:disabled { opacity: .45; cursor: default; }
+.sid-pop :is(button, input):focus-visible { outline: 2px solid var(--sky); outline-offset: -2px; }
+#sid-q:focus-visible { outline: none; }
+@media (max-width: 640px) {
+  .sid-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .sid-svcs { display: flex; gap: 4px; overflow: auto hidden; scrollbar-width: none; padding: 6px 8px; border-right: none; border-bottom: 1px solid var(--border); }
+  .sid-svcs button { width: auto; white-space: nowrap; }
+  .sid-svcs button[aria-pressed="true"] { box-shadow: inset 0 -3px 0 var(--sky); }
+  .sid-picker.searching .sid-main { grid-template-rows: minmax(0, 1fr); }
 }
 
-/* ── Level 3: section headers (Pesukei D'Zimra, Birchos HaShachar…) ── */
-.sid-sec-title {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: .04em;
-  text-transform: uppercase;
-  color: var(--sky);
-  padding: 7px 6px 2px;
-  margin-top: 3px;
-}
-.sid-sec-title:first-child { margin-top: 0; }
+/* The Siddur on the page: the place, the tefillah's name, its lines, and instructions in small grey letters */
+.viewer .ch.sid-where { margin-top: 1.4em; padding: 0; border: none; font: 500 max(.42em, 8.5pt)/1.5 'Rubik', sans-serif; color: #56708a; }
+.viewer .ch.sid-title { font: 600 max(.6em, 11pt)/1.5 'Rubik', sans-serif; color: var(--navy); }
+.viewer .ch.sid-where + .ch.sid-title { margin-top: 0; }
+.viewer .sid-note { font: 400 max(.55em, 9pt)/1.5 'Rubik', 'Arial Hebrew', sans-serif; letter-spacing: 0; color: #56708a; }
+.viewer p.sid-only-note { font-size: max(.55em, 9pt); line-height: 1.5; margin: .5em 0; break-after: avoid; }
+.viewer p.sid-only-note .sid-note { font-size: 1em; }
+.viewer .sid-h { font-size: .9em; font-weight: 600; letter-spacing: 0; text-align: center; margin: .7em 0 .2em; break-after: avoid; }
 
+/* ── Smaller screens ── */
+@media (max-width: 1100px) {
+  :root { --sidebar-w: 280px; }
+  .tab { min-width: 84px; padding: 10px 14px 11px; }
+  .top-actions .top-btn:not(.primary), .more > summary.top-btn { width: 38px; padding: 0; }
+  .top-actions .top-btn:not(.primary) .tl { display: none; }
+  .bookbar select { max-width: 150px; }
+  .bb-or-long { display: none; }
+  .range-label input { width: 62px; }
+}
+/* Tablets and half-screen windows: the reading tools become a drawer */
 @media (max-width: 900px) {
   .app { grid-template-columns: 1fr; }
-  .sidebar { display: none; }
+  .drawer-btn, .drawer-close { display: inline-flex; }
+  .tabs { padding-left: 4px; }
+  .sidebar {
+    position: fixed; top: 0; bottom: 0; left: 0; z-index: 900;
+    width: min(320px, 88vw);
+    transform: translateX(-105%); visibility: hidden;
+    transition: transform .25s cubic-bezier(.4,0,.2,1), visibility .25s;
+    box-shadow: 8px 0 28px rgba(13,35,64,.22);
+  }
+  .app.drawer-open .sidebar { transform: none; visibility: visible; }
+  .drawer-scrim:not([hidden]) { display: block; position: fixed; inset: 0; z-index: 890; background: rgba(13,35,64,.22); }
+}
+/* Phones: icons only, Hebrew tab names, no Tikkun (two columns don't fit) */
+@media (max-width: 640px) {
+  .topbar { gap: 6px; padding-right: 10px; }
+  .drawer-btn { margin-left: 10px; }
+  .drawer-btn .tl, .top-btn.primary .tl { display: none; }
+  .drawer-btn, .top-btn.primary { width: 38px; padding: 0; }
+  .top-actions { gap: 6px; }
+  #btn-tikkun, #btn-print-class { display: none; }   /* several students: from the Student card */
+  .print-btns #btn-print { border-radius: 10px !important; }
+  .sheet-pop { position: fixed; left: 8px; right: 8px; top: calc(var(--bar-h) + 4px); width: auto; }
+  .tabs { padding: 0 2px; gap: 4px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+  .tab { flex-shrink: 0; min-width: 0; padding: 9px 7px 10px; }
+  .tab-he { font-size: 15px; }
+  .tab-en { display: none; }
+  .range-tools { margin-left: 0; padding-left: 0; border-left: none; }
+  .bb-sep { display: none; }
 }
 
 /* PDF page-end markers in the preview (approximate print page boundaries) */
@@ -1209,7 +1431,7 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
 }
 
 @media print {
-  .sidebar, .bar, .bookbar, .utility, .print, .preview-banner, .preview-end, .preview-load-bar { display: none !important; }
+  .sidebar, .bar, .bookbar, .utility, .drawer-scrim, .preview-banner, .preview-end, .preview-load-bar { display: none !important; }
   .viewer.is-preview::after { display: none !important; }
   body, .app, .stage, .work, .page-wrap {
     display: block; height: auto; overflow: visible; padding: 0; background: #fff;
@@ -1228,10 +1450,10 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
   }
   .range-banner { display: none !important; }
   .viewer .chunk, .viewer p.pasuk-unit, .viewer .pasuk-rashi, .viewer .pasuk-tosafot,
-  .viewer .tr-block, .viewer .ch { content-visibility: visible !important; }
+  .viewer .tr-block, .viewer .ch, .viewer .pane > .flow { content-visibility: visible !important; }
   .virt-page-end { display: none !important; } /* don't force extra breaks from preview marks */
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  @page { margin: 12mm; }
+  @page { margin: 6mm; }
   .page-break {
     page-break-before: always;
     break-before: page;
@@ -1276,6 +1498,46 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
     grid-template-columns: 1.3fr 1fr;
     border-bottom: 0.4pt solid #ddd;
   }
+
+   /* Vilna daf print: clean, one amud per sheet.
+     Kill any screen fitToWidth transform; let the fixed design width centre
+     and fill the printable area without the old zoom:0.78 shrink. */
+  .vilna-body {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    outline: none !important;
+  }
+  .vilna-daf {
+    page-break-inside: avoid;
+    break-inside: avoid;
+    page-break-after: always;
+    break-after: page;
+    margin: 0 auto !important;
+    padding: 0 !important;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    transform: none !important;
+    zoom: 1 !important;
+    width: var(--vilna-w, 720px) !important;
+    max-width: 100%;
+  }
+  .vilna-daf:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+  .vilna-daf-header {
+    border: none !important;
+    border-bottom: none !important;
+    margin: 0 0 4px !important;
+    padding: 0 0 2px !important;
+    font-size: 13px !important;
+  }
+  .vilna-catchword { display: none !important; }
+  @page {
+    margin: 6mm;
+  }
 }
 
 .side-section-label {
@@ -1311,46 +1573,49 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
 @font-face {
   font-family: 'VilnaSquare';
   src: url('./fonts/Frank%20Ruehl.otf') format('opentype');
-  font-display: swap;
+  font-display: block; /* avoid painting with a fallback that may miss glyphs (e.g. nun) */
+  unicode-range: U+0590-05FF, U+FB1D-FB4F; /* Hebrew + presentation forms */
 }
 @font-face {
   font-family: 'VilnaRashi';
   src: url('./fonts/Rashi.otf') format('opentype');
-  font-display: swap;
+  font-display: block;
+  unicode-range: U+0590-05FF, U+FB1D-FB4F;
 }
 
-/* When showing Vilna, don't let viewer letter-spacing / size cascade into the daf. */
+/* When showing Vilna, isolate from viewer sidebar font/spacing controls. */
 .viewer.vilna-mode {
-  letter-spacing: 0 !important;
   font-size: medium !important;
   font-family: serif !important;
   line-height: normal !important;
+  /* do NOT force letter-spacing here — it inherits; each .vl sets its own inline */
+  overflow-x: auto; /* allow slight edge glyphs; fitToWidth still scales the daf */
+  padding-left: 20px;
+  padding-right: 20px;
 }
 
-/* Design width comes from --vilna-w set by vilna.js; fonts/sizes also via CSS vars.
-   CRITICAL: isolate from .viewer letter-spacing / font-size / font-family so the
-   pixel-measured 3-column layout is not stretched by sidebar controls. */
+/* Design width from --vilna-w (set by vilna.js). Keep resets mild so
+   per-line inline letter-spacing / word-spacing from JS still apply. */
 .vilna-daf {
-  width: var(--vilna-w, 940px);
+  width: var(--vilna-w, 720px);
   box-sizing: content-box;
   margin: 0 auto 1.5rem;
-  padding: 8px 4px 16px;
+  padding: 6px 2px 14px;
   background: transparent;
   color: var(--ink);
   direction: rtl;
   font-kerning: normal;
-  text-rendering: optimizeLegibility;
-  /* Reset parent (.viewer / .pane) overrides that break measured lines */
-  letter-spacing: 0 !important;
-  font-size: medium !important;
-  font-family: serif !important;
-  line-height: normal !important;
+  font-variant-ligatures: none; /* cleaner edge alignment for Hebrew */
+  text-rendering: geometricPrecision;
+  font-size: medium;
+  font-family: var(--vilna-font, "Rubik"), "Arial Hebrew", "Noto Sans Hebrew", sans-serif;
+  line-height: normal;
 }
 .vilna-daf-header {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  font: 700 20px/1.4 "VilnaSquare", "Frank Ruehl Libre", "Frank Ruhl Libre", serif;
+  font: 700 20px/1.4 var(--vilna-font, "Rubik"), "Arial Hebrew", "Noto Sans Hebrew", sans-serif;
   letter-spacing: 0;
   padding: 0 4px 8px;
   border-bottom: 1px solid var(--border, #dde8f2);
@@ -1358,12 +1623,19 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
 }
 .vilna-masechet { font-weight: 700; }
 .vilna-daf-ref { font-weight: 700; opacity: .9; }
-.vilna-body { position: relative; width: 100%; }
 
-/* One region = one band of the page; its blocks are absolutely placed in px. */
+/* Page canvas: relative so absolute .vl lines position correctly */
+.vilna-body {
+  position: relative;
+  width: 100%;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
 .vilna-region {
   position: relative;
-  width: var(--vilna-w, 940px);
+  width: var(--vilna-w, 720px);
   overflow: visible;
 }
 .vb {
@@ -1372,18 +1644,36 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
   box-sizing: border-box;
 }
 
-/* Every line is explicit: no browser wrapping, exact per-line word-spacing from the layout. */
+/*
+ * Each .vl is one measured line from shas_json (absolute left/top/width from vilna.js).
+ * JS sets inline: letter-spacing, word-spacing, font-size, transform.
+ * CSS must NOT zero letter-spacing or it fights the end-margin lock.
+ */
 .vl {
   white-space: nowrap;
+  /* Must stay visible: Rubik is wider than the PDF face; JS pads the box
+     and micro-scales, but final glyphs still need room past the measured edge.
+     Parent .vilna-body keeps the page border clean with overflow:hidden. */
   overflow: visible;
-  letter-spacing: 0;
-  text-align: justify;
-  text-align-last: justify;
+  box-sizing: border-box;
+  direction: rtl;
+  text-align: right;          /* RTL start = right edge of the box */
+  text-align-last: right;
+  /* progressive enhancement where supported (Firefox, new Chromium) */
+  text-justify: inter-character;
+  /* do not set letter-spacing or word-spacing here — vilna.js owns them per line */
 }
+.vl.role-gemara,
+.vl.role-rashi,
+.vl.role-tosafos {
+  /* face comes from inline style set by vilna.js (sidebar font picker) */
+  font-family: inherit;
+}
+
+/* Legacy band layout hooks (fallback path only) */
 .vb.gemara {
   font: var(--g-font);
   height: auto;
-  letter-spacing: 0;
 }
 .vb.gemara .vl {
   height: var(--g-lh);
@@ -1391,7 +1681,6 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
 }
 .vb.comm {
   font: var(--c-font);
-  letter-spacing: 0;
 }
 .vb.comm .vl {
   height: var(--c-lh);
@@ -1430,25 +1719,50 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
 .vilna-error-title { font-weight: 600; color: #a30; margin-bottom: 4px; }
 .vilna-error-msg { font-size: 12.5px; color: #555; margin-bottom: 8px; }
 
+/* Print-only title line (added by app.js just before printing) */
+.print-title { display: none; }
 @media print {
+  .print-title {
+    display: block; direction: ltr; text-align: center;
+    font: 600 11pt 'Rubik', 'Arial Hebrew', sans-serif; color: #000;
+    margin: 0 0 8pt; padding-bottom: 4pt; border-bottom: .6pt solid #000;
+    break-after: avoid; page-break-after: avoid;
+  }
+  /* the screen keeps room under the text for the floating preview bar; paper does not */
+  .viewer, .viewer.is-preview { padding-bottom: 0 !important; min-height: 0 !important; }
+  /* chapter / daf headings: gold is too faint on paper */
+  .viewer .ch {
+    color: #000 !important; font-size: .7em !important;
+    border-bottom: .5pt solid #888 !important;
+    break-after: avoid; page-break-after: avoid;
+  }
+}
+@media print {
+  /* Final print overrides for Vilna — no zoom shrink, keep design width, one amud per page */
+  .viewer.vilna-mode {
+    padding: 0 !important;
+    overflow: visible !important;
+  }
   .vilna-daf {
-    letter-spacing: 0 !important;
     font-size: medium !important;
-    /* Reset any on-screen fitToWidth zoom, then scale the design-width daf to the page */
-    zoom: 0.78 !important;
-    transform: none !important;
-    width: var(--vilna-w, 940px) !important;
-    max-width: none !important;
-    margin: 0 auto 0 !important;
+    zoom: 1 !important;
+    /* do not zero letter-spacing — lines need their inline tracking in print too */
+    width: var(--vilna-w, 720px) !important;
+    max-width: 100% !important;
+    margin: 0 auto !important;
     background: #fff !important;
     color: #000 !important;
     box-shadow: none !important;
     border: none !important;
     page-break-after: always;
     break-after: page;
-    page-break-inside: auto;
+    page-break-inside: avoid;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
+  }
+  /* fitToWidth scale must not print — unscale for paper */
+  .vilna-daf[style*="scale"] {
+    transform: none !important;
   }
   .vilna-daf:last-of-type {
     page-break-after: auto;
@@ -1467,22 +1781,31 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
   .vl {
     overflow: visible !important;
     white-space: nowrap !important;
+    /* keep JS inline letter-spacing / word-spacing in print */
+  }
+  .vilna-body {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
   }
   .vilna-debug { display: none !important; }
   .vilna-daf-header {
     page-break-after: avoid;
     break-after: avoid;
   }
-}
+  @page {
+    margin: 6mm;
+  }
 }
 </style>
 <style id="dyn"></style>
+<style id="dyn-class"></style>
 </head>
 <body>
 <div class="app">
 
   <!-- ════════ LEFT: control bar ════════ -->
-  <aside class="sidebar">
+  <aside class="sidebar" id="sidebar" aria-label="Reading tools">
     <div class="bar brand">
       <div class="logo">א</div>
       <div class="brand-text">
@@ -1490,27 +1813,75 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
         <div class="brand-sub">Hebrew text press</div>
         <span class="beta">Open Beta</span>
       </div>
+      <button type="button" class="drawer-close" id="btn-drawer-close" aria-label="Close the reading tools">✕</button>
     </div>
 
     <div class="controls">
-<!-- Tikkun column picker (shown only in two-column mode) -->
+<!-- Student profiles: each student's settings, kept in this browser (app.js "Student profiles") -->
+      <div class="row" id="row-student">
+        <div class="row-top">
+          <div class="row-icon i-sky">🎓</div>
+          <div class="row-body">
+            <div class="row-title">Student</div>
+            <div class="row-sub">Each student's settings, saved on this computer</div>
+          </div>
+        </div>
+        <select id="stu-pick" aria-label="Student">
+          <option value="">No students yet</option>
+        </select>
+        <div class="stu-btns">
+          <button type="button" class="btn sky" id="stu-save" disabled>Save</button>
+          <button type="button" class="btn" id="stu-new">+ New student</button>
+        </div>
+        <div class="stu-name" id="stu-name-box" hidden>
+          <input type="text" id="stu-name" maxlength="40" autocomplete="off" placeholder="First name or initials" aria-label="Student name">
+          <div class="stu-btns">
+            <button type="button" class="btn sky" id="stu-name-ok">Add</button>
+            <button type="button" class="btn" id="stu-name-cancel">Cancel</button>
+          </div>
+        </div>
+        <div class="status" id="stu-status" role="status"></div>
+        <button type="button" class="btn" id="stu-class" disabled title="The text on the page, once for each student you tick, each with their own settings">👥 Print for several students</button>
+        <details class="stu-more">
+          <summary>More: rename, delete, file</summary>
+          <div class="stu-more-body">
+            <div class="stu-btns">
+              <button type="button" class="btn" id="stu-rename" disabled>Rename</button>
+              <button type="button" class="btn" id="stu-delete" disabled>Delete</button>
+            </div>
+            <div class="stu-btns">
+              <button type="button" class="btn" id="stu-export" disabled title="Save the student list as a file, to use on another computer">Save to a file</button>
+              <button type="button" class="btn" id="stu-import" title="Add the students from a saved list">Load from a file</button>
+            </div>
+            <input type="file" id="stu-file" accept=".json,application/json" hidden>
+          </div>
+        </details>
+      </div>
+
+<!-- Two sides (Tikkun): which side the settings below change (shown only when Two sides is on) -->
       <div class="row" id="side-card" style="display:none">
         <div class="row-top">
           <div class="row-icon i-gold">📖</div>
           <div class="row-body">
-            <div class="row-title">Tikkun columns</div>
-            <div class="row-sub">Pick a column, then adjust settings below</div>
+            <div class="row-title">Two sides</div>
+            <div class="row-sub">Click a side of the page, or pick it here</div>
           </div>
         </div>
-        <div class="seg" id="side-seg">
-          <button class="active" data-m="R">Right column</button>
-          <button data-m="L">Left column</button>
+        <div class="side-label" id="side-seg-label">The settings below change</div>
+        <div class="seg" id="side-seg" dir="rtl" role="group" aria-labelledby="side-seg-label">
+          <button class="active" data-m="R">Right side</button>
+          <button data-m="B">Both</button>
+          <button data-m="L">Left side</button>
         </div>
         <div class="seg" id="content-seg">
           <button class="active" data-m="full">Niqqud &amp; trope</button>
           <button data-m="stam">Letters only</button>
         </div>
-        <button class="btn" id="side-copy">Copy settings to other column</button>
+        <div class="status warn" id="side-note" role="status" hidden></div>
+        <div class="stu-btns">
+          <button type="button" class="btn" id="side-copy" title="Make the other side the same as this one (it keeps its Niqqud &amp; trope or Letters only)">Copy to the other side</button>
+          <button type="button" class="btn" id="side-layout" title="Torah reading practice, with and without colour, or two of your own">Pick a layout</button>
+        </div>
       </div>
 
 <!-- Library status kept in DOM for JS, hidden from UI -->
@@ -1525,11 +1896,17 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
           <div class="row-icon i-gold">א</div>
           <div class="row-body">
             <div class="row-title">Hebrew Font</div>
-            <div class="row-sub">Bundled fonts load automatically</div>
+            <div class="row-sub">The typeface for the Hebrew text</div>
           </div>
         </div>
-        <select id="font-picker"><option value="UserFont_Dyslex_Kriyah">Dyslex-Kriyah (Default)</option><option value="Rubik">Rubik</option></select>
-        <div class="status" id="status-fonts">Default font active</div>
+        <select id="font-picker" aria-label="Hebrew font">
+          <option value="UserFont_Dyslex_Kriyah">Dyslex-Kriyah (Default)</option>
+          <option value="Rubik">Rubik</option>
+          <option value="Frank Ruhl Libre">Frank Ruhl Libre</option>
+          <option value="Noto Sans Hebrew">Noto Sans Hebrew</option>
+          <option value="David Libre">David Libre</option>
+        </select>
+        <div class="status ok" id="status-fonts"></div>
       </div>
 <!-- Letter size -->
       <div class="row" id="row-size">
@@ -1547,17 +1924,18 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
           <span>pt</span>
         </div>
       </div>
-<!-- Letter spacing -->
+<!-- Spacing: letters, words, lines -->
       <div class="row" id="row-spacing">
         <div class="row-top">
           <div class="row-icon i-soft">↔</div>
           <div class="row-body">
-            <div class="row-title">Letter Spacing</div>
-            <div class="row-sub">Extra space between letters</div>
+            <div class="row-title">Spacing</div>
+            <div class="row-sub">Extra room between letters, words and lines</div>
           </div>
-          <span class="val" id="ls-val">0px</span>
         </div>
-        <input type="range" id="ls" min="0" max="10" step="1" value="0">
+        <div class="sp-line"><label for="ls">Letters</label><input type="range" id="ls" min="0" max="10" step="1" value="0"><span class="val" id="ls-val">0px</span></div>
+        <div class="sp-line"><label for="ws">Words</label><input type="range" id="ws" min="0" max="40" step="2" value="0"><span class="val" id="ws-val">0px</span></div>
+        <div class="sp-line"><label for="lh">Lines</label><input type="range" id="lh" min="0" max="100" step="10" value="0"><span class="val" id="lh-val">+0%</span></div>
       </div>
 
 <!-- Color Niqqud -->
@@ -1593,6 +1971,12 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
               <div class="op-top"><span>Opacity</span><span id="nk-op-val">50%</span></div>
               <input type="range" id="nk-op" min="10" max="100" value="50">
             </div>
+            <div>
+              <div class="op-top"><label for="nk-font">Niqqud font</label></div>
+              <select id="nk-font" title="Draw the vowels from a second font; the letters keep the Hebrew Font">
+                <option value="">Same as letters</option>
+              </select>
+            </div>
           </div>
           <div id="nk-rows"></div>
           <!-- Advanced switch at the bottom — turns on the 4 extra options -->
@@ -1617,7 +2001,7 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
           <div class="row-icon i-purple">🌱</div>
           <div class="row-body">
             <div class="row-title">Shoresh Highlight</div>
-            <div class="row-sub">Approximate root match (heuristic)</div>
+            <div class="row-sub">Light up the words from one root</div>
           </div>
           <div class="switch">
             <input type="checkbox" id="sh-on">
@@ -1625,7 +2009,7 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
           </div>
         </label>
         <div class="sh-suggest-wrap">
-          <input type="text" id="sh-root" dir="rtl" placeholder="Type a shoresh, e.g. אמר" autocomplete="off" aria-autocomplete="list" aria-controls="sh-suggest" aria-expanded="false">
+          <input type="text" id="sh-root" dir="auto" placeholder="Type a shoresh, e.g. אמר" autocomplete="off" aria-autocomplete="list" aria-controls="sh-suggest" aria-expanded="false">
           <div class="sh-suggest" id="sh-suggest" role="listbox" hidden></div>
         </div>
         <div class="note" id="sh-count"></div>
@@ -1694,17 +2078,16 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
       </div>
 </div>
 
-    <div class="print">
-      <div class="print-label">🖨️ Layout &amp; printing</div>
-      <button class="btn" id="btn-tikkun">📖 Two-column Tikkun layout</button>
-      <button class="btn" id="btn-print">📄 Print / Export PDF</button>
-    </div>
     <div class="footer">Otiyot+ Press · v1.2</div>
   </aside>
+  <div class="drawer-scrim" id="drawer-scrim" hidden></div>
 
   <!-- ════════ RIGHT: books + text ════════ -->
   <div class="stage">
-    <header class="bar">
+    <header class="bar topbar">
+      <button type="button" class="top-btn drawer-btn" id="btn-drawer" aria-controls="sidebar" aria-expanded="false" title="Font, size, colours and highlights">
+        <span class="ti" aria-hidden="true">☰</span><span class="tl">Tools</span>
+      </button>
       <nav class="tabs" id="tabs">
         <button class="tab active" data-c="tanach">
           <span class="tab-he">תנ״ך</span>
@@ -1723,45 +2106,97 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
           <span class="tab-en">Siddur</span>
         </button>
       </nav>
+      <div class="top-actions">
+        <button type="button" class="top-btn" id="btn-tools" aria-pressed="false" title="Find a word or a shoresh in the text"><span class="ti" aria-hidden="true">🔍</span><span class="tl">Search</span></button>
+        <details class="more" id="sheet-menu">
+          <summary class="top-btn" title="Save this page by name, or open one you saved"><span class="ti" aria-hidden="true">📁</span><span class="tl">My sheets</span></summary>
+          <div class="more-pop sheet-pop">
+            <label class="sheet-label" for="sheet-name">Save this page as a sheet</label>
+            <div class="sheet-new">
+              <input type="text" id="sheet-name" dir="auto" maxlength="80" autocomplete="off" spellcheck="false">
+              <button type="button" class="btn sky" id="sheet-save">Save</button>
+            </div>
+            <div class="status" id="sheet-note" role="status"></div>
+            <div class="sheet-label">Open a sheet</div>
+            <div class="sheet-list" id="sheet-list"></div>
+            <div class="more-sep"></div>
+            <div class="stu-btns">
+              <button type="button" class="btn" id="sheet-export" title="Save all the sheets as a file, for another computer or another teacher">Save to a file</button>
+              <button type="button" class="btn" id="sheet-import" title="Add the sheets from a saved file">Load from a file</button>
+            </div>
+            <input type="file" id="sheet-file" accept=".json,application/json" hidden>
+          </div>
+        </details>
+        <button type="button" class="top-btn" id="btn-tikkun" aria-pressed="false" title="Two sides: the text twice, side by side, each side with its own settings (like a Tikkun)"><span class="ti" aria-hidden="true">📖</span><span class="tl">Two sides</span></button>
+        <div class="print-btns">
+          <button type="button" class="top-btn primary" id="btn-print" title="Print the page, or save it as a PDF"><span class="ti" aria-hidden="true">🖨️</span><span class="tl">Print / PDF</span></button>
+          <button type="button" class="top-btn primary" id="btn-print-class" title="Print for several students, each with their own settings" aria-label="Print for several students" hidden>👥</button>
+        </div>
+      </div>
     </header>
 
     <div class="bookbar">
-      <select id="select-category" aria-label="Section"><option value="">Section</option></select>
-      <select id="select-title" aria-label="Book"><option value="">Book</option></select>
-      <select id="select-chapter" aria-label="Chapter"><option value="">Chapter</option></select>
-      <details id="siddur-picker" class="sid-picker" hidden>
-        <summary id="siddur-count">Sections</summary>
-        <div class="sid-pop">
-          <div class="sid-actions">
-            <button class="btn" id="siddur-all">All</button>
-            <button class="btn" id="siddur-none">None</button>
+      <!-- Row 1: what to show -->
+      <div class="bb-row">
+        <select id="select-category" aria-label="Section"><option value="">Section</option></select>
+        <select id="select-title" aria-label="Book"><option value="">Book</option></select>
+        <select id="select-chapter" aria-label="Chapter"><option value="">Chapter</option></select>
+        <select id="select-parsha" aria-label="Parsha" title="Go straight to a parsha" hidden></select>
+        <select id="select-aliyah" aria-label="Aliyah" hidden></select>
+        <details id="siddur-picker" class="sid-picker" hidden>
+          <summary id="siddur-count">Choose a tefillah</summary>
+          <div class="sid-pop">
+            <input type="search" id="sid-q" dir="auto" placeholder="Find a tefillah: ashrei or אשרי" aria-label="Find a tefillah, in English or Hebrew letters" autocomplete="off" spellcheck="false">
+            <div class="sid-days" id="sid-days" role="group" aria-label="Day"></div>
+            <div class="sid-main">
+              <div class="sid-svcs" id="sid-svcs" role="group" aria-label="Tefillah"></div>
+              <div class="sid-list" id="siddur-list"></div>
+            </div>
+            <div class="sid-foot">
+              <div class="sid-chosen" id="sid-chosen" aria-live="polite"></div>
+              <button type="button" class="btn" id="siddur-none">Clear</button>
+              <button type="button" class="btn sky" id="sid-done">Done</button>
+            </div>
           </div>
-          <div id="siddur-list"></div>
+        </details>
+        <div class="ch-nav">
+          <button class="btn" id="ch-prev" title="Previous chapter" aria-label="Previous chapter">◀</button>
+          <button class="btn" id="ch-next" title="Next chapter" aria-label="Next chapter">▶</button>
         </div>
-      </details>
-      <button class="btn" id="ch-prev" title="Previous chapter" aria-label="Previous">◀</button>
-      <button class="btn" id="ch-next" title="Next chapter" aria-label="Next">▶</button>
-      <div class="sp"></div>
-      <div id="corpus-tools" class="tanach-tools">
         <span id="range-tools" class="range-tools" data-why="">
-          <label class="range-label" title="Starting ref">From
-            <input type="text" id="range-from" placeholder="1:1" dir="ltr" autocomplete="off" spellcheck="false" style="width:72px">
+          <span class="bb-or">or<span class="bb-or-long"> a range</span></span>
+          <label class="range-label" title="Starting ref"><span class="sr-only">From</span>
+            <input type="text" id="range-from" placeholder="1:1" dir="ltr" autocomplete="off" spellcheck="false">
           </label>
-          <label class="range-label" title="Ending ref (inclusive)">To
-            <input type="text" id="range-to" placeholder="6:20" dir="ltr" autocomplete="off" spellcheck="false" style="width:72px">
+          <span class="range-dash" aria-hidden="true">–</span>
+          <label class="range-label" title="Ending ref (inclusive)"><span class="sr-only">To</span>
+            <input type="text" id="range-to" placeholder="6:20" dir="ltr" autocomplete="off" spellcheck="false">
           </label>
-          <button type="button" class="btn sky" id="btn-range-apply" title="Apply range">Go</button>
+          <button type="button" class="btn sky" id="btn-range-apply" title="Show this range">Show</button>
         </span>
-        <!-- Outside range-tools so Siddur (and other locked corpora) never gray/disable it -->
-        <button type="button" class="btn" id="btn-range-clear" title="Clear range and page text">Clear</button>
-        <label class="chk" id="lab-translation"><input type="checkbox" id="opt-translation"> English</label>
-        <label class="chk" id="lab-rashi"><input type="checkbox" id="opt-rashi"> Rashi</label>
-        <label class="chk" id="lab-rashi-en" title="English Rashi"><input type="checkbox" id="opt-rashi-en"> Rashi EN</label>
-        <label class="chk" id="lab-tosafot" title="Tosafot (Gemara)"><input type="checkbox" id="opt-tosafot"> Tosafot</label>
-        <label class="chk" id="lab-vilna" title="Traditional three-column Vilna layout via Sefaria"><input type="checkbox" id="opt-vilna"> Vilna layout</label>
-        <label class="chk" id="lab-pdf-breaks" title="Show approximate PDF page ends in the preview (can slow large views)"><input type="checkbox" id="opt-pdf-breaks"> PDF page ends</label>
-        <label class="chk" id="lab-edit" title="Make the page editable (edits are lost whenever the view re-renders)"><input type="checkbox" id="opt-edit"> Edit text</label>
-        <label class="chk" id="lab-line-break" title="When on, each unit starts on a new line. When off, text flows continuously."><input type="checkbox" id="opt-line-break"> Line break after pasuk</label>
+      </div>
+      <!-- Row 2: what to add to the page (only what this tab has) -->
+      <div class="bb-row bb-layers" id="corpus-tools">
+        <span class="bb-label">Add</span>
+        <label class="chk pill layer" id="lab-translation" title="English translation (from Sefaria)"><input type="checkbox" id="opt-translation"><span>English</span></label>
+        <label class="chk pill layer" id="lab-rashi"><input type="checkbox" id="opt-rashi"><span>Rashi</span></label>
+        <label class="chk pill layer" id="lab-rashi-en" title="Rashi in English"><input type="checkbox" id="opt-rashi-en"><span>Rashi in English</span></label>
+        <label class="chk pill layer" id="lab-tosafot"><input type="checkbox" id="opt-tosafot"><span>Tosafot</span></label>
+        <label class="chk pill layer" id="lab-vilna" title="The traditional Vilna page: the Gemara with Rashi and Tosafot around it"><input type="checkbox" id="opt-vilna"><span>Vilna daf</span></label>
+        <label class="chk pill layer" id="lab-vilna-nk" title="Niqqud and . , on the Gemara of the Vilna daf (from Sefaria). Lines spread out to make room for the vowels."><input type="checkbox" id="opt-vilna-nk"><span>Daf niqqud</span></label>
+        <label class="chk pill layer" id="lab-sid-notes" title="What the siddur says to do, in small grey letters. Turn it off to leave only the davening." hidden><input type="checkbox" id="opt-sid-notes" checked><span>Instructions</span></label>
+        <span class="bb-sep" aria-hidden="true"></span>
+        <label class="chk pill" id="lab-line-break" title="When on, each unit starts on a new line. When off, text flows continuously."><input type="checkbox" id="opt-line-break"><span>Each pasuk on a new line</span></label>
+        <div class="sp"></div>
+        <details class="more" id="more-menu">
+          <summary>More <span class="chev" aria-hidden="true">▾</span></summary>
+          <div class="more-pop">
+            <label class="chk" id="lab-pdf-breaks" title="Show approximate PDF page ends in the preview (can slow large views)"><input type="checkbox" id="opt-pdf-breaks"><span>Show where PDF pages end</span></label>
+            <label class="chk" id="lab-edit" title="Make the page editable (edits are lost whenever the view re-renders)"><input type="checkbox" id="opt-edit"><span>Edit the text on the page</span></label>
+            <div class="more-sep"></div>
+            <button type="button" class="more-item danger" id="btn-range-clear" title="Clear the range and empty the page">Clear the page</button>
+          </div>
+        </details>
       </div>
     </div>
 
@@ -1770,8 +2205,13 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
         <div id="text-viewer" class="viewer" contenteditable="false" spellcheck="false">
           <div class="empty-state">
             <div class="empty-icon">ספר</div>
-            <div class="empty-title">Choose a book to begin</div>
-            <div class="empty-sub">Pick a section and book above. On Tanach you can set a pasuk range and toggle Translation or Rashi.</div>
+            <div class="empty-title">Choose a text to begin</div>
+            <ol class="empty-steps">
+              <li><span><b>Pick</b> Tanach, Mishna, Gemara or Siddur at the top.</span></li>
+              <li><span><b>Choose</b> a book and a chapter, or a parsha, or type a range.</span></li>
+              <li><span><b>Set</b> the font, spacing and colours in the reading tools.</span></li>
+              <li><span><b>Print</b> it, or save it as a PDF, with the button at the top.</span></li>
+            </ol>
           </div>
         </div>
         <div class="preview-load-bar" id="preview-load-bar" role="status" hidden>
@@ -1790,18 +2230,18 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
         <div class="row">
           <div class="row-top">
             <div class="row-icon i-sky">🔍</div>
-            <div class="row-body"><div class="row-title">Word Search</div></div>
+            <div class="row-body"><div class="row-title">Find a word</div><div class="row-sub">Words on this page that contain it</div></div>
             <button class="btn" id="btn-tools-close" title="Close" style="width:30px;padding:5px 0;flex:0;margin-left:auto">✕</button>
           </div>
-          <input type="text" id="word-search-input" placeholder="Find a word in the text…">
+          <input type="text" id="word-search-input" dir="auto" placeholder="Type a word">
           <div class="results" id="word-search-results"></div>
         </div>
         <div class="row">
           <div class="row-top">
             <div class="row-icon i-purple">🌱</div>
-            <div class="row-body"><div class="row-title">Nach Root Lookup</div></div>
+            <div class="row-body"><div class="row-title">Shoresh lookup</div><div class="row-sub">How often a root appears in Tanach. Click it to light it up.</div></div>
           </div>
-          <input type="text" id="root-search-input" dir="rtl" placeholder="שורש  e.g. אבד">
+          <input type="text" id="root-search-input" dir="auto" placeholder="Type a shoresh, e.g. אבד">
           <div class="results" id="root-search-results"></div>
         </div>
       </aside>
@@ -1830,6 +2270,51 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
     <button class="cp-resetall" id="cp-resetall">Reset all niqqud colours</button>
   </div>
 </div>
+
+<!-- Two sides: what the two sides are for (app.js "Two sides"). Each picture: right side, then left. -->
+<div class="cp-overlay" id="ts-overlay">
+  <div class="ts-card" role="dialog" aria-modal="true" aria-labelledby="ts-title" aria-describedby="ts-sub">
+    <div class="cp-head">
+      <div class="cp-title" id="ts-title">What are the two sides for?</div>
+      <button type="button" class="cp-close" id="ts-close" aria-label="Close">✕</button>
+    </div>
+    <p class="ts-sub" id="ts-sub">Pick one. You can still change each side after.</p>
+    <div class="ts-list">
+      <button type="button" class="ts-opt" data-k="torah">
+        <span class="ts-pic" dir="rtl" aria-hidden="true"><span class="ts-pg">בְּרֵאשִׁ֖ית</span><span class="ts-pg ts-scroll">בראשית</span></span>
+        <span class="ts-txt"><span class="ts-name">Torah reading practice</span><span class="ts-desc">Like a Tikkun. Right: niqqud and trope. Left: only the letters, as in a Sefer Torah.</span></span>
+      </button>
+      <button type="button" class="ts-opt" data-k="colour">
+        <span class="ts-pic" dir="rtl" aria-hidden="true"><span class="ts-pg"><span data-nk="shva_na">בְּ</span><span data-nk="tsere">רֵ</span>א<span data-nk="hiriq">שִׁ</span>ית</span><span class="ts-pg">בְּרֵאשִׁית</span></span>
+        <span class="ts-txt"><span class="ts-name">With and without colour</span><span class="ts-desc">Right: your colours. Left: the same text with no colour.</span></span>
+      </button>
+      <button type="button" class="ts-opt" data-k="own">
+        <span class="ts-pic" dir="rtl" aria-hidden="true"><span class="ts-pg">בְּרֵאשִׁית</span><span class="ts-pg">בְּרֵאשִׁית</span></span>
+        <span class="ts-txt"><span class="ts-name">Two of my own</span><span class="ts-desc">Both sides start like the page now. Then change each side.</span></span>
+      </button>
+    </div>
+    <button type="button" class="btn ts-keep" id="ts-keep" hidden>Go back to the last two sides</button>
+  </div>
+</div>
+
+<!-- Print for several students (app.js): who gets a sheet. The sheets are built in #class-print, off the screen. -->
+<div class="cp-overlay" id="cls-overlay">
+  <div class="ts-card" role="dialog" aria-modal="true" aria-labelledby="cls-title" aria-describedby="cls-what">
+    <div class="cp-head">
+      <div class="cp-title" id="cls-title">Print for several students</div>
+      <button type="button" class="cp-close" id="cls-close" aria-label="Close">✕</button>
+    </div>
+    <p class="ts-sub" id="cls-what"></p>
+    <div class="cls-list" id="cls-list" role="group" aria-label="Students"></div>
+    <button type="button" class="cls-all" id="cls-all">Tick all</button>
+    <p class="cls-tip">Does your printer use both sides of the paper? Choose one side in the print window, so no two students share a page.</p>
+    <div class="stu-btns">
+      <button type="button" class="btn" id="cls-cancel">Cancel</button>
+      <button type="button" class="btn sky" id="cls-go">Print</button>
+    </div>
+  </div>
+</div>
+<div id="class-print" aria-hidden="true"></div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="vilna.js"></script>

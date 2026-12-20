@@ -65,11 +65,26 @@ const LONG = new Set(['tsere', 'kamatz', 'holam']); // kamatz_katan is short, so
 const FINAL = { 'ך': 'כ', 'ם': 'מ', 'ן': 'נ', 'ף': 'פ', 'ץ': 'צ' };
 /** When true, clusterKeys splits kamatz → kamatz / kamatz_katan via the closed-syllable heuristic. */
 let useAdvancedNikud = false;
+/** When true, clusterSpans adds the layers for a column whose vowels come from a second font
+ *  (the Niqqud font): its vowels and dagesh drawn on their own, and a name for the kind of letter. */
+let useNkFont = false;
+/** Niqqud font: each kind of pointed letter (its letter with any shin/sin dot, dagesh or not, and its
+ *  other marks) gets a class name once (nq0, nq1, …), so the styles can move its vowels to where the
+ *  column's own font would put them. Grows as new kinds are drawn; render() restyles after drawing. */
+const NK_SPOT = new Map();
+function nkSpot(base, dag, vg) {
+  const key = base + (dag ? '\u05BC' : '') + '|' + vg;
+  let s = NK_SPOT.get(key);
+  if (!s) { s = { id: 'nq' + NK_SPOT.size, base, dag, vg }; NK_SPOT.set(key, s); }
+  return s.id;
+}
 const normRoot = s => [...s].map(c => FINAL[c] || c).join('');
-const WORD_RE = /(?:[\u05D0-\u05EA][\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7]*)+/g;
-const CL_RE = /([\u05D0-\u05EA])([\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7]*)/g;
+// U+034F (combining grapheme joiner) sits inside words in this Tanach text: the hidden ִ of
+// יְרוּשָׁלַ͏ִם, the double vowels of the Aseret HaDibrot. It is part of the word, not a break.
+const WORD_RE = /(?:[\u05D0-\u05EA][\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7\u034F]*)+/g;
+const CL_RE = /([\u05D0-\u05EA])([\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7\u034F]*)/g;
 const TROPE_RE = /[\u0591-\u05AF]/;
-const STAM_RE = /[\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7]/g; // niqqud + trope, keeps maqaf / sof pasuk
+const STAM_RE = /[\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7\u034F]/g; // niqqud + trope, keeps maqaf / sof pasuk
 const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const stripMarks = s => s.replace(/[\u0591-\u05C7]/g, '');
 
@@ -159,12 +174,14 @@ function clusterKeys(cl) {
 // scoring, respects prefix order, and adds weak-root patterns (missing first /
 // middle / last radical).
 
-const PRE_LETTERS = new Set([...'ושהבכלמאיתנ']); // + imperfect subject prefixes איתנ
-// Ordered prefixes: ו then ש/כש then article/prep (ה ב כ ל מ). We allow any
-// subset in that relative order, up to 3 letters.
+const PRE_LETTERS = new Set([...'ושהבכלמאיתנדק']); // + future-tense איתנ, Aramaic ד (דְּאָמַר) and ק (קָאָמַר)
+// Endings after the root. Biblical first, then the Mishnah's and the Talmud's (אוֹמְרִין, הִלְכְתָא,
+// אָמְרִינַן, קְדוּשָּׁתֵיהּ …), which Rashi and Tosafot use too.
 const SUF_RAW = ['', 'ה', 'ו', 'י', 'כ', 'ם', 'ן', 'ת', 'ים', 'ות', 'הו', 'הם', 'הן',
   'ני', 'נו', 'כם', 'כן', 'תי', 'תם', 'תן', 'יו', 'יה', 'ינו', 'יהם', 'יהן', 'תיו',
-  'תה', 'תיך', 'תינו', 'תיכם', 'תיהם', 'ך', 'נו', 'כם', 'כן', 'הן'];
+  'תה', 'תיך', 'תינו', 'תיכם', 'תיהם', 'ך', 'נו', 'כם', 'כן', 'הן',
+  'ין', 'ית', 'יות', 'יך', 'יכם', 'תו', 'תך', 'ותיו', 'ותיה', 'ותם', 'ותיהם', 'ותינו', 'ותיך',
+  'א', 'תא', 'יא', 'ותא', 'יתא', 'נא', 'ינן', 'נן', 'יהו', 'ייהו', 'נהו', 'ינהו', 'הון', 'כון', 'תיה'];
 // Normalize finals so ם/ן/ך etc. match the consonant skeleton we store in data-c
 const SUF = new Set(SUF_RAW.map(s => [...s].map(c => FINAL[c] || c).join('')));
 const WEAK = new Set([...'אהוינתמי']);
@@ -178,34 +195,61 @@ function combos(n, L, cb) {
   })(0);
 }
 
-/** Is the prefix slice a legal ordered prefix sequence? */
-function legalPrefix(pref) {
+// Read as one prefix at the "that" level: כְּשֶׁ, מִשֶּׁ, בְּשֶׁ, לִכְשֶׁ, מִכְּשֶׁ ("when", "from when" …) and
+// Aramaic כַּד / מִדְּ ("as", "since": כִּדְאָמַר, מִדְּקָאָמַר)
+const PRE_UNITS = ['לכש', 'מכש', 'כש', 'מש', 'בש', 'כד', 'מד'];
+/** Is pref a legal run of prefixes? In order: ו → one "that" (ש, ד or a unit above) → Aramaic ק (only
+ *  right before the root's א: קָאָמַר) → a preposition ב כ ל מ (two only as מִבְּ, מִכְּ, מִלְּ, לְמִ) → the
+ *  article ה; or, instead of a preposition and article, one future-tense letter א י ת נ.
+ *  `next` = the letter after the prefixes, when known. */
+function legalPrefix(pref, next) {
   if (!pref) return true;
-  // Canonical order: ו → ש → {ה ב כ ל מ}. Allow כש as a unit (כ before ש is ok
-  // when they form the compound relative). Reject pure repeats (ללל) and letters
-  // outside the prefix set.
-  const order = { 'ו': 0, 'א': 0, 'י': 0, 'ת': 0, 'נ': 0, 'ש': 1, 'ה': 2, 'ב': 2, 'כ': 2, 'ל': 2, 'מ': 2 };
-  let last = -1;
-  let seen = new Set();
-  for (let i = 0; i < pref.length; i++) {
+  let last = -1, prep = '', that = '';
+  for (let i = 0; i < pref.length;) {
     const c = pref[i];
-    if (!PRE_LETTERS.has(c)) return false;
-    // Special: כש compound — treat as a single unit at the ש level
-    if (c === 'כ' && i + 1 < pref.length && pref[i + 1] === 'ש') {
-      if (last > 1) return false;
-      last = 1;
-      seen.add('כ'); seen.add('ש');
-      i++; // skip the ש
-      continue;
+    const unit = last < 1 ? PRE_UNITS.find(u => pref.startsWith(u, i)) : null;
+    let o;
+    if (unit) { o = 1; that = unit; i += unit.length; }
+    else {
+      o = c === 'ו' ? 0 : (c === 'ש' || c === 'ד') ? 1 : c === 'ק' ? 1.5 : 'בכלמ'.includes(c) ? 2 : c === 'ה' ? 3 : 'איתנ'.includes(c) ? 4 : -1;
+      if (o < 0) return false;
+      if (o === 1) that = c;
+      i++;
     }
-    const o = order[c] ?? 9;
-    if (o < last) return false;
-    // No pure repeated prefix letter (לל, ממ) except inside כש handled above
-    if (seen.has(c) && o === last) return false;
-    seen.add(c);
+    if (o < last || (o === last && o !== 2)) return false;
+    if (o === 1.5 && (i < pref.length || next !== 'א')) return false;
+    if (o === 2) {
+      if (prep && !(prep === 'מ' && 'בכל'.includes(c)) && !(prep === 'ל' && c === 'מ')) return false;
+      prep += c;
+    }
+    if (o === 3 && /ד$/.test(that)) return false;   // Aramaic has no ה article (דְּהַבָא)
+    if (o === 4 && last >= 2) return false;         // לְיִ…, הַתִּ… are not prefixes
     last = o;
   }
   return true;
+}
+/** Can the first p letters of a pointed word be prefixes, by their vowels? (segs = each letter's marks from
+ *  vowelKey, null when unpointed.) A preposition ב כ ל or Aramaic ד has a vowel of its own, never holam or kubutz;
+ *  the conjunction ו has one too, never holam (וֹ is a vowel letter); the relative ש is שֶׁ / שַׁ / שָׁ with a shin
+ *  dot (מִשְׁקָלָהּ is not מִשֶּׁ + קלל). מ ה and the future-tense letters double as the word's own letters
+ *  (מְדַבֵּר, הִקְדִּישׁ), so their vowels say nothing. */
+function prefixMarksOk(cons, p, segs) {
+  if (!segs) return true;
+  for (let k = 0; k < p; k++) {
+    const c = cons[k], m = segs[k] || '';
+    if ('בכלד'.includes(c) && (!/[\u05B0-\u05B8]/.test(m) || /[\u05B9\u05BB]/.test(m))) return false;
+    if (c === 'ו' && (!m || m.includes('\u05B9'))) return false;
+    if (c === 'ש' && (!/[\u05B6-\u05B8]/.test(m) || m.includes('\u05C2'))) return false;
+  }
+  return true;
+}
+/** Is the letter at word position i a vowel letter (no vowel of its own)? A ו may carry its holam or shuruk
+ *  dot; a י nothing. Unpointed words: yes; and a doubled יי / וו, the later spelling of one consonant
+ *  (נִתְיַישֵּׁב, מְחוּיָּיב), is not judged. */
+function isMater(cons, segs, i) {
+  const c = cons[i];
+  if (!segs || cons[i - 1] === c || cons[i + 1] === c) return true;
+  return !(c === 'ו' ? /[\u05B0-\u05B8\u05BB]/ : /[\u05B0-\u05BB]/).test(segs[i] || '');
 }
 
 /**
@@ -218,123 +262,222 @@ function weakClasses(t) {
   const a = t[0], b = t[1], c = t[t.length - 1];
   if (a === 'נ') cls.add('pn');           // פ"נ
   if (a === 'י' || a === 'ו') cls.add('py'); // פ"י / פ"ו
-  if (t.length === 3 && (b === 'ו' || b === 'י')) cls.add('ay'); // ע"ו / ע"י
-  if (c === 'ה' || c === 'א') cls.add('lh'); // ל"ה / ל"א
+  // ע"ו / ע"י — not ל"ה roots, whose ו / י is a real letter (הָיָה, חָיָה, צִוָּה)
+  if (t.length === 3 && (b === 'ו' || b === 'י') && c !== 'ה') cls.add('ay');
+  if (c === 'ה') cls.add('lh');            // ל"ה
+  if (c === 'א') cls.add('la');            // ל"א
   if (t.length === 3 && b === c) cls.add('aa'); // ע"ע
+  if (t === 'לקח') cls.add('pn');           // לקח loses its ל like a פ"נ root (קַח, יִקַּח, מִקָּח)
   return cls;
+}
+
+// What may surround a root worn down to two letters, by the letter it lost. `verb` = after a future-tense
+// letter (יִפֹּל, וַיָּקָם, וַיִּבֶן); `bare` = after nothing or ו / ש / ה (קָם, שֶׁקָּמוּ, בָּנִיתִי, שְׁבוּ);
+// `prep` = after ב כ ל מ, only the infinitive (לָשֶׁבֶת, לִבְנוֹת).
+const STUB_ENDS = {
+  first: { verb: ['', 'ו', 'י', 'נה'], bare: ['', 'ו', 'י', 'ה', 'ת'], prep: ['ת', 'תו', 'תי', 'תה', 'תכ', 'תמ', 'תנ', 'תכמ'] },
+  mid: { verb: ['', 'ו', 'י', 'נה'], bare: ['', 'ה', 'ו', 'תי', 'ת', 'נו', 'תמ', 'תנ', 'ימ', 'ינ', 'ות', 'תה'], prep: [] },
+  last: { verb: ['', 'ו', 'י', 'נה'], bare: ['ו', 'ית', 'יתי', 'ינו', 'יתמ', 'יתנ', 'תה'], prep: ['ות', 'ותו', 'ותי', 'ותה', 'ותכ', 'ותמ', 'ותנ'] },
+  la: { verb: [], bare: ['תה', 'תי'], prep: [] },
+};
+/** Letter indexes of a two-letter stub v of shoresh t (kind = which radical was lost) in cons, or null. */
+const STUB_COMMON = 100;   // Tanach words with the shoresh, for the Aramaic / passive stub forms below
+function stubHit(cons, v, kind, t, segs = null) {
+  const ends = STUB_ENDS[kind];
+  // (those two only for a common shoresh: a rare one's two letters there are more likely another word's —
+  // לְמֵימַר is אמר, not מור; הוּנָא is a name, not נוא)
+  const total = t && formRootTotal(t), common = total === null || !(total < STUB_COMMON);
+  for (let k = 0; k + 1 < cons.length; k++) {
+    if (cons[k] !== v[0] || cons[k + 1] !== v[1]) continue;
+    const pre = cons.slice(0, k), end = cons.slice(k + 2), lastPre = pre.slice(-1);
+    // Aramaic infinitive לְמֵי (לְמֵיקַם, לְמִיפַּל) and the passive הוּ (הוּבָא, שֶׁהוּקַם) before a worn-down shoresh
+    if (kind !== 'last' && kind !== 'la' && /למי$/.test(pre) && legalPrefix(pre.slice(0, -2), 'מ') && prefixMarksOk(cons, k - 2, segs)) {
+      if (!end && common) return [k, k + 1];
+      continue;
+    }
+    // (the passive's ה only in the past and participle: יְהוֹאָשׁ is no future form)
+    if (kind === 'mid' && /הו$/.test(pre) && legalPrefix(pre.slice(0, -2), 'ה') && !/[איתנ]/.test(pre.slice(0, -2))
+      && prefixMarksOk(cons, k - 2, segs)) {
+      if (!common) continue;
+      if (['', 'ו', 'ה'].includes(end)) return [k, k + 1];
+      continue;
+    }
+    if (!legalPrefix(pre, v[0]) || !prefixMarksOk(cons, k, segs)) continue;
+    // A first-letter stub stands bare only as a command or infinitive (שֵׁב, וְתֵן, שֶׁבֶת): not after ש or ה
+    const bare = kind === 'first' && lastPre && lastPre !== 'ו' ? null : ends.bare;
+    const list = lastPre && 'יתנ'.includes(lastPre) ? ends.verb : lastPre && 'בכלמ'.includes(lastPre) ? ends.prep
+      : !lastPre || 'ושה'.includes(lastPre) ? bare : null;   // not after א (אָבוּהַ) or ד (דְּשַׁבָּת)
+    if (!list || !list.includes(end)) continue;
+    // a future-tense ending must suit its person: ־י only after ת (תָּקוּמִי), ־נָה not after נ (נָקוּם, נֵיקוּמוּ)
+    if ((lastPre === 'נ' && (end === 'י' || end === 'נה')) || (lastPre === 'י' && end === 'י')) continue;
+    // …and its infinitive in ־ת only if Tanach has one (לָשֶׁבֶת, לָתֵת — נפל has none: מִשַּׁפֶּלֶת is not נפל)
+    if (kind === 'first' && end[0] === 'ת' && formRoots && t) {
+      const e = formEntry(t === 'נתנ' ? 'תת' : v + 'ת');   // נתן loses both נ's: תֵּת
+      if (!e || !e.r.has(t)) continue;
+    }
+    return [k, k + 1];
+  }
+  return null;
 }
 
 /**
  * Weak-root patterns: ONLY for roots that actually have the relevant weak letter.
  * Strong roots return null immediately. Returns letter indexes into `cons` or null.
  */
-function weakRootHits(cons, t) {
+function weakRootHits(cons, t, segs = null) {
   const cls = weakClasses(t);
   if (!cls.size) return null; // strong root — no dropped-radical variants
-
   const variants = [];
-  // פ"נ / פ"י: drop first radical
-  if (cls.has('pn') || cls.has('py')) variants.push(t.slice(1));
-  // ע"ו / ע"י: drop middle
-  if (cls.has('ay') && t.length === 3) variants.push(t[0] + t[2]);
-  // ל"ה / ל"א: drop last
-  if (cls.has('lh')) variants.push(t.slice(0, -1));
-  // ע"ע: doubled ayin → two-letter form
-  if (cls.has('aa')) variants.push(t[0] + t[1]);
-
-  let best = null, bs = 1e9;
-  for (const raw of variants) {
+  if (cls.has('pn') || cls.has('py')) variants.push([t.slice(1), 'first']);           // פ"נ / פ"י
+  if (cls.has('ay') && t.length === 3) variants.push([t[0] + t[2], 'mid']);            // ע"ו / ע"י
+  if (cls.has('lh')) variants.push([t.slice(0, -1), 'last']);                           // ל"ה
+  if (cls.has('la')) variants.push([t.slice(0, -1), 'la']);                             // ל"א (Mishnaic יָצְתָה)
+  if (cls.has('aa')) variants.push([t[0] + t[1], 'mid']);                               // ע"ע
+  for (const [raw, kind] of variants) {
     const v = normRoot(raw); // cons is always final-normalized
     if (v.length < 2) continue;
-    const hit = rootHitsHeuristic(cons, v, /*allowWeak*/ false);
-    if (!hit) continue;
-    // 2-letter weak stubs: require that after stripping one prefix letter,
-    // the remaining stem is exactly the stub (or stub + one weak letter).
-    // This kills פלא/אבן/פלט false positives while keeping יפל/קם/סב.
-    if (v.length === 2) {
-      const hitSet = new Set(hit);
-      // Strip the longest legal prefix that isn't part of the highlight (up to 2 letters: ו+י etc.)
-      let start = 0;
-      for (let len = Math.min(2, cons.length); len >= 1; len--) {
-        const pref = cons.slice(0, len);
-        const prefIdx = Array.from({length: len}, (_, i) => i);
-        if (prefIdx.every(i => !hitSet.has(i)) && legalPrefix(pref)) { start = len; break; }
-      }
-      // Prefer longer suffix strip first. Only strip if remaining span stays ≥ stub length.
-      let end = cons.length;
-      if (end - start > v.length && end >= 2 && SUF.has(cons.slice(end - 2)) && !hitSet.has(end - 1) && !hitSet.has(end - 2)) end -= 2;
-      else if (end - start > v.length && SUF.has(cons.slice(end - 1)) && !hitSet.has(end - 1)) end--;
-      const leftover = [];
-      for (let i = start; i < end; i++) if (!hitSet.has(i)) leftover.push(cons[i]);
-      if (leftover.length > 0) continue;
-      // Form must be short (≤4) or carry a verbal subject prefix (י ת נ ו).
-      // Blocks תפלה/נפל (ת is prefix but form has leftover radical feel via length+ה).
-      if (cons.length > 4) continue;
-      if (cons.length === 4 && start === 1 && cons[0] === 'ת' && cons[3] === 'ה') continue; // ת…ה pattern (תפלה)
-      if (cons.length === 3 && start === 1 && !'יתנו'.includes(cons[0])) continue;
-    }
-    const sc = 20 + (3 - v.length) * 2 + (v.length === 2 ? 5 : 0);
-    if (sc < bs) { bs = sc; best = hit; }
+    const hit = v.length === 2 ? stubHit(cons, v, kind, t, segs) : rootHitsHeuristic(cons, v, /*allowWeak*/ false, segs);
+    if (hit) return hit;
   }
-  return best;
+  return null;
 }
 
+// Hitpael's ת swaps places with a first-radical sibilant (הִשְׁתַּמֵּר, הִסְתַּתֵּר) and becomes ט after צ,
+// ד after ז (הִצְטַדֵּק, הִזְדַּקֵּן): the one letter other than ו/י allowed inside a root.
+const HITP_INFIX = { 'ש': 'ת', 'ס': 'ת', 'צ': 'ט', 'ז': 'ד' };
+
 /**
- * Core heuristic: ordered-prefix + normalized-suffix + subsequence with scoring.
- * Returns letter indexes into `cons` or null.
+ * Core heuristic: legal prefixes + the root (+ up to MAX_EXTRA extra letters) + a known ending.
+ * Extra letters before / after the root must be weak (preformatives, endings); inside the root only
+ * plene ו/י or hitpael's swapped ת. → { idx, sc } (lower sc = fewer affixes / extras) or null.
  */
-function rootHitsHeuristic(cons, t, allowWeak = true) {
-  t = normRoot(t);
+function heurMatch(cons, t, segs = null, own = true) {
   const n = cons.length, L = t.length;
-  if (L < 2 || L > 5 || n < 2) return null;
-
   // Quick reject: target letters must appear in order somewhere
-  { let j = 0; for (let i = 0; i < n && j < L; i++) if (cons[i] === t[j]) j++; if (j < L) {
-    // Full subsequence impossible — try weak-root patterns
-    return allowWeak ? weakRootHits(cons, t) : null;
-  }}
-
+  { let j = 0; for (let i = 0; i < n && j < L; i++) if (cons[i] === t[j]) j++; if (j < L) return null; }
   let best = null, bs = 1e9;
   for (let p = 0; p <= 3 && p < n; p++) {
-    const pref = cons.slice(0, p);
-    if (!legalPrefix(pref)) continue;
+    if (!legalPrefix(cons.slice(0, p), cons[p]) || !prefixMarksOk(cons, p, segs)) continue;
     for (let s = 0; s <= 5 && n - s - p >= 2; s++) {
       if (!SUF.has(cons.slice(n - s))) continue;
       const stem = cons.slice(p, n - s);
       const extra = stem.length - L;
       if (extra < 0 || extra > MAX_EXTRA) continue;
-
       if (extra === 0) {
-        if (stem === t) {
-          const sc = p + s; // prefer fewer affixes
-          if (sc < bs) { bs = sc; best = Array.from({ length: L }, (_, i) => i + p); }
-        }
+        if (stem === t && p + s < bs) { bs = p + s; best = Array.from({ length: L }, (_, i) => i + p); }
         continue;
       }
       combos(stem.length, L, idx => {
         if (idx.some((si, j) => stem[si] !== t[j])) return;
-        let nonWeak = 0;
+        const first = idx[0], last = idx[L - 1];
         const extras = [];
+        let early = false, other = 0, vavAfter1 = false, yodAfter2 = false;
         for (let i = 0; i < stem.length; i++) {
-          if (!idx.includes(i)) {
-            extras.push(stem[i]);
-            if (!WEAK.has(stem[i])) nonWeak++;
+          if (idx.includes(i)) continue;
+          const c = stem[i];
+          // a plene ו / י (inside the shoresh, or the ו of הוּקַם before it) is a vowel letter: with a vowel of its
+          // own it is a consonant, another word's (אִוֶּלֶת is not אלה, לְיִשְׂרָאֵל not ל + י + שרה) — but right
+          // before a ל"ה shoresh's last letter (רְאִיָּה, עֶרְוָה, עֲלִיַּת)
+          if ((c === 'ו' || c === 'י') && i < last && !(i === last - 1 && 'התא'.includes(t[L - 1]))
+            && !isMater(cons, segs, p + i)) return;
+          if (i > first && i < last) {
+            // ו anywhere (שׁוֹמֵר, כָּתוּב); י after the second letter (פָּקִיד), or right after the first as the
+            // later plene spelling of a short i (קִידֵּשׁ, טִיהֵר, דִּיבּוּר)
+            if (c === 'י' && L >= 3 && i > idx[L - 2]) yodAfter2 = true;
+            else if (c === 'י' && i === first + 1) early = true;
+            else if (c !== 'ו' && !(i === first + 1 && HITP_INFIX[stem[first]] === c)) return;   // המלכה ≠ הלך
+            if (c === 'ו' && i < idx[1]) vavAfter1 = true;
+          } else if (!WEAK.has(c)) return;                                                           // מזמור ≠ מור
+          else if (i < first) {
+            // Before the shoresh, after the prefixes: a ו only after a preformative (הוּקַם, מוּשָׁב — not
+            // כּוּסְבַּרְתָּא for סבר); a future-tense י / א after a preposition only as ל / מ + י (Aramaic לִיכְתּוֹב,
+            // מִיחַיַּיב, the Mishnah's לִינָּשֵׂא) or ל + א (לְאַשְׁמוֹעִינַן) — not בְּאַנְפִּילְיָא for נפל, בִּישָׁא for נשא;
+            // no ה right after a future-tense letter (אַהַהִיא)
+            const prev = i ? stem[i - 1] : cons[p - 1] || '';
+            if (c === 'ו' && !(prev && 'המתינא'.includes(prev))) return;
+            // …and, as the hofal's וּ, never with a hollow shoresh's own middle ו / י still there (הוּקַם, not
+            // הוּקוּם: מוּמִין "blemishes" is not מִין) — Aramaic's אוֹ / מוֹ can be (לְאוֹקוֹמֵי, מוֹקֵים)
+            if (c === 'ו' && own && L === 3 && 'וי'.includes(t[1]) && t[2] !== 'ה' && segs && (segs[p + i] || '').includes('\u05BC')) return;
+            if ((c === 'י' || c === 'א') && !i && prev && 'בכלמה'.includes(prev)
+              && !(c === 'י' && (prev === 'ל' || prev === 'מ')) && !(c === 'א' && prev === 'ל')) return;
+            if (c === 'ה' && prev && 'איתנ'.includes(prev)) return;
           }
+          if (c !== 'ו') other++;
+          extras.push(c);
         }
-        // No affix (p=0,s=0) + internal extras: only allow if every extra is ו/י
-        // sitting between radicals (hollow-verb pattern). Blocks בינה/בנה, כתר/כתב.
-        if (p === 0 && s === 0 && extras.length > 0) {
-          // Only a single ו between radicals is a plausible hollow-verb infix.
-          // Blocks בינה/בנה (י), כתר/כתב (ר is already nonWeak), etc.
-          if (!(extras.length === 1 && extras[0] === 'ו')) return;
-        }
-        const sc = extra * 3 + nonWeak * 6 + p + s;
+        if (early && other > 1) return;   // the plene י must be the one extra letter besides ו (not הַיְרִיעֹת for רעה)
+        // …and comes only in the past tense and nouns (קִידֵּשׁ, קִידּוּשִׁין), never after a future-tense letter
+        // or a preformative (יְשִׁיבַת is ישב, not שבת)
+        if (early && (first > 0 || (p && 'איתנ'.includes(cons[p - 1])))) return;
+        if (vavAfter1 && yodAfter2) return;   // CōCīC is no form of a whole shoresh (מוֹלִיכִין is הלך, not מלך)
+        // two yods after the shoresh only in ־יְיהוּ (בָּתַּיְיהוּ), not דְּבָרַיְיתָא for דבר
+        if (stem.slice(last + 1).concat(cons.slice(n - s)).startsWith('יי') && cons.slice(n - s) !== 'ייהו') return;
+        // No affix (p=0,s=0): one plene ו / י only (שׁוֹמֵר, קִידֵּשׁ, כְּתִיב), or the later noun's two (קִידּוּשׁ, עֵירוּב,
+        // שִׁיעוּר). בִּינָה (בין, not בנה) is in the index.
+        const noun = KITTUL && L === 3 && extra === 2 && stem[1] === 'י' && stem[3] === 'ו' && idx[2] === 4;
+        if (p === 0 && s === 0 && !noun && !(extras.length === 1 && (extras[0] === 'ו' || extras[0] === 'י'))) return;
+        const sc = extra * 3 + p + s;
         if (sc < bs) { bs = sc; best = idx.map(i => i + p); }
       });
     }
   }
-  if (best && bs <= MAX_SCORE) return best;
-  return allowWeak ? weakRootHits(cons, t) : null;
+  return best && bs <= MAX_SCORE ? { idx: best, sc: bs } : null;
+}
+
+let KITTUL = true, HIFIL_PN = true;
+/** Shorashim with a later shafel form (a ש before the shoresh: שִׁעְבֵּד, שִׁכְלֵל). */
+const SHAFEL = new Set(['עבד', 'כלל']);
+/** Weak roots spelled with the weak letter CHANGED rather than dropped: פ"י with ו (הוֹלִיד,
+ *  תּוֹלְדוֹת), ע"ו with י (הֵקִים, הֵבִיא), ל"ה with י or ת (בָּנִיתִי, לִבְנוֹת). `keep` = the letters that
+ *  are the root's own (the ו of פ"י is; the hifil י and the ending י/ת are not). */
+function weakSpellings(t) {
+  if (t.length !== 3) return [];
+  const [a, b, c] = t, out = [];
+  // the ו of פ"י comes right after a preformative (הוֹלִיד, מוֹשָׁב, תּוֹלָדָה) — not after ב (בּוֹרֵא)
+  if (a === 'י') out.push({ v: 'ו' + b + c, keep: [0, 1, 2], ok: (cons, idx) => idx[0] > 0 && 'המתניא'.includes(cons[idx[0] - 1]) });
+  // the causative of a פ"נ shoresh, which drops its נ (הִצִּיל, מַצִּילִין, תַּפִּיל) — a patach or hiriq before it, not the
+  // kamatz or tsere of a ע"ו one (הֵקִים, לְהָבִיא); unpointed, they can't be told apart
+  if (a === 'נ' && HIFIL_PN && !'הוי'.includes(b + c)) out.push({ v: b + 'י' + c, keep: [0, 2], ok: (cons, idx, segs) => idx[0] > 0
+    && 'המתניא'.includes(cons[idx[0] - 1]) && !!segs && /[\u05B4\u05B7]/.test(segs[idx[0] - 1] || '') });
+  if (b === 'ו' && c !== 'ה') out.push({ v: a + 'י' + c, keep: [0, 2] });
+  if (b === 'י' && c !== 'ה') out.push({ v: a + 'ו' + c, keep: [0, 2] });
+  // הלך makes its causative like a פ"י root (הוֹלִיךְ, מוֹלִיכִין)
+  if (t === 'הלכ') out.push({ v: 'ולכ', keep: [0, 1, 2], ok: (cons, idx) => idx[0] > 0 && 'המתניא'.includes(cons[idx[0] - 1]) });
+  // the later Hebrew / Aramaic shafel: a ש before the shoresh that is no "that" (שִׁעְבּוּד, מִשְׁתַּעְבֵּד,
+  // מִמְּשַׁעְבְּדֵי, שִׁכְלֵל) — only for these shorashim, as a ש + shoresh is mostly some other word
+  if (SHAFEL.has(t)) out.push({ v: 'ש' + t, keep: [1, 2, 3] }, { v: 'שי' + t, keep: [2, 3, 4] });
+  if (c === 'ה') {
+    // a future-tense letter right before the shoresh (not the infinitive's מִי: לְמִיתְנָא)
+    const future = (cons, k) => k > 0 && 'איתנ'.includes(cons[k - 1]) && cons[k - 2] !== 'מ';
+    out.push(
+      // ל"ה with י before a past-tense ending (בָּנִיתִי, בָּנִינוּ) or at the end (Aramaic חָזֵי, לִישַׁנֵּי) —
+      // not a plural ים / יו (יְרֵאָיו)
+      { v: a + b + 'י', keep: [0, 1], ok: (cons, idx) => { const nx = cons[idx[2] + 1]; return !nx || 'תנ'.includes(nx); } },
+      // with ת, which is an ending, so only an ending may follow it (לִבְנוֹת, הָיְתָה — not הַיְּתוֹמִים); never
+      // after a future-tense letter (but the Mishnah's לֵיעָשׂוֹת) or a ו that is no conjunction (נוֹרְאוֹתֶיךָ is ירא)
+      { v: a + b + 'ת', keep: [0, 1], ok: (cons, idx) => {
+        const pre = cons.slice(0, idx[0]);
+        return SUF.has(cons.slice(idx[2] + 1)) && (/^ו?לי$/.test(pre) || !/[יתא]$|.ו$/.test(pre));
+      } },
+      // with א: the Mishnah's עֲשָׂאָהּ, עֲשָׂאוּהוּ, עֲשָׂאָן, and at the end Aramaic תְּנָא, חֲזָא, לְמִיתְנָא — but
+      // the Aramaic jussive ends in י (לִישָּׁנָא "language" is not שנה)
+      { v: a + b + 'א', keep: [0, 1, 2], ok: (cons, idx) => { const nx = cons[idx[2] + 1]; return nx ? 'הונ'.includes(nx) : !future(cons, idx[0]); } });
+  }
+  return out;
+}
+
+/** Letter-pattern guess for spellings the Tanach index does not know. Letter indexes or null. */
+function rootHitsHeuristic(cons, t, allowWeak = true, segs = null) {
+  t = normRoot(t);
+  const n = cons.length, L = t.length;
+  if (L < 2 || L > 5 || n < 2) return null;
+  let best = heurMatch(cons, t, segs);
+  if (allowWeak) for (const w of weakSpellings(t)) {
+    const m = heurMatch(cons, w.v, segs, false);
+    if (m && (!w.ok || w.ok(cons, m.idx, segs)) && (!best || m.sc + 1 < best.sc)) best = { idx: w.keep.map(k => m.idx[k]), sc: m.sc + 1 };
+  }
+  if (best) return best.idx;
+  return allowWeak ? weakRootHits(cons, t, segs) : null;
 }
 
 // ── Exact form→root index (from Root-Binyan Examples) ─────────────────────
@@ -371,44 +514,370 @@ function formToCons(wordText) {
 const _rootCache = new Map();
 const ROOT_CACHE_MAX = 200000;
 
+// ── Whole-Tanach form index (rootcvs/form-roots.json, built by tools/build-roots.js) ──
+// Every spelling that occurs in Tanach → how often, and with which shorashim (from the Open
+// Scriptures Hebrew Bible). It replaces the 2,777-word example index; the example index is
+// only used when this file cannot be loaded (e.g. a CSV folder picked by hand).
+/** Shoresh as the app compares it: no niqqud, no shin/sin dots, no final letters. */
+const rootKeyOf = s => normRoot(stripMarks(String(s || '')));
+/** Vowel pattern of a pointed word, one group per letter: vowels and shin/sin dots only (no trope,
+ *  meteg or dagesh, except the dagesh of וּ), kamatz katan → kamatz, marks sorted, so the same word
+ *  pointed by another edition gets the same key. Unpointed words give only dots ("..."). */
+function vowelKey(word) {
+  return clusters(word).map(c => {
+    let m = '';
+    for (const x of c.marks) {
+      if ((x >= 'ְ' && x <= 'ֻ') || x === 'ׁ' || x === 'ׂ' || x === 'ׇ' || (x === 'ּ' && c.b === 'ו'))
+        m += x === 'ׇ' ? 'ָ' : x === 'ֺ' ? 'ֹ' : x;
+    }
+    return [...m].sort().join('');
+  }).join('.');
+}
+let formRoots = null;            // { roots: [...], total: [...], f: { cons: "n id:n:idx …" } }
+const _formEntry = new Map();
+/** Tuning (tools/eval-shoresh.js): a spelling counts for a shoresh when at least FORM_SHARE of
+ *  its Tanach occurrences pointed like it have it (FORM_SHARE_BARE of all of them, when the word is
+ *  unpointed, as in Rashi and Tosafot); a spelling seen FORM_SEEN+ times never gets a guess. */
+let FORM_SHARE = 0.2, FORM_SHARE_BARE = 0.4, FORM_SEEN = 1;
+let _formTotals = null;
+function setFormRoots(json) { formRoots = json && json.f ? json : null; _formEntry.clear(); _rootCache.clear(); _wholeRoot.clear(); _formTotals = null; }
+/** How many Tanach words have shoresh t (the answer key's count, names excluded), or null without the index. */
+function formRootTotal(t) {
+  if (!formRoots || !formRoots.total) return null;
+  if (!_formTotals) {
+    _formTotals = new Map();
+    formRoots.roots.forEach((r, i) => { const k = rootKeyOf(r); _formTotals.set(k, (_formTotals.get(k) || 0) + (+formRoots.total[i] || 0)); });
+  }
+  return _formTotals.get(t) || 0;
+}
+function formEntry(cons) {
+  if (!formRoots) return null;
+  let e = _formEntry.get(cons);
+  if (e !== undefined) return e;
+  e = null;
+  const raw = Object.prototype.hasOwnProperty.call(formRoots.f, cons) ? formRoots.f[cons] : '';
+  if (raw) {
+    // "n id:n:idx …" for the spelling, then (only where the letters are ambiguous) "|vk=n id:n:idx …;vk=…"
+    const bar = raw.indexOf('|');
+    e = parseFormDist(bar < 0 ? raw : raw.slice(0, bar), cons);
+    if (bar >= 0) {
+      e.v = new Map();
+      for (const seg of raw.slice(bar + 1).split(';')) {
+        const eq = seg.indexOf('=');
+        e.v.set(seg.slice(0, eq), parseFormDist(seg.slice(eq + 1), cons));
+      }
+    }
+  }
+  _formEntry.set(cons, e);
+  return e;
+}
+function parseFormDist(str, cons) {
+  const parts = str.split(' ');
+  const d = { n: +parts[0], r: new Map() };
+  for (let i = 1; i < parts.length; i++) {
+    const [id, n, ix] = parts[i].split(':');
+    const key = rootKeyOf(formRoots.roots[parseInt(id, 36)]);
+    const prev = d.r.get(key);            // שׁבע and שׂבע share a key: one entry, counts added
+    if (prev) prev.n += +n;
+    else d.r.set(key, { n: +n, idx: [...(ix || '')].map(c => parseInt(c, 36)).filter(i => i < cons.length) });
+  }
+  return d;
+}
+
+let STEM_LOOKUP = true;
+let STEM_MIN = 5;     // a stem must occur this often in Tanach to say "yes" (not אָבֹא ×4 for Aramaic דְּאַבָּא)
+let STEM_VETO = 10;   // … and this often to say "no"
+let STEM_VETO_WEAK = 50;   // … or this often, against a guess that lights part of the shoresh in letters it calls prefixes
+/** The index entry of the word without its prefixes (never a future-tense letter, which is as often the
+ *  root's own: אוֹמְרִים is not א + וּמִרְיָם), or with ־ים for ־ין (אוֹמְרִין), where ים is an ending there
+ *  (not יָקִים "he will raise" for מַדְלִיקִין) and no more common word lies under one more prefix
+ *  (שֶׁ + בֵּין, not שָׁבִין). Fewest prefixes first. → { e, p, plural } or null */
+function stemEntry(cons, segs = null) {
+  const ok = e => e && e.n >= STEM_MIN;
+  const legal = p => !p || (!/[איתנ]/.test(cons.slice(0, p)) && legalPrefix(cons.slice(0, p), cons[p]) && prefixMarksOk(cons, p, segs));
+  const exact = p => p && p < cons.length - 1 && legal(p) ? formEntry(cons.slice(p)) : null;
+  for (let p = 0; p <= 3 && p < cons.length - 1; p++) {
+    if (!legal(p)) continue;
+    const e = exact(p);
+    if (ok(e)) return { e, p, plural: false };
+    const stem = cons.slice(p);
+    if (!stem.endsWith('ינ')) continue;
+    const pe = formEntry(stem.slice(0, -1) + 'מ');
+    if (!ok(pe) || ![...pe.r.values()].some(h => !h.idx.includes(stem.length - 1))) continue;
+    const next = exact(p + 1);   // a plural reading yields to a more common word one prefix on (שֶׁ + בֵּין)
+    if (!(ok(next) && next.n > pe.n)) return { e: pe, p, plural: true };
+  }
+  return null;
+}
+/** The letter-pattern guess, with the word's own vowels when it is pointed. A shoresh read only from worn-down or
+ *  changed letters yields to a common one that stands whole in the word (אוֹמְרִים is אמר, not רום or ימר), and a
+ *  whole one to a common one that fits much better. */
+function guess(cons, t, vk) {
+  const segs = segsOf(vk), r = rootHitsHeuristic(cons, t, true, segs);
+  const seen = formRootTotal(t);
+  if (!r || !r.length || seen === null) return r;
+  const whole = r.length === t.length && r.every((p, i) => cons[p] === t[i]);
+  if (!whole && seen < WORN_SEEN && !LATER_COMMON.has(t)) return null;   // a rare shoresh needs all its letters (דְּאִי is not דאה)
+  const best = wholeRoot(cons, vk, segs);
+  if (!best || best.t === t) return r;
+  // (a פ"י shoresh keeps its place as a ו: מוֹצָאֵי is יצא, however whole מצא looks there)
+  if (!whole) return best.sc <= WHOLE_MAX && !(r.length === t.length && t[0] === 'י' && seen >= best.seen) ? null : r;
+  const own = heurMatch(cons, t, segs);
+  return own && own.sc >= best.sc + WHOLE_GAP ? null : r;
+}
+/** The common shoresh that stands whole in a word and fits it best (fewest prefixes, endings and extra letters):
+ *  { t, sc }, or null. Tuned on Tanach words (tools/eval-shoresh.js). */
+let WHOLE_SEEN = 100, WHOLE_MAX = 6, WHOLE_GAP = 3, WORN_SEEN = 60;
+/** …but not these: rare in Tanach, common in the Mishnah and Gemara. */
+const LATER_COMMON = new Set('חוב בעה תנה זכה טעה שהה דחה קנה לוה תלה כפה מחה פדה שוה דמה ינק נטל נפק נזק נדר נסכ נשכ דינ לוש דוש צוד סוכ מדד קצצ פרר חגג אתה כשר הוה מול חוש'.split(' '));
+const _wholeRoot = new Map();
+function wholeRoot(cons, vk, segs) {
+  const n = cons.length;
+  if (n < 3 || n > 9) return null;
+  const k = cons + '|' + (vk || '');
+  let best = _wholeRoot.get(k);
+  if (best !== undefined) return best;
+  best = null;
+  const tried = new Set();
+  for (let a = 0; a < n - 2; a++) for (let b = a + 1; b < n - 1 && b < a + 4; b++) for (let c = b + 1; c < n && c < b + 4; c++) {
+    const t = cons[a] + cons[b] + cons[c];
+    if (tried.has(t)) continue; tried.add(t);
+    const seen = _formTotals.get(t) || 0; if (seen < WHOLE_SEEN) continue;
+    const m = heurMatch(cons, t, segs);
+    if (m && (!best || m.sc < best.sc || (m.sc === best.sc && seen > best.seen))) best = { t, sc: m.sc, seen };
+  }
+  if (_wholeRoot.size >= ROOT_CACHE_MAX) _wholeRoot.clear();
+  _wholeRoot.set(k, best);
+  return best;
+}
+/** Can the letters a Tanach stem has before its shoresh follow the prefixes taken off the word? Not a ו
+ *  (מוֹשָׁבָה is not מִ + וְשָׁבָה), nor a future-tense י / א after a preposition or ה (לִישָּׁנָא is not
+ *  לְ + יִשְׁנָא) — but the Mishnah's infinitive is (לִיתֵּן, לִישָּׂא, לֵילֵךְ: the shoresh lost its first letter). */
+function stemJoinOk(pref, pre, lostFirst, segs = null) {
+  if (!pre) return true;
+  const a = pre[0], b = pref.slice(-1);
+  if (a === 'ו') return false;
+  if ((a === 'י' || a === 'א') && 'בכלמה'.includes(b)) return a === 'י' && b === 'ל' && lostFirst;
+  // the stem's own preposition must be able to follow them: מִ + לָּבֹא is a word, בְּ + בֹא is not (Rashi's
+  // בבבא is "in Bava …"). Later Hebrew stacks כְּ before ב and ל (כְּבִמְקוֹם, כִּלְאַחַר יָד) — but a pointed כ before
+  // ל needs the hiriq of כִּלְ (כַּלְבָּא "dog" is not כְּ + לָבֹא)
+  if ('בכל'.includes(a) && !legalPrefix(pref + a)
+    && !(b === 'כ' && (a === 'ב' || (a === 'ל' && (!segs || (segs[pref.length - 1] || '').includes('\u05B4')))))) return false;
+  return true;
+}
+/** Later words left unlit, which the Tanach index or the letter rules would misread: הִלְכָּךְ "therefore"
+ *  (not הלך), שֶׁלּוֹ "his" (not the Tanach's שָׁלֵו, שלה), the abbreviation מַתְנִי׳ "Mishnah" (not מָתְנֵי, מתן),
+ *  הֲדָדֵי "each other", וְאִילּוּ "whereas", שֶׁל "of" (not נשל), אֵלּוּ "these". */
+const LATER_NO_ROOT = new Set(['הלככ', 'הילככ', 'והלככ', 'והילככ', 'דהלככ', 'שלו', 'ושלו', 'משלו', 'מתני',
+  'הדדי', 'להדדי', 'מהדדי', 'בהדדי', 'אהדדי', 'ואילו', 'של', 'אלו', 'ואלו']);
+/** Later words that Tanach spells alike but means otherwise: their own shoresh and letters, when `is` says the
+ *  word is the later one (from its letters' marks, null when unpointed). Aramaic שְׁנָא "differs" (מַאי שְׁנָא) is
+ *  שׁנה, as the dictionary lists Aramaic שָׁנָא — not שָׂנֵא "hated" (sin dot) or שֵׁנָא "sleep"; the Mishnah's
+ *  מָחוּל "forgiven" is מחל — not מָחוֹל "dance" or מֵחוֹל "than sand" (unpointed, the Tanach reading stands). */
+const LATER_ROOT = new Map([
+  ['שנא', { root: 'שנה', idx: [0, 1, 2], is: segs => !segs || !/[\u05B5\u05C2]/.test(segs[0]) }],
+  ['מחול', { root: 'מחל', idx: [0, 1, 3], is: segs => !!segs && (segs[2] || '').includes('\u05BC') }],
+  // רְאָיָה "proof" / רְאִיָּה "seeing" are ראה (Tanach has the spelling only as the name רְאָיָה); Aramaic דָּמֵי
+  // "is like" is דמה (not דְּמֵי "blood of")
+  ['ראיה', { root: 'ראה', idx: [0, 1], is: () => true }],
+  ['דמי', { root: 'דמה', idx: [0, 1], is: segs => !!segs && segs[0].includes('\u05B8') && (segs[1] || '').includes('\u05B5') }],
+  // the Mishnah's שׁוֹבָךְ "dovecote" is שׂבך (not שׁוּבְךָ "your return"); עַל גַּבָּהּ "on its back" is גבב (not
+  // גָּבַהּ "was high")
+  ['שובכ', { root: 'שבכ', idx: [0, 2, 3], is: segs => !segs || (segs[1] || '').includes('\u05B9') }],
+  ['גבה', { root: 'גבב', idx: [0, 1], is: segs => !!segs && (segs[0] || '').includes('\u05B7') && /[\u05B7\u05B8]/.test(segs[1] || '') }],
+  // Aramaic כַּלְבָּא "dog" (unpointed too: not כְּ + לָבֹא)
+  ['כלבא', { root: 'כלב', idx: [0, 1, 2], is: () => true }],
+  // צָרִיךְ "needs" (not צָרֶיךָ "your enemies"), תָּנוּ רַבָּנַן (not תְּנוּ "give"), Aramaic שְׁרֵי "permitted" (not שָׂרֵי "officers of"),
+  // אָתֵי / אָתוּ "come", מָצֵית "you can", רִבִּי, שֶׁמֵּת "who died"
+  ['צריכ', { root: 'צרכ', idx: [0, 1, 3], is: segs => !segs || segs[1].includes('\u05B4') }],
+  ['תנו', { root: 'תנה', idx: [0, 1], is: segs => !!segs && segs[0].includes('\u05B8') }],
+  ['שרי', { root: 'שרה', idx: [0, 1], is: segs => !!segs && segs[0].includes('\u05C1') && segs[1].includes('\u05B5') }],
+  ['אתי', { root: 'אתה', idx: [0, 1], is: segs => !!segs && segs[0].includes('\u05B8') }],
+  ['אתו', { root: 'אתה', idx: [0, 1], is: segs => !!segs && segs[0].includes('\u05B8') && (segs[2] || '').includes('\u05BC') }],
+  ['מצית', { root: 'מצא', idx: [0, 1], is: segs => !!segs && segs[0].includes('\u05B8') && segs[1].includes('\u05B5') }],
+  ['רבי', { root: 'רבב', idx: [0, 1], is: () => true }],
+  ['שמת', { root: 'מות', idx: [1, 2], is: segs => !!segs && segs[0].includes('\u05B6') }],
+  // …and small words and names with no shoresh: מִשֶּׁל (not מָשָׁל), שֶׁבּוֹ, שֶׁבָּהּ, שֶׁיֵּשׁ, שֶׁבַּיָּם, מְנָא "from where", קַמֵּי "before", אַמֵּי, מָרִי
+  ...[['משל', 1, '\u05B6'], ['שבו', 0, '\u05B6'], ['שבה', 0, '\u05B6'], ['שיש', 0, '\u05B6'], ['שבימ', 0, '\u05B6'], ['מנא', 1, '\u05B8'],
+    ['קמי', 1, '\u05B5'], ['אמי', 1, '\u05B5'], ['מרי', 0, '\u05B8']].map(([w, i, v]) => [w, { root: '', idx: [], is: segs => !!segs && (segs[i] || '').includes(v) }]),
+]);
+
+/** Common words of the Mishnah, Gemara and Siddur that Tanach doesn't spell this way and whose letters would mislead
+ *  the guess: their shoresh, with its letters in the word ('' = no shoresh: small words and names). Small words follow
+ *  the Tanach dictionary (כּוּלָּן is כלל, מִינֵּיהּ is מננ, as כֹּל and מִן are). They are found under later prefixes too:
+ *  a word of up to three letters only under ו ד ש ה, unless marked +; "/" = the first letter's vowel, if pointed. */
+const LATER_WORDS = new Map(Object.entries({
+  '': `של/ֶ מאי+ מאן+/ַ הא+ לא לאו להו קא אי איהו איהי נינהו ניהו ניהי אפילו אפלו השתא שמא מהו מיהא מיהת מיהו אית איתא איתיה
+    איתנהו לית ליתא ליתיה אילו אילך אידך אידי איידי הנהו הריני זהו להלן אטו ודאי מניין מר תיקו טפי הנאה חבית כוותיה כוותי כוותייהו
+    דידי דידיה דידן דידהו דידך דידה דידכו עקיבא הונא נחמן חסדא חנינא אביי זירא שמאי עולא רבינא רבין רבא+ אסי ינאי המנונא
+    אחא אושעיא הושעיא משרשיא שימי שילא אבהו טרפון בתירא מתנא אדמון תנחום תוכה תוכו תוכן מחיצה מחיצות`,
+  'אמר': `אמינא:01 קאמינא:12 אימא:02/ֵ לימא:2 נימא:2 תימא:2 אילימא:4 איתימא:4 מימר:23 מימרא:23 אתמר:23 אימר:023 יימר:23
+    אימור:024
+    אמורה:013 אמורים:013 אמורין:013 אמורות:013 נאמרה:123 נאמרו:123`,
+  'תנה': 'תנן:01 תנא:012 תניא:01 תני:01/ָ תנו:01/ָ תנאי:01 תנינא:01 קתני:12 מתניתין:12 מתניתא:12 מיתני:23 ליתני:23',
+  'כלל': 'כולי:02 כולא:02 כולה:02 כולן:02 כולם:02 כולו:02 כוליה:02 כולהו:02 כולנו:02 כולכם:02',
+  'מננ': 'הימנו:23 הימנה:23 מינה:02 מיניה:02 מינייהו:02 מינך:02 מינאי:02 מינן:02',
+  'אינ': 'אינו:012 אינה:012 אינן:012 איני:012 אינם:012 אינהו:012',
+  'בעה': `בעינן:01 בעית:01 בעיא:01 איבעי:23 איבעיא:23 איבעית:23 מיבעי:23 מיבעיא:23 תיבעי:23 ליבעי:23 קמיבעיא:34 מבעיא:12`,
+  'אתה': 'אתא:01 אתי:01/ָ קאתי:12 ניתי:2 ליתי:2 מייתי:3 אייתי:3 לייתי:3 אתויי:01 איתויי:02 איתי:2/ַ',
+  'תוב': 'מיתיבי:24 איתיביה:24 תיובתא:023 מתיב:13 מותיב:24',
+  'היה': 'יהא:1 תהא:1', 'אחד': 'חד+:01 חדא+:01', 'מלל': 'מילי:02 מילתא:02/ִ', 'סופ': 'סיפא:02',
+  'ראש': 'רישא:02 רישיה:02', 'רשה': 'רשות:01', 'רבב': 'רבי+:01 רבנן:01 רבן+:01 רבינו:01 רב+:01 רוב+:02 רובא:02 רובו:02 רובה:02 רובן:02 רובם:02',
+  'עלמ': 'עלמא:012 עולם:023 עולמים:023', 'שלמ': 'בשלמא:123', 'נוח': 'ניחא:02 מניח:13 מניחין:13 מניחים:13', 'כונ': 'כיון:023',
+  'אנש': 'איניש:024 אינש:023 אינשי:023', 'לשנ': 'לישנא:023', 'נפש': 'נפשיה:012 נפשיהו:012 נפשייהו:012', 'תקפ': 'מתקיף:124',
+  'קרא': 'קורין:02 איקרי:23 מיקרי:23', 'מצא': 'מצי:01/ָ מצינו:01', 'אזל': 'זיל:02 אזיל:013', 'ארח': 'אורחיה:023 אורחא:023',
+  'ענה': 'עונין:02 עונים:02 עונה:02', 'עלה': 'עולין:02 מעליא:12', 'ידה': 'מודה:12 מודים:12 מודין:12 מודי:12 הודה:12',
+  'עשה': 'עושה:023 עושין:02 עושים:02 נעשית:12', 'יצא': 'יוצאין:023 מוציא:124 מוציאין:124 מוציאים:124', 'ירה': 'תורה:123',
+  'נתנ': 'נותנין:023 ניתן:023 ניתנה:023 ניתנו:023 נתינה:013 נתינת:013', 'נפק': 'נפק:012 נפקא:012 נפיק:013 מפיק:13 אפוקי:13',
+  'נתר': 'מותר:23 מותרת:23 מותרין:23 מותרים:23 מותרות:23 היתר:23 התיר:13 התירו:13 מתיר:13 מתירין:13 מתירים:13',
+  'שעה': 'שעה+:012 שעת+:01', 'קשה': 'קשיא:01', 'יכל': 'יכול:013 יכולה:013 יכולין:013 יכולים:013', 'ינק': 'תינוק:124 תינוקות:124',
+  'דינ': 'דנין:01 דיין:013 דיינין:013 דייני:013', 'דבר': 'דיבור:024', 'שנה': 'שינוי:02', 'מעט': 'מיעוט:024 מיעט:023', 'נזר': 'נזיר:013 נזירות:013',
+  'זונ': 'מזונות:123', 'שטה': 'שוטה:023', 'אמנ': 'נאמנין:123', 'כשר': 'כשרה:012 כשירה:023 כשרות:012', 'אבר': 'אברים:012', 'חוב': 'חובתו:012 חובת:012',
+  'חלל': 'חולין:02 חלין:01', 'חרר': 'חורין:02', 'גלל': 'מגילה:13 מגילת:13', 'יחד': 'יחוד:013 ייחוד:124', 'תלה': 'תולין:02 תליא:01', 'דחה': 'דוחין:02',
+  'גבה': 'גובה:023 גובין:02', 'כפר': 'כפורים:013 כיפורים:024', 'רפא': 'רופא:023', 'אבה': 'אבא:01', 'מעל': 'מועלין:023 מעילה:013', 'חצה': 'מחצה:123',
+  'זמנ': 'זמנו:012', 'בוא': 'מבוי:12 ביאה:02 ביאת:02',
+  'פרה': 'פירות:02 פירי:02', 'אסר': `אסור:013 אסורה:013 אסורין:013 אסורים:013 אסורות:013 איסור:024 איסורא:024`,
+  'שוב': 'תשובה:123 תשובת:123', 'מור': 'תמורה:123 תמורת:123', 'ינה': 'אונאה:12', 'פלל': 'תפילין:13', 'רומ': 'תרומה:123 תרומות:123 תרומת:123',
+  'כהנ': 'כהונה:013', 'שחר': 'שחרית:012', 'שבע': 'שבועות:013', 'אות': 'אותן:012', 'צרכ': 'איצטריך:246 אצטריך:135 צורך:023',
+}).flatMap(([root, list]) => list.split(/\s+/).map(x => {
+  const [, word, wide, idx, vowel] = x.match(/^([א-ת]+)(\+?)(?::(\d+))?(?:\/(.))?$/);
+  return [formToCons(word), { root, idx: [...idx || ''].map(Number), wide: !!wide || word.length > 3, vowel }];
+})));
+const LATER_PREFIX = /^ו?(?:כש|מש|ש|[אבכמ]?ד)?[אהבכלמ]?$/, LATER_PREFIX_SMALL = /^ו?(?:כש|מש|ש|[בכמ]?ד)?ה?$/;
+/** The entry of LATER_WORDS a word belongs to, as { root, idx } (idx in this word), or null. */
+function laterWord(cons, segs) {
+  for (let p = 0; p <= 4 && p < cons.length - 1; p++) {
+    const e = LATER_WORDS.get(cons.slice(p));
+    if (!e || !(e.wide ? LATER_PREFIX : LATER_PREFIX_SMALL).test(cons.slice(0, p)) || !prefixMarksOk(cons, p, segs)) continue;
+    if (e.vowel && segs && !(segs[p] || '').includes(e.vowel)) continue;
+    return { root: e.root, idx: e.idx.map(i => i + p) };
+  }
+  return null;
+}
+
 /**
  * Primary entry point. Returns letter indexes into `cons` for highlighting, or null.
- * Prefers exact index hits; falls back to improved heuristic.
+ * 1. The spelling occurs in Tanach: answer from what it was there (by its vowels too, `vk` = vowelKey,
+ *    when the letters alone are ambiguous).
+ * 2. Otherwise (Mishnah / Gemara / Siddur words Tanach never spells this way): letter-pattern guess.
  */
-function rootHits(cons, t) {
+function rootHits(cons, t, vk) {
   if (!cons || !t || t.length < 2) return null;
   t = normRoot(t);
-  const k = t + '|' + cons;
+  const k = t + '|' + cons + (vk ? '|' + vk : '');
   let r = _rootCache.get(k);
   if (r !== undefined) return r;
-
-  // 1. Exact index: form is known to realize this root
+  r = rootHitsCore(cons, t, vk);
+  if (_rootCache.size >= ROOT_CACHE_MAX) _rootCache.clear();
+  _rootCache.set(k, r);
+  return r;
+}
+/** The index's answer for shoresh t from entry e (the word's letters from `off` on): letter indexes,
+ *  null (Tanach has this spelling, (almost) never with t), or undefined (too rare to say). */
+function entryHit(e, vk, cons, t, off) {
+  const { d, share } = entryFor(e, vk);
+  const h = d.r.get(t);
+  if (h && h.n >= d.n * share) return h.idx.length ? h.idx.map(i => i + off) : (highlightIndexes(cons, t) || highlightIndexesLoose(cons, t) || []);
+  return d.n >= FORM_SEEN ? null : undefined;
+}
+/** The counts of entry e that speak for a word pointed vk, and the share a shoresh needs in them. Same
+ *  letters, different words (אַתָּה / אֹתָהּ, לְךָ / לֵךְ): the vowels decide, when the word is pointed.
+ *  `voweled` = they did. */
+function entryFor(e, vk) {
+  if (!pointedKey(vk)) return { d: e, share: FORM_SHARE_BARE, voweled: false };
+  if (!e.v) return { d: e, share: FORM_SHARE, voweled: false };
+  const d = VOWEL_NEAR ? vowelLayer(e, vk) : e.v.get(vk);
+  return d ? { d, share: FORM_SHARE, voweled: true } : { d: e, share: FORM_SHARE_BARE, voweled: false };
+}
+/** Is vk the vowel pattern of a pointed word? (An unpointed word's is only dots.) */
+const pointedKey = vk => !!vk && /[^.]/.test(vk);
+/** Each letter's marks, for a word pointed with vowels (not just shin / sin dots); else null. */
+const segsOf = vk => vk && /[\u05B0-\u05BB]/.test(vk) ? vk.split('.') : null;
+let VOWEL_NEAR = true;
+/** The counts of a spelling's words pointed as vk — or, for a pointing Tanach does not have (another edition,
+ *  a later word: בְּשַׁבָּת), of the pointings nearest to it (fewest letters pointed differently), unless
+ *  only names have those (the Gemara's מַשְׁמַע is not the name מִשְׁמָע): then the letters decide. */
+function vowelLayer(e, vk) {
+  const exact = e.v.get(vk);
+  if (exact) return exact;
+  const want = vk.split('.');
+  let best = Infinity, near = [];
+  for (const [k, d] of e.v) {
+    const have = k.split('.');
+    let diff = 0;
+    for (let i = 0; i < want.length; i++) if (want[i] !== (have[i] || '')) diff++;
+    if (diff < best) { best = diff; near = [d]; } else if (diff === best) near.push(d);
+  }
+  if (!near.length || best * 2 > want.length) return null;   // nothing close: go by the letters alone
+  if (near.every(d => !d.r.size)) return null;
+  if (near.length === 1) return near[0];
+  const m = { n: 0, r: new Map() };
+  for (const d of near) {
+    m.n += d.n;
+    for (const [k, h] of d.r) { const o = m.r.get(k); if (o) o.n += h.n; else m.r.set(k, { n: h.n, idx: h.idx }); }
+  }
+  return m;
+}
+function rootHitsCore(cons, t, vk) {
+  if (LATER_NO_ROOT.has(cons)) return null;
+  const later = LATER_ROOT.get(cons);
+  if (later && later.is(pointedKey(vk) ? vk.split('.') : null)) return t === later.root ? later.idx : null;
+  if (formRoots) {
+    const e = formEntry(cons);
+    if (e) { const r = entryHit(e, vk, cons, t, 0); if (r !== undefined) return r; }
+    const word = e ? null : laterWord(cons, segsOf(vk));
+    if (word) return word.root === t ? word.idx : null;
+    if (!e && STEM_LOOKUP) {
+      // Not a Tanach spelling — but maybe one under later prefixes (שֶׁנֶּאֱמַר, מִשֶּׁיָּצָא, דְּקָאָמַר) or with
+      // the later plural ־ין for ־ים (אוֹמְרִין)
+      const st = stemEntry(cons, segsOf(vk));   // (its prefixes judged by their vowels too)
+      if (st) {
+        const svk = vk && vk.split('.').slice(st.p).join('.');
+        let r = entryHit(st.e, svk, cons, t, st.p);
+        if (r && st.plural && r.includes(cons.length - 1)) r = null;   // its מ is this shoresh's own, not ־ים
+        const segs = segsOf(vk);
+        if (r && r.length && !stemJoinOk(cons.slice(0, st.p), cons.slice(st.p, r[0]), cons[r[0]] !== t[0], segs)) {
+          return guess(cons, t, vk);   // not that word after all
+        }
+        // nor when the Tanach word could not stand after these prefixes with any of its shorashim (לְמֵיקַם "to
+        // stand" is not לְמִ + יִקֹּם "will avenge"; מְיוּשֶּׁבֶת is מְ + יוֹשֶׁבֶת, whose י is ישב's own)
+        const d = entryFor(st.e, svk).d, pref = cons.slice(0, st.p);
+        const joins = ([k, h]) => {
+          if (!h.idx.length) return true;
+          let pre = cons.slice(st.p, st.p + h.idx[0]);
+          const own = pre.lastIndexOf(k[0]);
+          if (own >= 0) pre = pre.slice(0, own);
+          return stemJoinOk(pref, pre, own < 0 && cons[st.p + h.idx[0]] !== k[0], segs);
+        };
+        if (r === null && d.r.size && ![...d.r].some(joins)) {
+          // …and then a guess that keeps these prefixes, and the Tanach word's own letters before its shoresh, as
+          // prefixes (לְמֵיקַם is קום), not one that reads them into another shoresh (לְמִיתַּן "to give" is not
+          // ל + מִית + ן, מוֹצְאָן "finds them" not מ + וצא + ן): that one meets the veto below
+          const g = guess(cons, t, vk);
+          if (!g || g[0] >= st.p + Math.min(...[...d.r.values()].map(h => h.idx[0]))) return g;
+        }
+        if (r) return r;
+        // A common Tanach word without this shoresh: believe it over a guess that keeps its prefixes as
+        // prefixes, and (when very common) over one that lights only part of the shoresh (כְּשֶׁ + אַתָּה, not
+        // נשא; שֶׁ + בֵּין, not שוב) — but not over a whole shoresh read in them (כַּפָּרָה is כפר, not כְּ + פָּרָה)
+        const g = guess(cons, t, vk);
+        // (a word pointed like the Tanach one is that word, however rare: וּבְשַׁבָּת is not ישב)
+        const veto = entryFor(st.e, svk).voweled ? STEM_MIN : STEM_VETO;
+        if (g && r === null && st.e.n >= veto && formRootTotal(t) !== null && formRootTotal(t) < WORN_SEEN && !LATER_COMMON.has(t)) return null;   // nor over a rare one (שֶׁבַּתּוֹרָה is not בתר)
+        return g && !(r === null && (st.e.n >= veto && g[0] >= st.p || st.e.n >= STEM_VETO_WEAK && g.length < t.length)) ? g : null;
+      }
+    }
+    return guess(cons, t, vk);
+  }
+  // No form-roots.json: the old example index (Root-Binyan Examples CSV), then the guess
   const roots = formRootIndex.get(cons);
   if (roots && roots.has(t)) {
     // Prefer full-root subsequence highlight; if a radical dropped (ויבן/בנה),
     // fall through to weak/heuristic so we still light the letters that remain.
-    r = highlightIndexes(cons, t);
-    if (r) {
-      _rootCache.set(k, r);
-      return r;
-    }
-    // Index confirmed the form — try weak highlight, then heuristic
-    r = weakRootHits(cons, t) || rootHitsHeuristic(cons, t, false);
-    if (r) {
-      _rootCache.set(k, r);
-      return r;
-    }
-    // Last resort: light every letter that belongs to the root (any order subset)
-    r = highlightIndexesLoose(cons, t);
-    _rootCache.set(k, r);
-    return r;
+    return highlightIndexes(cons, t) || weakRootHits(cons, t) || rootHitsHeuristic(cons, t, false)
+      || highlightIndexesLoose(cons, t);
   }
-
-  // 2. Heuristic fallback (includes gated weak patterns)
-  r = rootHitsHeuristic(cons, t, true);
-  if (_rootCache.size >= ROOT_CACHE_MAX) _rootCache.clear();
-  _rootCache.set(k, r);
-  return r;
+  return rootHitsHeuristic(cons, t, true);
 }
 
 /** Pick letter indexes in `cons` that realize `t` as a subsequence (leftmost greedy). */
@@ -438,7 +907,7 @@ function highlightIndexesLoose(cons, t) {
 const _wordCache = new Map();
 const WORD_CACHE_MAX = 80000;
 function wordHTML(word) {
-  const cacheKey = (useAdvancedNikud ? '1|' : '0|') + word;
+  const cacheKey = (useAdvancedNikud ? '1' : '0') + (useNkFont ? 'f|' : '|') + word;
   let h = _wordCache.get(cacheKey);
   if (h !== undefined) return h;
   h = wordHTMLRaw(word);
@@ -447,12 +916,19 @@ function wordHTML(word) {
   return h;
 }
 function wordHTMLRaw(word) {
+  const { cl, spans: letterSpans, wordTropes } = clusterSpans(word);
+  const cons = cl.map(c => FINAL[c.b] || c.b).join('');
+  const wordTpClass = wordTropes.size ? ' tp' + [...wordTropes].map(k => ' tp-' + k).join('') : '';
+  return `<span class="w${wordTpClass}" data-c="${cons}">` + letterSpans.join('') + '</span>';
+}
+/** One <span class="c …"> per letter cluster (base + marks), with niqqud/trope keys.
+ *  Also used by the Vilna daf (vilna.js) so its glyphs colour exactly like the text view. */
+function clusterSpans(word) {
   const cl = clusters(word);
   clusterKeys(cl);
-  const cons = cl.map(c => FINAL[c.b] || c.b).join('');
   // Collect every trope that appears anywhere in the word so we can highlight the whole word
   const wordTropes = new Set();
-  const letterSpans = cl.map(c => {
+  const spans = cl.map(c => {
     const tropKeys = c.marks.filter(m => TROPE_RE.test(m)).map(m => TROPE_KEY[m]).filter(Boolean);
     tropKeys.forEach(k => wordTropes.add(k));
     // Full slice = base + all marks as ONE text node (font anchors marks correctly).
@@ -462,12 +938,20 @@ function wordHTMLRaw(word) {
     //   .top-nv   letter + tropes + shin/sin (no vowels) — ink top for Niqqud-only
     //   .top-nt   letter + vowels + shin/sin (no tropes) — ink top for Trope marks-only
     // CSS picks which top layer is visible; block/word modes hide both.
+    // With a Niqqud font (useNkFont), its marks are drawn on their own, with no letter:
+    //   .nk-v  the vowels (and meteg), .nk-d  the dagesh,
+    // each moved by the styles to where the column's own font puts its own, beside .top-nv.
     const slice = c.b + c.marks.join('');
     let topNv = c.b; // no vowels
     let topNt = c.b; // no tropes
+    let vg = '', dag = false, dots = '';   // the Niqqud font's marks: vowels, dagesh; the shin/sin dot stays on the letter
     for (const m of c.marks) {
-      if (TROPE_RE.test(m) || m === '\u05C1' || m === '\u05C2' || m === '\u05BF') topNv += m;
+      const ink = m === '\u05C1' || m === '\u05C2' || m === '\u05BF';
+      if (TROPE_RE.test(m) || ink) topNv += m;
       if (!TROPE_RE.test(m)) topNt += m;
+      if (m === '\u05BC') dag = true;
+      else if (m === '\u05C1' || m === '\u05C2') dots += m;
+      else if (!ink && !TROPE_RE.test(m)) vg += m;
     }
     const tpClass = tropKeys.length ? ' tp' + tropKeys.map(k => ' tp-' + k).join('') : '';
     const keyClass = c.key ? ' k-' + c.key : '';
@@ -477,20 +961,28 @@ function wordHTMLRaw(word) {
     if (!needOb) {
       return `<span class="c${keyClass}${tpClass}">${slice}</span>`;
     }
-    return `<span class="c ob${keyClass}${tpClass}">` +
+    // l0–l26 = א–ת: a font that moves a mark when a letter follows (Koren's patach under ה ח ע)
+    // gets a hidden letter after these layers inside a word (sideCSS)
+    let cls = `c ob${keyClass}${tpClass} l${c.b.charCodeAt(0) - 0x5D0}`, lone = '';
+    if (useNkFont && (vg || dag)) {
+      // after a zero width joiner, so no font adds a dotted circle for a mark with no letter
+      cls += ' ' + nkSpot(c.b + dots, dag, vg);
+      if (vg) lone += `<span class="top nk-v" aria-hidden="true">\u200D${vg}</span>`;
+      if (dag) lone += `<span class="top nk-d" aria-hidden="true">\u200D\u05BC</span>`;
+    }
+    return `<span class="${cls}">` +
       `<span class="nk-full">${slice}</span>` +
+      `<span class="top top-nt" aria-hidden="true">${topNt}</span>` + lone +
       `<span class="top top-nv" aria-hidden="true">${topNv}</span>` +
-      `<span class="top top-nt" aria-hidden="true">${topNt}</span>` +
       `</span>`;
-  }).join('');
-  const wordTpClass = wordTropes.size ? ' tp' + [...wordTropes].map(k => ' tp-' + k).join('') : '';
-  return `<span class="w${wordTpClass}" data-c="${cons}">` + letterSpans + '</span>';
+  });
+  return { cl, spans, wordTropes };
 }
 /** Cache processed HTML so re-renders of the same verse (e.g. toggling Rashi) stay cheap. */
 const _textHtmlCache = new Map();
 const TEXT_HTML_CACHE_MAX = 4000;
 function textHTML(t) {
-  const key = (useAdvancedNikud ? '1|' : '0|') + t;
+  const key = (useAdvancedNikud ? '1' : '0') + (useNkFont ? 'f|' : '|') + t;
   let hit = _textHtmlCache.get(key);
   if (hit !== undefined) return hit;
   let out = '', last = 0;
@@ -520,189 +1012,457 @@ function toChapters(node, label = '') {
   return [];
 }
 
-/** Nice display names for Siddur section keys — geared toward educators
- *  of K-12 dyslexic religious kids (clear, familiar Yeshivish / school names). */
+/* ───────── Siddur: the pieces, their names and their places ─────────
+ * The three siddurim (Sefaria) are built differently and call the same tefillah by different names. Here each
+ * piece gets a place in one order for all three (day → tefillah → part, SIDDUR_PLACES) and one name, in the
+ * words teachers use. A long piece that holds many tefillos (Sefard's "Hodu" is all of Pesukei D'Zimra; a
+ * whole Shemoneh Esrei) is divided where a known tefillah begins (SIDDUR_MARKS), so Ashrei is Ashrei everywhere. */
+const SIDDUR_DAYS = [
+  ['Weekday', ['Shacharis', 'Mincha', 'Maariv', 'Bedtime Shema', 'Kiddush Levana', 'Tikkun Chatzos', 'Weekly leining']],
+  ['Shabbos', ['Erev Shabbos', 'Friday night', 'Friday night meal', 'Shacharis', 'Musaf', 'Shabbos day meal', 'Mincha', 'Seudah Shelishis', 'Motzei Shabbos', 'Mishnayos']],
+  ['Yom Tov & fasts', ['Hallel', 'Rosh Chodesh', 'Yom Tov davening', 'Pesach', 'Shavuos', 'Sukkos', 'Simchas Torah', 'Chanukah', 'Purim', 'Special Shabbosos', 'Lag BaOmer', 'Fast days']],
+  ['Brachos & more', ['Birkas HaMazon', 'Food', 'Smells & sights', 'Mitzvos', 'Traveling', 'Simchos', 'Kaddish', 'Mourning', 'Other tefillos']],
+];
+
+/** Where a piece goes: the first pattern that fits its path in the file ("Weekday/Shacharit/Amidah/Patriarchs"). */
+const SIDDUR_PLACES = [
+  // Weekday
+  [/^Weekday Shacharit\/.*(\/Korbanot$|B'raita|Morning Prayer|Incense)|^Weekday\/Shacharit\/Preparatory Prayers\/Korbanot/, 'Weekday', 'Shacharis', 'Korbanos'],
+  [/^Weekday\/Shacharit\/Preparatory|^Upon Arising|^Preparatory Prayers|^Weekday Shacharit\/(Birchot HaShachar|Petichat|Order of|Hanna)/, 'Weekday', 'Shacharis', 'Getting ready'],
+  [/^Weekday[ /]Shacharit\/(Pesukei|Hodu)/, 'Weekday', 'Shacharis', "Pesukei D'Zimra"],
+  [/^Weekday[ /]Shacharit\/(Blessings of the Shema|The Shema)/, 'Weekday', 'Shacharis', 'Krias Shema'],
+  [/^Weekday\/Shacharit\/Amidah|^Weekday Shacharit\/(Amida$|Amidah and After\/Amidah)/, 'Weekday', 'Shacharis', 'Shemoneh Esrei'],
+  [/^Weekday\/Shacharit\/Post Amidah|^Weekday Shacharit\/(Vidui|Amidah and After)/, 'Weekday', 'Shacharis', 'Tachanun'],
+  [/^Weekday\/Shacharit\/Torah Reading|^Weekday Shacharit\/(Torah Reading and Conclusion\/)?Torah Reading$/, 'Weekday', 'Shacharis', 'Krias HaTorah'],
+  [/^Weekday\/Shacharit\/Post Service|^Additional Prayers|^Additions for Shacharit/, 'Weekday', 'Shacharis', 'After davening'],
+  [/^Weekday[ /]Shacharit/, 'Weekday', 'Shacharis', 'End of davening'],
+  [/^Weekday( Mincha|\/Minchah)\/Amidah?/, 'Weekday', 'Mincha', 'Shemoneh Esrei'],
+  [/^Weekday( Mincha|\/Minchah)\/(Post Amidah|Tachanun|Avinu|Vidui)/, 'Weekday', 'Mincha', 'Tachanun'],
+  [/^Weekday( Mincha|\/Minchah)\/(Ashrei|Korbanot|Offerings|Torah Reading)/, 'Weekday', 'Mincha', 'Korbanos & Ashrei'],
+  [/^Weekday( Mincha|\/Minchah)/, 'Weekday', 'Mincha', 'End of davening'],
+  [/HaLevana|^Kiddush Levanah|^Blessing of the Moon/, 'Weekday', 'Kiddush Levana', ''],
+  [/Shema al Hamita|^Bedtime Shema/, 'Weekday', 'Bedtime Shema', ''],
+  [/^The Midnight Rite/, 'Weekday', 'Tikkun Chatzos', ''],
+  [/^Weekday\/Maariv\/(Vehu|Barchu|Blessings)|^Weekday (Maariv|Arvit)\/(Barchu|The Shema)/, 'Weekday', 'Maariv', 'Krias Shema'],
+  [/^Weekday[ /](Maariv|Arvit)\/Amidah/, 'Weekday', 'Maariv', 'Shemoneh Esrei'],
+  [/^Weekday[ /](Maariv|Arvit)|^Counting of the Omer/, 'Weekday', 'Maariv', 'End of davening'],
+  [/Monday, Thursday$/, 'Weekday', 'Weekly leining', ''],
+  // Shabbos
+  [/^Shabbat\/Eruv Tavshilin/, 'Yom Tov & fasts', 'Yom Tov davening', 'Erev Yom Tov & Kiddush'],
+  [/^Shabbat\/Post Meal Blessing/, 'Brachos & more', 'Birkas HaMazon', ''],
+  [/^Shabbat\/Shabbat Eve Mincha\/Amidah/, 'Shabbos', 'Erev Shabbos', 'Shemoneh Esrei of Mincha'],
+  [/^Shabbat\/(Shabbat Candle Lighting|Song of Songs|Shabbat Eve Mincha)/, 'Shabbos', 'Erev Shabbos', 'Before Shabbos'],
+  [/^Shabbat\/Kabbalat Shabbat/, 'Shabbos', 'Friday night', 'Kabbalas Shabbos'],
+  [/^Shabbat\/(Maariv|Shabbat Eve Maariv|Shabbat Arvit)\/(Barchu|Blessings|The Shema|Shema|Veshamru|Half Kaddish|Shabbat Eve)/, 'Shabbos', 'Friday night', 'Krias Shema'],
+  [/^Shabbat\/(Maariv|Shabbat Eve Maariv|Shabbat Arvit)\/(Amidah|Magen)/, 'Shabbos', 'Friday night', 'Shemoneh Esrei'],
+  [/^Shabbat\/(Maariv|Shabbat Eve Maariv|Shabbat Arvit)/, 'Shabbos', 'Friday night', 'End of davening'],
+  [/^Shabbat\/Shabbat Evening.*(Zemirot|Songs)/, 'Shabbos', 'Friday night meal', 'Zemiros'],
+  [/^Shabbat\/Shabbat Evening/, 'Shabbos', 'Friday night meal', 'Shalom Aleichem & Kiddush'],
+  [/^Shabbat\/Shacharit\/Preparatory Prayers\/Korbanot/, 'Shabbos', 'Shacharis', 'Korbanos'],
+  [/^Shabbat\/Shacharit\/Preparatory/, 'Shabbos', 'Shacharis', 'Getting ready'],
+  [/^Shabbat\/(Shacharit|Shabbat Shacharit|Shabbat Morning Services)\/(Pesukei|Psalms)/, 'Shabbos', 'Shacharis', "Pesukei D'Zimra"],
+  [/^Shabbat\/(Shacharit|Shabbat Shacharit|Shabbat Morning Services)\/(Blessings of the|The Shema|Shema)/, 'Shabbos', 'Shacharis', 'Krias Shema'],
+  [/^Shabbat\/(Shacharit|Shabbat Shacharit|Shabbat Morning Services)\/Amidah/, 'Shabbos', 'Shacharis', 'Shemoneh Esrei'],
+  [/^Shabbat\/(Shacharit|Shabbat Shacharit|Shabbat Morning Services)/, 'Shabbos', 'Shacharis', 'Krias HaTorah'],
+  [/^Shabbat\/(Musaf LeShabbat\/Amidah|Musaf$|Shabbat Mussaf\/Amida)/, 'Shabbos', 'Musaf', 'Shemoneh Esrei'],
+  [/^Shabbat\/(Musaf LeShabbat|Shabbat Mussaf)/, 'Shabbos', 'Musaf', 'End of davening'],
+  [/^Shabbat\/(Daytime Meal|Shabbat Day Meal)\/Zemirot/, 'Shabbos', 'Shabbos day meal', 'Zemiros'],
+  [/^Shabbat\/(Daytime Meal|Shabbat Day Meal)/, 'Shabbos', 'Shabbos day meal', 'Kiddush'],
+  [/\/Pirkei Avot$/, 'Shabbos', 'Mincha', 'Pirkei Avos'],
+  [/^Shabbat\/(Minchah|Shabbat Mincha)\/Amidah?/, 'Shabbos', 'Mincha', 'Shemoneh Esrei'],
+  [/^Shabbat\/(Minchah|Shabbat Mincha)\/Torah Reading/, 'Shabbos', 'Mincha', 'Krias HaTorah'],
+  [/^Shabbat\/(Minchah|Shabbat Mincha)\/(Ashrei|Uva|Korbanot|Offerings|Half)/, 'Shabbos', 'Mincha', 'Korbanos & Ashrei'],
+  [/^Shabbat\/(Minchah|Shabbat Mincha)/, 'Shabbos', 'Mincha', 'End of davening'],
+  [/^Shabbat\/(Havdalah|Motzaei Shabbat|Third Meal\/(Motzaei|Gott))/, 'Shabbos', 'Motzei Shabbos', ''],
+  [/^Shabbat\/Third Meal/, 'Shabbos', 'Seudah Shelishis', ''],
+  [/^Mishna Study/, 'Shabbos', 'Mishnayos', ''],
+  // Yom Tov, special days, fasts
+  [/\/Rosh (Chodesh|Hodesh)\/Hallel/, 'Yom Tov & fasts', 'Hallel', ''],
+  [/\/Rosh (Chodesh|Hodesh)\/Mus+af/, 'Yom Tov & fasts', 'Rosh Chodesh', 'Musaf'],
+  [/Rosh (Chodesh|Hodesh)/, 'Yom Tov & fasts', 'Rosh Chodesh', 'Krias HaTorah & more'],
+  [/Prayer for (Dew|Rain)/, 'Yom Tov & fasts', 'Yom Tov davening', 'Tal & Geshem'],
+  [/\/Pesach Haggadah/, 'Yom Tov & fasts', 'Pesach', 'Haggadah'],
+  [/Song for Passover|Chol Hamoed Pesach|\/Nissan\//, 'Yom Tov & fasts', 'Pesach', 'Nissan & Erev Pesach'],
+  [/Shavuot/, 'Yom Tov & fasts', 'Shavuos', ''],
+  [/Hosha'anot|Sukkot\/(Order|First|Sabbath|Hoshana)/, 'Yom Tov & fasts', 'Sukkos', 'Hoshanos'],
+  [/Simchat Torah|Shemini Atzeret/, 'Yom Tov & fasts', 'Simchas Torah', ''],
+  [/Sukkot|Sukkah|Lulav/, 'Yom Tov & fasts', 'Sukkos', 'Sukkah & Lulav'],
+  [/^Festivals\/Shalosh Regalim\/Amida|Maariv, Shacharit|Three Festivals\/(Amidah|Prayers)|Kaddish Before Maariv/, 'Yom Tov & fasts', 'Yom Tov davening', 'Shemoneh Esrei'],
+  [/^Festivals\/Shalosh Regalim\/Mussaf|Yom Tov Musaf|Three Festivals\/Mussaf/, 'Yom Tov & fasts', 'Yom Tov davening', 'Musaf'],
+  [/Yizkor/, 'Yom Tov & fasts', 'Yom Tov davening', 'Yizkor'],
+  [/Yom Tov (Eve|Daytime) Kiddush/, 'Yom Tov & fasts', 'Yom Tov davening', 'Erev Yom Tov & Kiddush'],
+  [/\/(Chanukah|Hanukkah)/, 'Yom Tov & fasts', 'Chanukah', ''],
+  [/\/Purim/, 'Yom Tov & fasts', 'Purim', ''],
+  [/\/Yotzerot/, 'Yom Tov & fasts', 'Special Shabbosos', ''],
+  [/^Lag BaOmer/, 'Yom Tov & fasts', 'Lag BaOmer', ''],
+  [/^Fast Days and Mourning\/Mourning/, 'Brachos & more', 'Mourning', ''],
+  [/^Festivals\/Selichot|^Fast Days|^Torah Readings\/Fast/, 'Yom Tov & fasts', 'Fast days', ''],
+  // Brachos and everything else
+  [/HaMazon/, 'Brachos & more', 'Birkas HaMazon', ''],
+  [/Hanehenin\/Eating|Mealtime|Me'ein|Ha'etz|Ha'adamah|Shehakol|Borei Nefashot|Al Hamihya|Enjoyments/, 'Brachos & more', 'Food', ''],
+  [/Sights|Fragrant|Lightning|Lighting and|Rainbow|Ocean|Blossoming|Praise|Shehecheyanu/, 'Brachos & more', 'Smells & sights', ''],
+  [/Hamitzvot|Immersing|Mezuza|Challah|Hallah|Terumot|Tithes|Fence|Kelim/, 'Brachos & more', 'Mitzvos', ''],
+  [/HaDerech|Traveler/, 'Brachos & more', 'Traveling', ''],
+  [/Marriage|Sheva Berachot|Circumcision|Brit Mila|Redeeming/, 'Brachos & more', 'Simchos', ''],
+  [/^Kaddish/, 'Brachos & more', 'Kaddish', ''],
+  [/^/, 'Brachos & more', 'Other tefillos', ''],
+];
+
+/** The name for a key of the files. Most pieces of davening are named by how they begin (SIDDUR_MARKS) instead. */
 const SIDDUR_NAME_MAP = {
-  // Top-level / services
-  'Weekday': 'Weekday',
-  'Shabbat': 'Shabbos',
-  'Festivals': 'Yom Tov',
-  'Berachot': 'Berachos',
-  'Kaddish': 'Kaddish',
-  'Shacharit': 'Shacharis',
-  'Minchah': 'Mincha',
-  'Maariv': 'Maariv',
-  'Kabbalat Shabbat': 'Kabbalas Shabbos',
-  'Shabbat Evening': 'Shabbos Evening',
-  'Musaf LeShabbat': 'Musaf for Shabbos',
-  'Daytime Meal': 'Daytime Seudah',
-  'Third Meal': 'Seudah Shelishis',
-  'Havdalah': 'Havdalah',
-  'Rosh Chodesh': 'Rosh Chodesh',
-  'Shalosh Regalim': 'Shalosh Regalim',
-  'Prayer for Dew': 'Tefillas Tal',
-  'Prayer for Rain': 'Tefillas Geshem',
-  'Sukkot': 'Sukkos',
-  'Chanukah': 'Chanukah',
-  'Selichot': 'Selichos',
-  'Birkat HaMazon': 'Birkas HaMazon',
-  'Birkat Hanehenin': 'Birkas Hanehenin',
-  'Birkhot Hamitzvot': 'Birkos HaMitzvos',
-  'Asher Yatzar Etchem Badin': 'Asher Yatzar (after cemetery)',
-  'Tefillat HaDerech': 'Tefillas HaDerech',
-  'Havinenu': 'Havinenu',
-  'Half Kaddish': 'Chatzi Kaddish',
-  "Mourner's Kaddish": 'Kaddish Yasom',
-  'Kaddish Shalem': 'Kaddish Shalem',
-  "Kaddish d'Rabbanan": "Kaddish d'Rabbanan",
-  'Kaddish achar HaKevura': 'Kaddish after Burial',
-  'Kaddish achar Hashlamat Meschet': 'Kaddish after completing a Masechta',
-
-  // Preparatory / morning
-  'Preparatory Prayers': 'Preparatory Prayers',
-  'Waking Prayers': 'Modeh Ani & Waking Prayers',
-  'Tzitzit and Tallit': 'Tzitzis & Tallis',
-  'Tefillin': 'Tefillin',
-  'Birchot HaTorah': 'Birchos HaTorah',
-  'Opening Piyutim': 'Opening Piyutim',
-  'Birchot HaShachar and Related': 'Birchos HaShachar',
-  'Korbanot': 'Korbanos',
-
-  // Pesukei D'Zimra pieces (exactly what teachers want to pick/skip)
-  'Pesukei Dezimra': "Pesukei D'Zimra",
-  'Introductory Psalm': 'Introductory Psalm',
-  "Barukh She'amar": "Baruch She'amar",
-  'Hodu': 'Hodu',
-  'Mizmor Letoda': 'Mizmor LeTodah',
-  'Yehi Chevod': 'Yehi Chevod',
-  'Ashrei': 'Ashrei',
-  'Psalm 146': 'Hallelu-kah (146)',
-  'Psalm 147': 'Hallelu-kah (147)',
-  'Psalm 148': 'Hallelu-kah (148)',
-  'Psalm 149': 'Hallelu-kah (149)',
-  'Psalm 150': 'Hallelu-kah (150)',
-  'Closing Verses': 'Closing Verses',
-  'Vayevarech David': 'Vayevarech David',
-  'Ata Hu': 'Ata Hu',
-  'Az Yashir': 'Az Yashir',
-  'Yishtabach': 'Yishtabach',
-  'Psalm 130': 'Shir HaMaalos (130)',
-
-  // Shema & Amidah
-  'Blessings of the Shema': 'Birchos Krias Shema',
-  'Barchu': 'Barchu',
-  'First Blessing before Shema': '1st Bracha before Shema',
-  'Second Blessing before Shema': '2nd Bracha before Shema',
-  'Shema': 'Shema',
-  'Blessing after Shema': 'Bracha after Shema',
-  'Amidah': 'Shemoneh Esrei',
-  'Patriarchs': 'Avos',
-  'Divine Might': 'Gevuros',
-  'Holiness of God': 'Kedushas HaShem',
-  'Kedushah': 'Kedushah',
-  'Knowledge': 'Ata Chonen',
-  'Repentance': 'Hashiveinu',
-  'Forgiveness': 'Selach Lanu',
-  'Redemption': 'Reeh Na',
-  'Healing': 'Refaeinu',
-  'Prosperity': 'Barech Aleinu',
-  'Gathering the Exiles': 'Tekah BeShofar',
-  'Justice': 'Hashiva Shoftenu',
-  'Against Enemies': 'Velamalshinim',
-  'The Righteous': 'Al HaTzaddikim',
-  'Rebuilding Jerusalem': 'VeLirushalayim',
-  'Kingdom of David': 'Es Tzemach David',
-  'Response to Prayer': 'Shema Koleinu',
-  'Temple Service': 'Retzei',
-  'Thanksgiving': 'Modim',
-  'Birkat Kohanim': 'Birkas Kohanim',
-  'Peace': 'Sim Shalom',
-  'Concluding Passage': 'Elokai Netzor',
-
-  // After Amidah / end of davening
-  'Post Amidah': 'After Shemoneh Esrei',
-  'Vidui and 13 Middot': 'Vidui & 13 Middos',
-  'Avinu Malkenu': 'Avinu Malkeinu',
-  'Tachanun': 'Tachanun',
-  'Torah Reading': 'Krias HaTorah',
-  'Concluding Prayers': 'Concluding Prayers',
-  'Post Service': 'After the Tefillah',
-  'Alenu': 'Aleinu',
-  'Song of the Day': 'Shir Shel Yom',
-  'Barchi Nafshi': 'Barchi Nafshi',
-  'LeDavid': 'LeDavid',
-  'Six Remembrances': 'Six Zechiros',
-  'Ten Commandments': 'Aseres HaDibros',
-  'Thirteen Principles': '13 Ikkarim',
-  'Uva Letzion': 'Uva LeTzion',
-  'Lamenatze\'ach': 'LaMenatzeach'
+  // Getting ready and Korbanos
+  'Waking Prayers': 'Modeh Ani', 'Netilat Yadayim': 'Netilas Yadayim', 'Elokai Neshama': 'Elokai Neshamah', 'Tzitzit and Tallit': 'Tzitzis & Tallis', 'Tzitzit': 'Tzitzis', 'Tallit': 'Tallis',
+  'Order of Talit': 'Tallis', 'Order of Tefillin': 'Tefillin', 'Birchot HaTorah': 'Birchos HaTorah', 'Blessings on Torah': 'Birchos HaTorah', 'Opening Piyutim': 'Mah Tovu', 'Ma Tovu': 'Mah Tovu',
+  'Introductory Prayers': 'Tefillah before davening', 'Upon Entering Synagogue': 'Coming into shul', 'Petichat Eliyahu': 'Pasach Eliyahu', "Hanna's Prayer": 'Tefillas Chanah',
+  'Birchot HaShachar and Related': 'Birchos HaShachar', 'Birchot HaShachar': 'Birchos HaShachar', 'Morning Blessings': 'Birchos HaShachar', 'Morning Prayer': 'Before Korbanos', 'Akedah': 'Akeidas Yitzchak',
+  'Sovereignty of Heaven': "L'Olam Yehei Adam", 'Korbanot': 'Korbanos', 'Offerings': 'Korbanos', 'Terumat HaDeshen': 'Terumas HaDeshen', 'Korban HaTamid': 'Korban Tamid', 'Ketoret': 'Ketores', 'Incense Offering': 'Ketores',
+  'Pitum HaKetoret': 'Pitum HaKetores', 'Pitum Haketoret': 'Pitum HaKetores', 'Order of the Temple Service': 'Abaye: order of the Avodah', 'Laws of Sacrifices': 'Eizehu Mekoman',
+  'Baraita of Rabbi Yishmael': 'Rabbi Yishmael', "B'raita d'Rabi Yishmael": 'Rabbi Yishmael',
+  // Davening
+  'Psalms for Shabbat': 'Kapitlach for Shabbos', 'Pesukei Dezimra': "Pesukei D'Zimra", "Pesukei D'Zimrah": "Pesukei D'Zimra", "Barukh She'amar": "Baruch She'amar", 'Ata Hu': 'Atah Hu Hashem',
+  'Shema & Blessings': 'Krias Shema', 'The Shema': 'Krias Shema', 'Amidah': 'Shemoneh Esrei', 'Amida': 'Shemoneh Esrei', 'Barchu': 'Barchu', 'Blessing after Shema': "Emes V'Yatziv",
+  'First Blessing after Shema': "Emes V'Emunah", 'Second Blessing after Shema': 'Hashkiveinu', 'Third Blessing after Shema': "Baruch Hashem L'Olam", "Vay'chulu": 'Vayechulu', "Me'ein Sheva": 'Magen Avos',
+  'Magen Avot': 'Shemoneh Esrei & Magen Avos', 'Patriarchs': 'Avos', 'Avot': 'Avos', 'Divine Might': 'Gevuros', 'Gevurot': 'Gevuros', 'Keduasha': 'Kedushah', 'Kedusha': 'Kedushah', 'Kedushat HaShem': 'Kedushah',
+  'Holiness of God': 'Atah Kadosh', "Holines of God's Name": 'Atah Kadosh', 'Sanctity of the Name': 'Atah Kadosh', 'Redemption': "Re'eh V'Onyeinu", 'Rebuilding Jerusalem': "V'LiYerushalayim", 'Temple Service': 'Retzei',
+  'Avodah': 'Retzei', 'Thanksgiving': 'Modim', 'Hodayah': 'Modim', 'Al Hanisim for Chanukkah': 'Al HaNissim for Chanukah', 'Al Hanisim for Purim': 'Al HaNissim for Purim', 'Birkat Kohanim': 'Birkas Kohanim',
+  'Peace': 'Sim Shalom', 'Concluding Passage': 'Elokai Netzor', 'Concluding Prayer': 'Elokai Netzor', 'Passages Ending Amidah': 'Elokai Netzor', 'Sanctity of the Day': 'Kedushas HaYom', 'For Shabbat': 'Tikanta Shabbos',
+  'For Shabbat Rosh Chodesh': 'Atah Yatzarta', 'Mussaf': 'Musaf',
+  // Tachanun and Krias HaTorah
+  'Vidui and 13 Middot': 'Vidui', 'Avinu Malkenu': 'Avinu Malkeinu', 'For Monday and Thursday': "V'Hu Rachum (Mon & Thu)", 'For Monday & Thursday': "V'Hu Rachum (Mon & Thu)", 'Nefilat Apayim': 'Nefilas Apayim',
+  'Nefilat Appayim': 'Nefilas Apayim', 'God of Israel': 'Hashem Elokei Yisrael', 'Torah Reading': 'Krias HaTorah', 'Shabbat Torah Reading': 'Atah Hareisa', 'El Erech Appayim': 'Kel Erech Apayim',
+  'Vayehi Binsoa': "Vayehi Binso'a", 'Berich Shmei': 'Brich Shmei', 'Lekha Hashem': "L'Cha Hashem", 'Lecha Hashem': "L'Cha Hashem", 'Shema Yisrael (Gadlu)': 'Shema Yisrael & Gadlu', 'Av Harachamim': 'Av HaRachamim',
+  'Vetigaleh Veteraeh': "V'Sigaleh V'Seira'eh", 'Veyazor Veyagen': "V'Ya'azor V'Yagein", 'Birkat Hagomel': 'Birkas HaGomel', 'HaGomel': 'Birkas HaGomel', 'Thanksgiving Blessing': 'Birkas HaGomel',
+  'Raising the Torah': "V'Zos HaTorah", 'Hagbahah': "V'Zos HaTorah", 'Birkat HaTorah': 'Birchos HaTorah (aliyah)', 'Blessings on Torah Reading': 'Birchos HaTorah (aliyah)', 'Haftarah': 'Haftarah brachos',
+  'Haftarah Blessings': 'Haftarah brachos', 'For an Oleh': 'Mi Shebeirach for an oleh', 'Prayer for Oleh': 'Mi Shebeirach for an oleh', 'For Sickness (includes man and woman)': 'Mi Shebeirach for a choleh',
+  'Prayer for Sick': 'Mi Shebeirach for a choleh', 'Birth of a Son': 'Mi Shebeirach for a baby boy', 'Birth of Daughter': 'Mi Shebeirach for a baby girl', 'Prayer for Mother after Chilbirth': 'Mi Shebeirach after a birth',
+  'Zeved HaBat': 'Zeved HaBas (baby girl)', 'Bar Mitzvah': 'Mi Shebeirach for a bar mitzvah', 'Bar Mitzva': 'Baruch Shepetarani', 'Bat Mitzvah': 'Mi Shebeirach for a bas mitzvah', 'Mi Sheberach': 'Mi Shebeirach',
+  'BaHaB Blessing': 'Mi Shebeirach for BaHaB', 'Shabbat Chatan': 'Shabbos Chosson', 'Prayer of the State of Israel': 'Tefillah for the State of Israel', 'Prayer for Israeli Soldiers': 'Mi Shebeirach for soldiers',
+  'Prayer for Those Being Held in Captivity': 'Mi Shebeirach for captives', 'Birkat Hachodesh': 'Birkas HaChodesh', 'Birkat HaChodesh': 'Birkas HaChodesh', 'Blessing of New Month': 'Birkas HaChodesh',
+  'Announcement of Fast': 'Announcing a fast', 'Prayer for Deceased': 'Kel Malei Rachamim', 'Returning Sefer to Aron': 'Yehalelu', 'Returning Sefer Torah': 'Putting back the Torah', 'LeDavid Mizmor': "L'Dovid Mizmor",
+  'Uvenucho Yomar': "Uv'Nucho Yomar", "Va'ani Tefillati": "Va'Ani Sefilasi",
+  // End of davening
+  "Lamenatze'ach": 'Lamnatzeach (20)', 'Uva Letzion': "Uva L'Tzion", 'Uva LeSion': "Uva L'Tzion", "Ashrei Uva L'Tziyon": 'Ashrei', 'Beit Yaakov': 'Beis Yaakov', 'Alenu': 'Aleinu', 'Song of the Day': 'Shir Shel Yom',
+  'LeDavid': "L'Dovid Hashem Ori", "L'David Hashem": "L'Dovid Hashem Ori", 'Ein Kelohenu': 'Ein Kelokeinu', 'Ein Keloheinu': 'Ein Kelokeinu', 'Kaveh': 'Ein Kelokeinu', 'Six Remembrances': 'Six Zechiros',
+  'Six Rememberances': 'Six Zechiros', 'Ten Remembrances': 'Ten Zechiros', 'Ten Commandments': 'Aseres HaDibros', 'Thirteen Principles': '13 Ikkarim (Ani Maamin)', 'Thirteen Principles of Faith': '13 Ikkarim (Ani Maamin)',
+  'Chapter of Fear of God': 'Parshas HaYirah', 'Chapter of Repentance': 'Parshas HaTeshuvah', 'Chapter of Manna': 'Parshas HaMan', 'Supplications After Prayers': 'Bakashos after davening', 'Chapter of Song': 'Perek Shirah',
+  'Torah Reading for Fast Day': 'Krias HaTorah on a fast', 'Motzaei Shabbat': 'Chatzi Kaddish', 'Weekday Arvit/Barchu': 'Before Maariv', 'Shabbat Arvit/Barchu': 'Before Maariv', 'Viyehi Noam': 'Vihi Noam', 'Veyiten Lekha': "V'Yiten L'Cha", 'Veyiten Lecha': "V'Yiten L'Cha", 'Sefirat HaOmer': 'Sefiras HaOmer',
+  'Counting of the Omer': 'Sefiras HaOmer', 'Birkat HaLevana': 'Kiddush Levana', 'Kiddush Levanah': 'Kiddush Levana', 'Blessing of the Moon': 'Kiddush Levana', "Keri'at Shema al Hamita": 'Krias Shema al HaMitah',
+  'Bedtime Shema': 'Krias Shema al HaMitah', 'LeShem Yichud': "L'Shem Yichud", 'Tzidkatkhah Tzedek': "Tzidkas'cha Tzedek", "Mizmor Shir L'Yom HaShabbat": 'Shir Shel Yom: Shabbos', 'Shir HaKavod': 'Anim Zemiros (Shir HaKavod)',
+  // Shabbos
+  'Shabbat Candle Lighting': 'Lighting candles', 'Song of Songs': 'Shir HaShirim', 'Mincha': 'Before Mincha', 'Kabbalat Shabbat': 'Kabbalas Shabbos', 'Lekha Dodi': 'Lecha Dodi', 'Shabbat Eve Maariv': 'Kegavna',
+  'Blessing the Children': 'Bentching the children', 'Blessing of Children': 'Bentching the children', 'Shalom Alekhem': 'Shalom Aleichem', 'Eshet Chayil': 'Eishes Chayil', 'Eishet Chayil': 'Eishes Chayil', 'Eshet Hayil': 'Eishes Chayil',
+  'Atkinu Seudata': 'Askinu Seudasa', 'Atkenu Seudata': 'Askinu Seudasa', 'Atkinu': 'Askinu Seudasa', 'Shabbat Eve Kiddush': 'Kiddush', 'Shabbat Day Kiddush': 'Kiddush', 'Kiddusha Rabba': 'Kiddush', 'Zemirot': 'Zemiros',
+  'Songs for Shabbat': 'Zemiros', 'First Meal': 'First seudah', 'Second Meal': 'Second seudah', 'Third Meal': 'Seudah Shelishis', 'Fourth Meal': 'Melaveh Malkah', 'Daytime Meal': 'Before Kiddush', 'Seder Tikunei Shabbat': 'Tikunei Shabbos',
+  'Pirkei Avot': 'Pirkei Avos', 'Mizmor LeDavid': "Mizmor L'Dovid (23)", 'Havdala': 'Havdalah', 'Hamavdil': 'HaMavdil', 'Melava Malka Zemirot': 'Zemiros for Melaveh Malkah', 'Motzei Shabbat Songs': 'Zemiros for Motzei Shabbos',
+  'Motzaei Shabbat Prayers': "V'Yiten L'Cha", 'Yom Shabbaton': 'Yom Shabbason',
+  // Yom Tov, special days, fasts
+  'Rosh Hodesh': 'Order of Rosh Chodesh', 'Yom Tov Eve Kiddush': 'Kiddush for Yom Tov night', 'Yom Tov Daytime Kiddush': 'Kiddush for Yom Tov day', 'Kaddish Before Maariv Amidah': 'Kaddish before Maariv',
+  'Maariv, Shacharit & Mincha Amidah': 'Shemoneh Esrei of Yom Tov', 'Yom Tov Musaf Amidah': 'Musaf of Yom Tov', 'Prayers for Three Festivals': 'Order of Yom Tov davening', 'Prayer for Dew': 'Tefillas Tal', 'Prayer for Rain': 'Tefillas Geshem',
+  "The'Nasi' Readings": 'The Nasi (Nissan)', 'Learning of the Day': 'The Nasi (Nissan)', 'Search for Hametz': 'Bedikas Chametz', 'Burning Hametz': 'Biur Chametz', 'Pesach Offering': 'Korban Pesach',
+  'Letter of Rav Shimshon of Ostropol': "Letter of R' Shimshon of Ostropol", 'Torah Reading for Chol Hamoed Pesach': 'Leining for Chol HaMoed Pesach', 'Song for Passover': 'Mizmor for Pesach', 'Blessing of the Trees': 'Birkas HaIlanos',
+  'Kadesh': 'Kadeish', 'Urchatz': "U'Rchatz", 'Rochtzoh': 'Rachtzah', 'Motzi, Matzah': 'Motzi Matzah', 'Shavuot': 'Akdamus', 'Song for Shavuot': 'Mizmor for Shavuos', 'Song for Sukkot': 'Mizmor for Sukkos',
+  'Song for Shemini Atzeret': 'Mizmor for Shemini Atzeres', 'Entering the Sukkah': 'Going into the sukkah', 'Prayer Upon Entering Sukkah': 'Going into the sukkah', 'Leaving the Sukkah': 'Leaving the sukkah', 'Blessing on Lulav': 'Lulav',
+  'Shaking Lulav': 'Lulav', 'Torah Reading for Chol Hamoed Sukkot': 'Leining for Chol HaMoed Sukkos', 'Order of Hoshanot': 'Order of Hoshanos', 'First Day of Sukkot': 'Hoshanos: day 1', 'Second Day of Sukkot': 'Hoshanos: day 2',
+  'Third Day of Sukkot': 'Hoshanos: day 3', 'Fourth Day of Sukkot': 'Hoshanos: day 4', 'Fifth Day of Sukkot': 'Hoshanos: day 5', 'Sixth Day of Sukkot': 'Hoshanos: day 6', "Hosha'ana Rabba": 'Hoshana Rabbah', 'Hoshana Rabba': 'Hoshana Rabbah',
+  'First Day & Chol HaMoed': 'Hoshanos: day 1 & Chol HaMoed', 'Sabbath': 'Hoshanos: Shabbos', 'For Shabbat Chol Hamoed': 'Hoshanos: Shabbos', 'Hakafot': 'Hakafos', 'Evening Torah Reading': 'Leining at night', 'Blessings on Chanukah Candles': 'Lighting the menorah',
+  'Menorah Lighting': 'Lighting the menorah', 'Chanukah/Torah Reading': 'Leining for Chanukah', 'Hanukkah/Shacharit': 'Leining for Chanukah', 'Purim/Torah Reading': 'Leining for Purim', 'Shabbat Mussaf/Amida': 'Before Musaf', 'Hanerot Hallalu': 'HaNeiros Halalu', 'Song for Shabbat Chanuka': 'Zemer for Shabbos Chanukah', 'Megillah Reading': 'Megillas Esther', 'Order of Purim Day': 'Order of Purim day', 'Purim Day': 'Leining for Purim',
+  'Shabbat Zachor': 'Shabbos Zachor', 'Parashat Sekalim': 'Parshas Shekalim', 'Parashat Zachor': 'Parshas Zachor', 'Parashat Parah': 'Parshas Parah', 'Parashat HaChodesh': 'Parshas HaChodesh', 'Musaf for Hachodesh': 'Musaf for HaChodesh',
+  'Shabbat HaGadol': 'Shabbos HaGadol', 'Haggadah for Shabbat Hagadol': 'Haggadah for Shabbos HaGadol', 'Fast of Gedalia': 'Tzom Gedaliah', 'Fast of Gedalya': 'Tzom Gedaliah', 'Ten of Tevet': "Asarah B'Teves", 'Tenth of Tevet': "Asarah B'Teves",
+  "Selichot for Asara B'Tevet": "Asarah B'Teves", 'Fast of Esther': 'Taanis Esther', 'Selichot for Taanit Esther': 'Taanis Esther', 'Seventeen of Tamuz': "Shivah Asar B'Tammuz", 'Seventeenth of Tammuz': "Shivah Asar B'Tammuz",
+  'Selichot for 17 Tamuz': "Shivah Asar B'Tammuz", 'Selichot for BaHaB': 'BaHaB', 'Selichot for First Monday': 'BaHaB: first Monday', 'Selichot for Thursday': 'BaHaB: Thursday', 'Selichot for Concluding Monday': 'BaHaB: last Monday',
+  'Selichot for 20 Sivan': '20 Sivan', 'El Maleh Prayer': 'Kel Malei Rachamim (20 Sivan)', "Selichot for Childrens' Illness": "Selichos for children's illness", 'Fast Day Torah Reading': 'Leining for a fast',
+  'Torah Reading for Fast Days': 'Leining for a fast', 'Fast Day Mincha Haftara': 'Haftarah for Mincha of a fast', 'Torah Reading for Rosh Chodesh': 'Leining for Rosh Chodesh',
+  // Brachos and everything else
+  'Birkat HaMazon': 'Birkas HaMazon', 'Birchat HaMazon': 'Birkas HaMazon', 'Post Meal Blessing': 'Mayim Acharonim', 'Brit Milah': 'Birkas HaMazon at a bris', 'Blessing on Foods': 'HaMotzi', 'Barachot Rishonot': 'Brachos before food',
+  'Mealtime Blessings': 'Netilas Yadayim & HaMotzi', 'Al Hamichyah': 'Al HaMichyah', 'Al Hamihya': 'Al HaMichyah', "Me'ein Shalosh": 'Al HaMichyah', 'Borei Nefashot': 'Borei Nefashos', "Ha'etz": 'HaEitz', "Ha'adamah": 'HaAdamah',
+  'Blessings on Enjoyments': 'Brachos before food', 'Blessings on Sights Sounds and Smells': 'Brachos on smells, sights & sounds', 'Fragrant Spices': 'Besamim', 'Fragrant Herbs': 'Smelling herbs', 'Fragrant Shrubs': 'Smelling trees & shrubs',
+  'Fragrant Fruit': 'Smelling fruit', 'Fragrant Oils': 'Smelling oil', 'Lightning & Thunder': 'Lightning & thunder', 'Blessings on Lighting and Thunder': 'Lightning & thunder', 'Seeing Rainbow': 'Rainbow', 'Seeing Ocean': 'The ocean',
+  'Blossoming Fruit Tree': 'Birkas HaIlanos', 'Various Blessings of Praise': 'More brachos of praise', 'Birkhot Hamitzvot': 'Birchos HaMitzvos', 'Immersing Utensils': 'Tevilas Keilim', 'Tevillat Kelim': 'Tevilas Keilim', 'Mezuza': 'Mezuzah',
+  'Separating Challah': 'Hafrashas Challah', 'Separating Hallah': 'Hafrashas Challah', 'Separating Terumot & Maasrot': 'Terumos & Maasros', 'Separating Tithes': 'Terumos & Maasros', 'Building a Fence': 'Maakeh (fence on a roof)',
+  'Tefillat HaDerech': 'Tefillas HaDerech', "Traveler's Prayer": 'Tefillas HaDerech', "Air Traveler's Prayer": 'Tefillas HaDerech for flying', 'Marriage Blessings': 'Chuppah', 'Marriage': 'Chuppah', 'Sheva Berachot': 'Sheva Brachos',
+  'Circumcision': 'Bris Milah', 'Brit Mila': 'Bris Milah', 'Geula LeBrit Milah': 'Yom LaYabashah', 'Redeeming Firstborn': 'Pidyon HaBen', 'Redeeming the First Born': 'Pidyon HaBen', 'Half Kaddish': 'Chatzi Kaddish',
+  "Mourner's Kaddish": 'Kaddish Yasom', 'Kaddish DeRabbanan': "Kaddish D'Rabbanan", 'Kaddish Derabbanan': "Kaddish D'Rabbanan", "Kaddish d'Rabbanan": "Kaddish D'Rabbanan", 'Kaddish achar HaKevura': 'Kaddish after a levayah',
+  'Kaddish achar Hashlamat Meschet': 'Kaddish after a siyum', 'Asher Yatzar Etchem Badin': 'Asher Yatzar Eschem (cemetery)', 'Havinenu': 'Havineinu', 'Prayer for Taking Medicine': 'Before taking medicine', 'Priestly Blessing': 'Birkas Kohanim',
+  'Formula Against Evil Eye': 'For ayin hara', 'Letter of Ramban': 'Iggeres HaRamban', 'Prayer of the Shelah': 'Tefillas HaShelah', 'Parashat Haman Reading for Tuesday Beshalach': 'Parshas HaMan', 'Prayer for Livelihood': 'Tefillah for parnassah',
+  'Awesome Prayer of Rabbeinu Tam': 'Tefillah of Rabbeinu Tam',
 };
+/** path in the file → its name; a key that means different things in different places is listed with its parent ("Chanukah/Torah Reading"). */
+const niceSiddurName = path => { const key = path[path.length - 1] || 'Tefillah'; return SIDDUR_NAME_MAP[path.slice(-2).join('/')] || SIDDUR_NAME_MAP[key] || key; };
 
-function niceSiddurName(key) {
-  return SIDDUR_NAME_MAP[key] || key;
+/** How known tefillos begin → their name. Letters only, Hashem's name written ה. [pattern, name, the part it opens, the mark it must come after] */
+const SIDDUR_MARKS = {
+  morning: [
+    [/^פתח אליהו/, 'Pasach Eliyahu'], [/^אלהי נשמה/, 'Elokai Neshamah'], [/^מה טבו/, 'Mah Tovu'], [/^אדון עולם/, 'Adon Olam'], [/^יגדל אלהים/, 'Yigdal'], [/^ויהי אחר הדברים/, 'Akeidas Yitzchak'],
+    [/^לעולם יהא אדם/, "L'Olam Yehei Adam"], [/^אתה הוא ה אלהינו שהקטירו/, 'Ketores'], [/^איזהו מקומן/, 'Eizehu Mekoman'], [/^רבי ישמעאל אומר/, 'Rabbi Yishmael'],
+  ],
+  zimra: [
+    [/^הודו לה קראו/, 'Hodu'], [/^מזמור שיר חנכת/, 'Mizmor Shir Chanukas HaBayis'], [/^למנצח מזמור לדוד השמים/, 'Lamnatzeach (19)'], [/^רננו צדיקים/, 'Ranenu Tzaddikim (33)'], [/^לדוד בשנותו/, "L'Dovid B'Shanoso (34)"],
+    [/^תפלה למשה/, "Tefillah L'Moshe (90)"], [/^ישב בסתר/, "Yosheiv B'Seser (91)"], [/^מזמור שירו לה/, 'Mizmor Shiru (98)'], [/^הללויה הללו את שם ה/, 'Hallelukah (135)'], [/^הודו לה כי טוב/, 'Hodu (136)'],
+    [/^האדרת והאמונה/, "HaAderes V'HaEmunah"], [/^ברוך שאמר/, "Baruch She'amar"], [/^מזמור לתודה/, "Mizmor L'Sodah"], [/^מזמור שיר ליום השבת/, 'Mizmor Shir (92)'], [/^ה מלך גאות/, 'Hashem Malach (93)'],
+    [/^יהי כבוד/, 'Yehi Chevod'], [/^(אשרי יושבי|תהלה לדוד)/, 'Ashrei'], [/^הללויה הללי נפשי/, 'Hallelukah (146)'], [/^הללויה כי טוב/, 'Hallelukah (147)'], [/^הללויה הללו את ה מן/, 'Hallelukah (148)'],
+    [/^הללויה שירו/, 'Hallelukah (149)'], [/^הללויה הללו אל/, 'Hallelukah (150)'], [/^ברוך ה לעולם אמן/, "Baruch Hashem L'Olam"], [/^ויברך דוי?ד/, 'Vayevarech David'], [/^(ויושע ה|אז ישיר)/, 'Az Yashir'],
+    [/^נשמת/, 'Nishmas'], [/^שוכן עד/, 'Shochen Ad'], [/^ישתבח/, 'Yishtabach'], [/^(שיר המעלות )?ממעמקים/, 'Shir HaMaalos Mimaamakim'], [/^ברכו את ה/, 'Barchu', 'Krias Shema'],
+  ],
+  shema: [
+    [/^והוא רחום/, "V'Hu Rachum"], [/^ברכו את ה/, 'Barchu'], [/^ברוך אתה ה אלהינו מלך העולם יוצר/, 'Yotzer Or'], [/^הכל יודוך/, 'HaKol Yoducha'], [/^אל אדון/, 'Kel Adon'],
+    [/^ברוך אתה ה אלהינו מלך העולם אשר (בדברו|כלה)/, 'HaMaariv Aravim'], [/^אהבה רבה/, 'Ahavah Rabbah'], [/^אהבת עולם/, 'Ahavas Olam'], [/^(אל מלך נאמן|שמע ישראל)/, 'Shema'],
+    [/^(אמת )?ו?יציב/, "Emes V'Yatziv"], [/^עזרת אבותינו/, 'Ezras Avoseinu'], [/^(אמת )?ו?אמונה/, "Emes V'Emunah"], [/^השכיבנו/, 'Hashkiveinu'], [/^ברוך ה לעולם אמן/, "Baruch Hashem L'Olam"], [/^ושמרו בני/, "V'Shamru"],
+  ],
+  amidah: [
+    [/^(כי שם ה אקרא|אדני שפתי תפתח|ברוך אתה ה אלהינו ואלהי אבותינו)/, 'Avos'], [/^אתה גבור/, 'Gevuros'], [/^(נקדישך|נקדש את שמך|נעריצך|כתר יתנו)/, 'Kedushah'], [/^אתה קדוש/, 'Atah Kadosh'],
+    [/^אתה חונן/, 'Atah Chonen'], [/^השיבנו אבינו/, 'Hashiveinu'], [/^סלח לנו אבינו/, 'Selach Lanu'], [/^ראה (נא )?בענינו/, "Re'eh V'Onyeinu"], [/^רפאנו/, 'Refaeinu'], [/^(ברך עלינו|ברכנו ה)/, 'Barech Aleinu'],
+    [/^תקע בשופר/, "Teka B'Shofar"], [/^השיבה שופטינו/, 'Hashivah Shofteinu'], [/^(ו?למלשינים|ו?למינים)/, "V'LaMalshinim"], [/^על הצדיקים/, 'Al HaTzaddikim'], [/^(ו?לירושלים עירך|תשכון בתוך)/, "V'LiYerushalayim"],
+    [/^את צמח דוד/, 'Es Tzemach Dovid'], [/^(אב הרחמן )?שמע קולנו/, 'Shema Koleinu'], [/^אתה קדשת/, 'Atah Kidashta'], [/^ישמח משה/, 'Yismach Moshe'], [/^ת?כנת שבת/, 'Tikanta Shabbos'], [/^אתה יצרת/, 'Atah Yatzarta'],
+    [/^ראשי חדשים/, 'Roshei Chadashim'], [/^אתה אחד ושמך/, 'Atah Echad'], [/^אתה בחרתנו/, 'Atah Bechartanu'], [/^רצה ה/, 'Retzei'], [/^מודים אנחנו לך/, 'Modim'], [/^אלהינו ואלהי אבותינו ברכנו בברכה/, 'Birkas Kohanim'],
+    [/^שים שלום/, 'Sim Shalom'], [/^שלום רב/, 'Shalom Rav'], [/^(יהיו לרצון|אלהי נצו?ר)/, 'Elokai Netzor'], [/^אבינו מלכנו חטאנו/, 'Avinu Malkeinu'], [/^(ויכלו השמים|יום הששי ויכלו)/, 'Vayechulu', 'End of davening', 'Elokai Netzor'],
+    [/^צדקתך צדק/, "Tzidkas'cha Tzedek", 'End of davening'], [/^(קוה אל ה|אין כאלהינו)/, 'Ein Kelokeinu', 'End of davening'], [/^עלינו לשבח/, 'Aleinu', 'End of davening'], [/^אנעים זמירות/, 'Anim Zemiros (Shir HaKavod)', 'End of davening'],
+    [/^(אשירה ואזמרה|אז ביום השביעי)/, 'Shir HaYichud', 'End of davening'], [/^אדון עולם/, 'Adon Olam', 'End of davening'],
+    [/^היום יום שבת/, 'Shir Shel Yom: Shabbos', 'End of davening'], [/^ברכי נפשי את/, 'Barchi Nafshi', 'End of davening'], [/^שיר המעלות אל ה/, 'Shir HaMaalos (120–134)', 'End of davening'],
+    [/^לדוד ה אורי/, "L'Dovid Hashem Ori", 'End of davening'],
+  ],
+  general: [
+    [/^(אלהינו ואלהי אבותינו תב[או]|אנא ה אלהינו ואלהי אבותינו)/, 'Vidui'], [/^אל ארך אפים אתה/, '13 Middos'], [/^(ויאמר דוד אל גד|לדוד אליך ה)/, 'Nefilas Apayim'], [/^והוא רחום יכפר/, "V'Hu Rachum (Mon & Thu)"],
+    [/^שומר ישראל/, 'Shomer Yisrael'], [/^אבינו מלכנו חטאנו/, 'Avinu Malkeinu'], [/^אל ארך אפים (?!אתה)/, 'Kel Erech Apayim'], [/^אין כמוך באלהים/, 'Ein Kamocha'], [/^אתה הראת/, 'Atah Hareisa'], [/^ויהי בנסע/, "Vayehi Binso'a"],
+    [/^בריך שמה/, 'Brich Shmei'], [/^וזאת התורה/, "V'Zos HaTorah"], [/^יהללו את שם/, 'Yehalelu'], [/^לדוד מזמור/, "L'Dovid Mizmor"], [/^ובנחה יאמר/, "Uv'Nucho Yomar"], [/^יקום פורקן/, 'Yekum Purkan'], [/^אב הרחמים שוכן/, 'Av HaRachamim'],
+    [/^(אשרי יושבי|תהלה לדוד)/, 'Ashrei'], [/^למנצח מזמור לדוד יענך/, 'Lamnatzeach (20)'], [/^ובא לציון/, "Uva L'Tzion"], [/^עלינו לשבח/, 'Aleinu', 'End of davening'], [/^לדוד ה אורי/, "L'Dovid Hashem Ori"],
+    [/^(קוה אל ה|אין כאלהינו)/, 'Ein Kelokeinu'], [/^(אתה הוא ה אלהינו שהקטירו|פטום הקטו?רת)/, 'Pitum HaKetores'], [/^אדון עולם/, 'Adon Olam'], [/^יגדל אלהים/, 'Yigdal'], [/^איזהו מקומן/, 'Eizehu Mekoman'],
+    [/^לכו נרננה/, 'Lechu Neranena (95)'], [/^שירו לה שיר חדש/, 'Shiru LaHashem (96)'], [/^ה מלך תגל/, 'Hashem Malach (97)'], [/^מזמור שירו/, 'Mizmor Shiru (98)'], [/^ה מלך ירגזו/, 'Hashem Malach (99)'],
+    [/^מזמור לדוד הבו/, "Mizmor L'Dovid (29)"], [/^אנא בכח/, "Ana B'Koach"], [/^(לכה דודי|שמור וזכור)/, 'Lecha Dodi'], [/^מזמור שיר ליום השבת/, 'Mizmor Shir (92)'], [/^ה מלך גאות/, 'Hashem Malach (93)'],
+    [/^(כל ישראל יש להם|במה מדליקין)/, 'Bameh Madlikin'], [/^כגונא/, 'Kegavna'], [/^ידיד נפש/, 'Yedid Nefesh'], [/^פתח אליהו/, 'Pasach Eliyahu'], [/^הודו לה כי טוב/, 'Hodu (107)'],
+    [/^שלום עליכם/, 'Shalom Aleichem'], [/^רבון כל העולמים/, 'Ribon Kol HaOlamim'], [/^אשת חיל/, 'Eishes Chayil'], [/^ויכלו השמים/, 'Vayechulu'], [/^ויתן לך/, "V'Yiten L'Cha"], [/^ויהי נעם/, 'Vihi Noam'],
+  ],
+  zemiros: [
+    [/^כל מקדש שביעי/, "Kol Mekadesh Shevi'i"], [/^מנוחה ושמחה/, "Menuchah V'Simchah"], [/^מה ידידות/, 'Mah Yedidus'], [/^יום זה לישראל/, "Yom Zeh L'Yisrael"], [/^יה רבון/, 'Kah Ribon'], [/^צמאה נפשי/, 'Tzamah Nafshi'],
+    [/^צור משלו/, 'Tzur Mishelo'], [/^יה אכסף/, 'Kah Echsof'], [/^יעידון יגידון/, "Ya'idun Yagidun"], [/^אודה לאל/, 'Odeh LaKel'], [/^בר יוחאי/, 'Bar Yochai'], [/^כי אשמרה/, 'Ki Eshmerah Shabbos'], [/^דרור יקרא/, 'Dror Yikra'],
+    [/^יום שבתון אין/, 'Yom Shabbason'], [/^ברוך אל עליון/, 'Baruch Kel Elyon'], [/^יום זה מכבד/, 'Yom Zeh Mechubad'], [/^שמרו שבתותי/, 'Shimru Shabsosai'], [/^ברוך (אדני|ה) יום יום/, 'Baruch Hashem Yom Yom'],
+    [/^אשיר לאל/, 'Ashir LaKel'], [/^אל מאו?ד נעלה/, "Kel Me'od Na'alah"], [/^נגילה הללויה/, 'Nagilah Hallelukah'], [/^עזרני אל/, 'Azreini Kel'], [/^אל מסתתר/, 'Kel Mistater'], [/^בני היכלא/, 'Bnei Heichala'],
+    [/^מזמור לדוד ה רעי/, "Mizmor L'Dovid (23)"], [/^ידיד נפש/, 'Yedid Nefesh'], [/^המבדיל/, 'HaMavdil'], [/^אליהו הנביא/, 'Eliyahu HaNavi'], [/^אזמר בשבחין/, 'Azamer Bishvachin'], [/^אסדר לסעודתא/, "Asader L'Seudasa"],
+  ],
+  hallel: [
+    [/^ברוך אתה ה אלהינו מלך העולם אשר קדשנו/, 'Bracha before Hallel'], [/^הללויה הללו עבדי/, 'Hallelukah (113)'], [/^בצאת ישראל/, "B'Tzeis Yisrael (114)"], [/^לא לנו/, 'Lo Lanu (115)'], [/^אהבתי/, 'Ahavti (116)'],
+    [/^הללו את ה כל גוים/, 'Hallelu (117)'], [/^הודו לה כי טוב/, 'Hodu (118)'], [/^יהללוך/, 'Yehalelucha (bracha after)'],
+  ],
+  bentching: [
+    [/^על נהרות/, 'Al Naharos Bavel'], [/^שיר המעלות בשוב/, 'Shir HaMaalos'], [/^(רבותי|הב לן)/, 'Zimun'], [/^ברוך אתה ה אלהינו מלך העולם (הזן|האל הזן)/, 'HaZan Es HaKol'], [/^נודה לך/, 'Nodeh Lecha'], [/^ו?על הנסים/, 'Al HaNissim'],
+    [/^ו?על הכל/, "V'Al HaKol"], [/^רחם/, 'Racheim'], [/^רצה והחליצנו/, "Retzei V'Hachalitzeinu"], [/^אלהינו ואלהי אבותינו יעלה/, "Ya'aleh V'Yavo"], [/^(ובנה|ותבנה) ירושלים/, "U'Vnei Yerushalayim"],
+    [/^ברוך אתה ה אלהינו מלך העולם (לעד )?האל אבינו/, "HaTov V'HaMeitiv"], [/^הרחמן/, 'HaRachaman'],
+  ],
+  maggid: [
+    [/^הא לחמא/, 'Maggid: Ha Lachma Anya'], [/^מה נשתנה/, 'Mah Nishtanah'], [/^עבדים היינו/, 'Avadim Hayinu'], [/^ברוך המקום/, 'The four sons'], [/^מתחלה עובדי/, 'Mitchilah'], [/^והיא שעמדה/, "V'Hi She'amdah"], [/^צא ולמד/, "Tzei U'Lmad"],
+    [/^אלו עשר מכות/, 'The ten makkos'], [/^כמה מעלות/, 'Dayeinu'], [/^רבן גמליאל/, 'Rabban Gamliel: Pesach, Matzah, Maror'], [/^בכל דור ודור/, "B'Chol Dor VaDor"], [/^לפיכך/, "L'Fichach"],
+  ],
+  yom: [['ראשון|אחד', 'Sunday'], ['שני', 'Monday'], ['שלישי', 'Tuesday'], ['רביעי', 'Wednesday'], ['חמישי', 'Thursday'], ['ה?שש?י', 'Friday'], ['שבת', 'Shabbos']].map(([he, en]) => [new RegExp('^היום יום (' + he + ') '), 'Shir Shel Yom: ' + en])
+    .concat([[/^(שיר מזמור לאסף|למנצח לבני קרח|מזמור שיר חנכת)/, 'Mizmorim for special days', '', 'Shir Shel Yom: Friday']]),
+  // Looked for in the headings and instructions, not in the davening
+  headings: [
+    [/^קידוש לילי ראש השנה/, 'Rosh Hashanah night: Kiddush & Simanim', 'Erev Yom Tov & Kiddush'], [/^סדר שבעה אושפיזין/, 'Ushpizin', 'Erev Yom Tov & Kiddush'], [/^קידוש לליל שלש/, 'Kiddush for Yom Tov night', 'Erev Yom Tov & Kiddush'],
+    [/^זוהר לסעודת סוכה/, 'Zohar for Sukkos', 'Erev Yom Tov & Kiddush'], [/^זוהר לסעודת שמי/, 'Zohar for Shemini Atzeres', 'Erev Yom Tov & Kiddush'], [/^זוהר לסעודת שבועות/, 'Zohar for Shavuos', 'Erev Yom Tov & Kiddush'],
+    [/^קידוש היום לראש השנה/, 'Kiddush for Yom Tov day', 'Erev Yom Tov & Kiddush'], [/^שירי סוכות/, 'Songs for Sukkos', 'Erev Yom Tov & Kiddush'],
+  ],
+  perek: ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שש?י'].map((x, i) => [new RegExp('^פרק ' + x + '$'), 'Pirkei Avos: perek ' + (i + 1)]),
+  parsha: [[/^פרשת /, 'Leining']],
+};
+const PARSHIYOS = ("Bereishis,Noach,Lech Lecha,Vayeira,Chayei Sarah,Toldos,Vayeitzei,Vayishlach,Vayeishev,Mikeitz,Vayigash,Vayechi,Shemos,Va'eira,Bo,Beshalach,Yisro,Mishpatim,Terumah,Tetzaveh,Ki Sisa,Vayakhel,Pekudei,"
+  + "Vayikra,Tzav,Shemini,Tazria,Metzora,Acharei Mos,Kedoshim,Emor,Behar,Bechukosai,Bamidbar,Naso,Beha'aloscha,Shelach,Korach,Chukas,Balak,Pinchas,Matos,Masei,Devarim,Va'eschanan,Eikev,Re'eh,Shoftim,Ki Seitzei,Ki Savo,Nitzavim,Vayeilech,Haazinu,V'Zos HaBerachah").split(',');
+/** The aliyos of the 54 parshiyos: parshiyos split by |, aliyos by a space ("2:4-19" = 2:4 to 2:19). From Sefaria's
+ *  index, checked against texts/01_Tanakh: every pasuk of the Chumash is in exactly one aliyah. */
+const ALIYOS = {
+  Genesis: '1:1-2:3 2:4-19 2:20-3:21 3:22-4:18 4:19-22 4:23-5:24 5:25-6:8|6:9-22 7:1-16 7:17-8:14 8:15-9:7 9:8-17 9:18-10:32 11:1-32|12:1-13 12:14-13:4 13:5-18 14:1-20 14:21-15:6 15:7-17:6 17:7-27|18:1-14 18:15-33 19:1-20 19:21-21:4 21:5-21 21:22-34 22:1-24|23:1-16 23:17-24:9 24:10-26 24:27-52 24:53-67 25:1-11 25:12-18|25:19-26:5 26:6-12 26:13-22 26:23-29 26:30-27:27 27:28-28:4 28:5-9|28:10-22 29:1-17 29:18-30:13 30:14-27 30:28-31:16 31:17-42 31:43-32:3|32:4-13 32:14-30 32:31-33:5 33:6-20 34:1-35:11 35:12-36:19 36:20-43|37:1-11 37:12-22 37:23-36 38:1-30 39:1-6 39:7-23 40:1-23|41:1-14 41:15-38 41:39-52 41:53-42:18 42:19-43:15 43:16-29 43:30-44:17|44:18-30 44:31-45:7 45:8-18 45:19-27 45:28-46:27 46:28-47:10 47:11-27|47:28-48:9 48:10-16 48:17-22 49:1-18 49:19-26 49:27-50:20 50:21-26',
+  Exodus: '1:1-17 1:18-2:10 2:11-25 3:1-15 3:16-4:17 4:18-31 5:1-6:1|6:2-13 6:14-28 6:29-7:7 7:8-8:6 8:7-18 8:19-9:16 9:17-35|10:1-11 10:12-23 10:24-11:3 11:4-12:20 12:21-28 12:29-51 13:1-16|13:17-14:8 14:9-14 14:15-25 14:26-15:26 15:27-16:10 16:11-36 17:1-16|18:1-12 18:13-23 18:24-27 19:1-6 19:7-19 19:20-20:14 20:15-23|21:1-19 21:20-22:3 22:4-26 22:27-23:5 23:6-19 23:20-25 23:26-24:18|25:1-16 25:17-30 25:31-26:14 26:15-30 26:31-37 27:1-8 27:9-19|27:20-28:12 28:13-30 28:31-43 29:1-18 29:19-37 29:38-46 30:1-10|30:11-31:17 31:18-33:11 33:12-16 33:17-23 34:1-9 34:10-26 34:27-35|35:1-20 35:21-29 35:30-36:7 36:8-19 36:20-37:16 37:17-29 38:1-20|38:21-39:1 39:2-21 39:22-32 39:33-43 40:1-16 40:17-27 40:28-38',
+  Leviticus: '1:1-13 1:14-2:6 2:7-16 3:1-17 4:1-26 4:27-5:10 5:11-26|6:1-11 6:12-7:10 7:11-38 8:1-13 8:14-21 8:22-29 8:30-36|9:1-16 9:17-23 9:24-10:11 10:12-15 10:16-20 11:1-32 11:33-47|12:1-13:5 13:6-17 13:18-23 13:24-28 13:29-39 13:40-54 13:55-59|14:1-12 14:13-20 14:21-32 14:33-53 14:54-15:15 15:16-28 15:29-33|16:1-17 16:18-24 16:25-34 17:1-7 17:8-18:5 18:6-21 18:22-30|19:1-14 19:15-22 19:23-32 19:33-37 20:1-7 20:8-22 20:23-27|21:1-15 21:16-22:16 22:17-33 23:1-22 23:23-32 23:33-44 24:1-23|25:1-13 25:14-18 25:19-24 25:25-28 25:29-38 25:39-46 25:47-26:2|26:3-5 26:6-9 26:10-46 27:1-15 27:16-21 27:22-28 27:29-34',
+  Numbers: '1:1-19 1:20-54 2:1-34 3:1-13 3:14-39 3:40-51 4:1-20|4:21-37 4:38-49 5:1-10 5:11-6:27 7:1-41 7:42-71 7:72-89|8:1-14 8:15-26 9:1-14 9:15-10:10 10:11-34 10:35-11:29 11:30-12:16|13:1-20 13:21-14:7 14:8-25 14:26-15:7 15:8-16 15:17-26 15:27-41|16:1-13 16:14-19 16:20-17:8 17:9-15 17:16-24 17:25-18:20 18:21-32|19:1-17 19:18-20:6 20:7-13 20:14-21 20:22-21:9 21:10-20 21:21-22:1|22:2-12 22:13-20 22:21-38 22:39-23:12 23:13-26 23:27-24:13 24:14-25:9|25:10-26:4 26:5-51 26:52-27:5 27:6-23 28:1-15 28:16-29:11 29:12-30:1|30:2-17 31:1-12 31:13-24 31:25-41 31:42-54 32:1-19 32:20-42|33:1-10 33:11-49 33:50-34:15 34:16-29 35:1-8 35:9-34 36:1-13',
+  Deuteronomy: '1:1-10 1:11-21 1:22-38 1:39-2:1 2:2-30 2:31-3:14 3:15-22|3:23-4:4 4:5-40 4:41-49 5:1-18 5:19-6:3 6:4-25 7:1-11|7:12-8:10 8:11-9:3 9:4-29 10:1-11 10:12-11:9 11:10-21 11:22-25|11:26-12:10 12:11-28 12:29-13:19 14:1-21 14:22-29 15:1-18 15:19-16:17|16:18-17:13 17:14-20 18:1-5 18:6-13 18:14-19:13 19:14-20:9 20:10-21:9|21:10-21 21:22-22:7 22:8-23:7 23:8-24 23:25-24:4 24:5-13 24:14-25:19|26:1-11 26:12-15 26:16-19 27:1-10 27:11-28:6 28:7-69 29:1-8|29:9-11 29:12-14 29:15-28 30:1-6 30:7-10 30:11-14 30:15-20|31:1-3 31:4-6 31:7-9 31:10-13 31:14-19 31:20-24 31:25-30|32:1-6 32:7-12 32:13-18 32:19-28 32:29-39 32:40-43 32:44-52|33:1-7 33:8-12 33:13-17 33:18-21 33:22-26 33:27-29 34:1-12',
+};
+const ALIYAH_NAMES = ['Rishon', 'Sheni', 'Shlishi', "Revi'i", 'Chamishi', 'Shishi', "Shevi'i"];
+/** [{ name, book, al: [['1:1', '2:3'], … 7] }], in the order of PARSHIYOS. */
+const PARSHA_LIST = Object.entries(ALIYOS).flatMap(([book, s]) => s.split('|').map(p => ({ book, al: p.split(' ').map(r => {
+  const [from, to] = r.split('-');
+  return [from, to.includes(':') ? to : from.split(':')[0] + ':' + to];
+}) }))).map((p, i) => ({ name: PARSHIYOS[i], ...p }));
+/** The openings to look for in a piece, by its place. None on fasts, special Shabbosos and most brachos: there a known opening is a quote. */
+function siddurMarksFor([, day, svc, part], path) {
+  const M = SIDDUR_MARKS;
+  if (svc === 'Birkas HaMazon') return /Brit Milah|Foods/.test(path) ? [] : M.bentching;
+  if (svc === 'Weekly leining') return M.parsha;
+  if (part === 'Pirkei Avos') return M.perek;
+  if (part === 'Haggadah') return /Maggid$/.test(path) ? M.maggid : [];
+  if (svc === 'Hallel') return M.hallel;
+  if (/Song of the Day$/.test(path)) return M.yom;
+  if (svc === 'Rosh Chodesh' || svc === 'Yom Tov davening') return /^(Shemoneh Esrei|Musaf)$/.test(part) ? M.amidah : svc === 'Rosh Chodesh' ? M.general : [];
+  if (!/^(Weekday|Shabbos)$/.test(day) || /^(Bedtime Shema|Kiddush Levana|Tikkun Chatzos|Mishnayos)$/.test(svc) || part === 'After davening') return [];
+  if (/^Shemoneh Esrei/.test(part)) return M.amidah;
+  if (part === 'Krias Shema') return svc === 'Friday night' ? M.shema.concat(M.general) : M.shema;
+  if (part === "Pesukei D'Zimra") return M.zimra;
+  if (part === 'Korbanos' || part === 'Getting ready') return M.morning;
+  return /meal|Seudah|Motzei/.test(svc) ? M.zemiros.concat(M.general) : M.general;
 }
 
-/** Map any path → picker category (Weekday / Shabbos / Yom Tov / Other).
- *  Works across Ashkenaz / Sefard / Edot HaMizrach naming differences. */
-function siddurCategory(path) {
-  const joined = (Array.isArray(path) ? path : [path]).join(' ').toLowerCase();
-  if (/shabbat|shabbos|kabbalat|havdalah|seudah shelish|musaf le/.test(joined)) return 'Shabbos';
-  if (/festival|yom tov|holiday|rosh chodesh|sukkot|sukkos|chanukah|selichot|selichos|tal\b|geshem|shalosh regal|fast day/.test(joined)) return 'Yom Tov';
-  if (/weekday|shacharit|shacharis|minchah|mincha|maariv|arvit|upon arising|preparatory|bedtime|kiddush levanah|counting of the omer|midnight/.test(joined)) return 'Weekday';
-  return 'Other';
-}
-
-/** Collect all Hebrew text under a node into one flowing string. */
-function collectSiddurText(node) {
-  if (node == null) return '';
-  if (typeof node === 'string') return node.trim();
-  if (Array.isArray(node)) {
-    return node.map(collectSiddurText).filter(Boolean).join(' ');
+/* In these files small print is both instructions ("in the Ten Days of Teshuvah say:") and davening that is only
+ * said sometimes (זׇכְרֵנוּ לְחַיִּים). Niqqud tells them apart: instructions have none. */
+const SID_VOWEL = /[\u05B0-\u05BB\u05C7]/;
+const SID_NAME = /^[^א-ת]*[ולבמכשה]*(ה['׳]|יי|י[-‑]י)[^א-ת]*$/;   // Hashem's name as Ashkenaz prints it, without vowels
+/** One stretch of words → [kind, text]…: 'n' an instruction, 't' davening. `small`: small print; `plain`: the davening of this piece has no niqqud. */
+function siddurStretch(text, small, plain) {
+  const words = text.match(/\s*\S+\s*/g) || [];
+  const kinds = words.map(w => !/[א-ת]/.test(w) || SID_NAME.test(w.trim()) ? '' : SID_VOWEL.test(w) ? 't' : 'n');
+  const nT = kinds.filter(k => k === 't').length, nN = kinds.filter(k => k === 'n').length;
+  if (!nN) return [['t', text]];
+  if (!nT) return [[small || (!plain && (nN > 1 || /:\s*$/.test(text))) ? 'n' : 't', text]];
+  if (!small) {
+    // "חזן: …" before a line of davening
+    const m = plain ? null : text.match(/^[^:\u05B0-\u05C7]{2,40}:\s*/);
+    return m && !/אמן/.test(m[0]) && m[0].trim().split(/\s+/).length < 7 ? [['n', m[0]], ['t', text.slice(m[0].length)]] : [['t', text]];
   }
-  if (typeof node === 'object') {
-    return Object.values(node).map(collectSiddurText).filter(Boolean).join(' ');
-  }
-  return '';
+  const groups = [];   // [kind, text, words]
+  words.forEach((w, i) => {
+    const last = groups[groups.length - 1], k = kinds[i];
+    if (last && (!k || !last[0] || last[0] === k)) { last[0] = last[0] || k; last[1] += w; if (k) last[2]++; }
+    else groups.push([k, w, k ? 1 : 0]);
+  });
+  groups.forEach((g, i) => {
+    const before = groups[i - 1], after = groups[i + 1];
+    // One word without niqqud inside davening is part of it; a few words with niqqud inside an instruction are quoted by it
+    if (g[0] === 'n' && g[2] < 2 && before && after && !/:\s*$/.test(g[1])) g[0] = 't';
+    else if (g[0] === 't' && g[2] < 4 && before && before[0] === 'n' && !/:\s*$/.test(before[1]) && ((after && before[2] > 1) || nT * 4 <= nN || /לצרף|מדלג/.test(before[1]))) g[0] = 'n';
+  });
+  return groups.map(g => [g[0] || 't', g[1]]);
+}
+const SID_BRACHA = /^\s*(?:<b>)?\s*(אבות|גבורות|קדושה|בינה|תשובה|סליחה|גאולה|רפואה|דין|צדיקים|עבודה|הודאה|שלום|כתר)\s*(?:<\/b>)?\s*(?=$|<small>)/;   // the names Sefard prints over the brachos of Shemoneh Esrei
+/** Sefard's Haggadah prints most of its instructions with niqqud, so they are known by their opening words (letters only). */
+const SID_HAGGADAH = new RegExp('^(?:' + [
+  'ב(?:שבת|חול) מתחילין', 'במוצאי שבת מוסיפין', 'שותה רב כוס', 'נוטלי[ןם] את הידים', 'טובלין כרפס', 'בעל הבית יבצע', 'מגלה את המצות',
+  'מסיר הקערה', 'מניח את הקערה', 'מכסה את המצות', 'יניח הכוס', 'נוהגין להטיף טפה', 'מראה ביד', 'מראה את המ(?:צות|רור)', 'מגביהים את הכוס',
+  'שותין את הכוס', 'ו?שות(?:ין|ה) בהסי?בת', 'יקח המצות', 'כל אחד מהמסבים לוקח', 'אוכלים ושותים', 'מוזגין כוס', 'בארץ ישראל אומרים',
+  'יש נוהגין בחוץ לארץ', 'בליל (?:ראשון|שני) אומרים',
+].join('|') + ')');
+/** A line of the file → its runs: 't' davening, 'n' instruction, 'h' heading, 'br' a new line. */
+function siddurRuns(raw, plain) {
+  const runs = [];
+  let depth = 0, head = false;
+  const note = /^\s*<small>/.test(raw) && SID_HAGGADAH.test(String(raw).replace(/<[^>]*>|[^א-ת ]/g, '').trim());
+  const add = (k, s) => { const last = runs[runs.length - 1]; if (last && last[0] === k) last[1] += s; else runs.push([k, s]); };
+  String(raw).replace(SID_BRACHA, '<h>$1</h>')
+    .replace(/<big>([\s\S]*?)<\/big>/g, (m, x) => x.replace(/<[^>]*>|[^א-ת]/g, '').length < 2 ? x : `<h>${x}</h>`)   // the large ע and ד of שמע ישראל are letters, not a heading
+    .split(/(<\/?(?:small|em|h)>|<br\s*\/?>)/).forEach(tok => {
+      if (tok === '<small>' || tok === '<em>') depth++;
+      else if (tok === '</small>' || tok === '</em>') depth--;
+      else if (tok === '<h>' || tok === '</h>') head = tok === '<h>';
+      else if (/^<br/.test(tok)) add('br', ' ');
+      else {
+        const s = tok.replace(/<[^>]*>|_{3,}/g, '');
+        if (!s) return;
+        if (head) add('h', s);
+        else if (note) add('n', s);
+        else if (!/[א-ת]/.test(s)) add(runs.length && runs[runs.length - 1][0] === 'n' ? 'n' : 't', s);   // a space or a bracket goes with what is before it
+        else siddurStretch(s, depth > 0, plain).forEach(([k, x]) => add(k, x));
+      }
+    });
+  return runs.filter(([k, s]) => k === 'br' || s.trim());
+}
+const runsText = (runs, kinds) => runs.filter(r => kinds.includes(r[0])).map(r => r[1]).join('');
+/** Letters only, Hashem's name as ה: what SIDDUR_MARKS and a Hebrew search are matched against. */
+const siddurBare = s => cleanVerse(s).replace(/י[-‑]י/g, 'ה').replace(/א[-‑]ל/g, 'אל').replace(/[\u05BE–—-]/g, ' ').replace(/[^א-ת ]/g, '')
+  .replace(/יהוה/g, 'ה').replace(/(^| )יי(?= |$)/g, '$1ה').replace(/\s+/g, ' ').trim();
+/** The first words of a piece, to know it by. Brachos begin alike, so for them the words after מלך העולם. */
+function siddurOpening(runs) {
+  const words = cleanVerse(runsText(runs, 't')).replace(/[\u0591-\u05AF\u05BD\u05BF\u05C0\u05C3]/g, '').replace(/\u05BE/g, ' ').replace(/[^\u05B0-\u05EA' ]/g, '').split(/\s+/).filter(w => /[א-ת]/.test(w));
+  if (words.length > 3 && siddurBare(words[0]).length === 1) words.shift();   // the number of a mishna
+  const bare = words.map(siddurBare), k = bare.indexOf('העולם');
+  const from = bare[0] === 'ברוך' && bare[1] === 'אתה' && k > 0 && k < 8 && words.length > k + 1 ? k + 1 : 0;
+  return (from ? '… ' : '') + words.slice(from, from + 3).join(' ');
 }
 
-/** Siddur flattener tuned for educators of dyslexic K-12 kids.
- *  Goes deep enough to expose the real teaching units teachers actually
- *  pick and skip:
- *    Modeh Ani, Tzitzis & Tallis, Birchos HaShachar,
- *    Baruch She'amar, Ashrei, each Hallelu-kah, Yishtabach,
- *    each bracha of Shemoneh Esrei, etc.
- *  (depth 4 in the Ashkenaz tree). Still far cleaner than 400+ micro-leaves.
- *  Each chapter carries a category for the grouped picker
- *  (Weekday · Shabbos · Yom Tov · Other). */
-function toSiddurChapters(node, path = [], depth = 0) {
-  if (node == null) return [];
-
-  // Keep walking while we are still above the teaching-unit level.
-  // Depth 0 root → 1 Weekday/Shabbos → 2 Shacharis → 3 Pesukei/Amidah →
-  // 4 Baruch She'amar / Avos / etc.  (that is the sweet spot)
-  if (typeof node === 'object' && !Array.isArray(node) && depth < 4) {
-    return Object.keys(node).flatMap(k =>
-      toSiddurChapters(node[k], path.concat(k), depth + 1)
-    );
-  }
-
-  // This node (or everything under it) becomes one selectable chunk
-  const text = collectSiddurText(node);
-  if (!text) return [];
-
-  const nicePath = path.map(niceSiddurName);
-  // Drop pure container levels from the visible label so the checkbox
-  // reads "Shacharis · Pesukei D'Zimra · Baruch She'amar"
-  // instead of "Weekday · Shacharis · …"
-  const topIsContainer = /^(Weekday|Shabbat|Festivals|Berachot|Kaddish)$/i.test(path[0] || '');
-  const label = (topIsContainer && nicePath.length > 1 ? nicePath.slice(1) : nicePath).join(' · ') || 'Prayer';
-  const category = siddurCategory(path);
-  return [{ label, category, verses: [text] }];
+/** Siddur file → its pieces, in SIDDUR_DAYS order: { label, day, svc, part, he: opening words, alt: name in the file, plain, verses: lines of the file }. */
+function toSiddurChapters(root) {
+  const leaves = [], pieces = [], M = SIDDUR_MARKS;
+  const lines = n => typeof n === 'string' ? (/[א-ת]/.test(n) ? [n] : []) : Object.values(n || {}).flatMap(lines);
+  const walk = (n, path) => {
+    if (n && typeof n === 'object' && !Array.isArray(n)) Object.keys(n).forEach(k => walk(n[k], k ? path.concat(k) : path));
+    else if (Array.isArray(n) && n.length > 1 && n.every(Array.isArray)) n.forEach((x, i) => leaves.push({ path, verses: lines(x), perek: i + 1 }));   // Sefard's Pirkei Avos comes in perakim
+    else if (lines(n).length) leaves.push({ path, verses: lines(n) });
+  };
+  walk(root, []);
+  leaves.forEach(({ path, verses, perek }) => {
+    const key = path.join('/'), place = SIDDUR_PLACES.find(p => p[0].test(key));
+    // A few zemiros and selichos are printed without niqqud: there, no niqqud does not mean an instruction
+    let bareWords = 0, pointed = 0;
+    verses.forEach(v => siddurRuns(v, true).forEach(([k, s]) => {
+      if (k !== 't') return;
+      const w = s.trim().split(/\s+/), p = w.filter(x => SID_VOWEL.test(x)).length;
+      pointed += p;
+      if (!p && w.length > 2 && !/:\s*$/.test(s)) bareWords += w.length;
+    }));
+    const plain = bareWords > (pointed ? 40 : 15) && bareWords > pointed * .04;
+    const marks = siddurMarksFor(place, key), inHeadings = marks === M.perek || marks === M.parsha, used = new Set();
+    const piece = (label, part) => ({ label, day: place[1], svc: place[2], part, he: '', alt: path.join(' '), plain, verses: [] });
+    let cur = piece(niceSiddurName(path) + (perek ? ': perek ' + perek : ''), place[3]), held = [], parsha = 0, words = 0;
+    const find = (list, text) => text && list.find(m => !used.has(m) && m[0].test(text) && (!m[3] || [...used].some(u => u[1] === m[3])));
+    const done = () => {
+      const last = pieces[pieces.length - 1];
+      // The same tefillah going on (its opening line was apart from it in the file) is one piece
+      if (last && last.label === cur.label && last.part === cur.part && last.svc === cur.svc && last.day === cur.day) last.verses.push(...cur.verses);
+      else if (cur.verses.length) pieces.push(cur);
+    };
+    verses.forEach(v => {
+      const runs = siddurRuns(v, plain), said = siddurBare(runsText(runs, 't'));
+      const byHead = find(M.headings, siddurBare(runsText(runs, 'h'))) || (inHeadings && find(marks, siddurBare(runsText(runs, 'nh'))));
+      const mark = byHead || (!inHeadings && find(marks, said));
+      if (mark) {
+        const name = marks === M.parsha ? PARSHIYOS[parsha++] || mark[1] : mark[1];
+        if (marks !== M.parsha) used.add(mark);
+        // "Kaddish" said after the piece before stays with it; other instructions go with what they introduce
+        while (cur.he && held.length && (byHead || /קדיש/.test(siddurBare(held[0])))) cur.verses.push(held.shift());
+        if (words > 5) { done(); cur = piece(name, mark[2] || cur.part); words = 0; }
+        else { cur.label = name; cur.part = mark[2] || cur.part; }
+      }
+      if (!said) { held.push(v); return; }   // an instruction or a heading waits for the davening after it
+      cur.verses.push(...held, v); held = [];
+      words += said.split(' ').length;
+      // Every perek opens with כל ישראל: show the words after it
+      if (!cur.he) cur.he = siddurOpening(perek > 1 && /^כל ישראל/.test(said) ? runs.slice(runs.findIndex(r => r[0] === 'br') + 1) : runs);
+    });
+    cur.verses.push(...held);
+    done();
+  });
+  // One order for the three files; parts and pieces stay in the file's own order
+  const parts = new Map();
+  const rank = c => {
+    const d = SIDDUR_DAYS.findIndex(x => x[0] === c.day), k = c.day + '|' + c.svc + '|' + c.part;
+    if (!parts.has(k)) parts.set(k, parts.size);
+    return (d * 100 + SIDDUR_DAYS[d][1].indexOf(c.svc)) * 1000 + parts.get(k);
+  };
+  return pieces.map(c => [c, rank(c)]).sort((a, b) => a[1] - b[1]).map(x => x[0]);
 }
+/** "Shabbos Mincha · Krias HaTorah" */
+const siddurPlace = (c, withPart = true) => (/^(Shacharis|Mincha|Maariv|Musaf)$/.test(c.svc) ? c.day + ' ' + c.svc : c.svc) + (withPart && c.part ? ' · ' + c.part : '');
+
+/** English spelled any way (Birkat / Birchos, Shabbat / Shabbos, Alenu / Aleinu) → one spelling, to search by. `whole`: the last word is complete. */
+const foldEnglish = (s, whole = true) => {
+  const t = String(s || '').toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/tz|ts/g, 'z').replace(/sh/g, '$').replace(/(^| )[ck]h/g, '$1x').replace(/ch|kh|ck|[cq]/g, 'k').replace(/th/g, 't').replace(/ph/g, 'f').replace(/w/g, 'v')
+    .replace(/a[iy]|[eiy]+/g, 'e').replace(/oo|ou/g, 'u').replace(/[ao]+/g, 'a').replace(/([a-z$])\1+/g, '$1').replace(/h(?= |$)/g, '');
+  return whole ? t.replace(/[st](?= |$)/g, 's') : t;
+};
+/** Other names a teacher may type for a tefillah, a part or a piece, in English or Hebrew letters. */
+const SIDDUR_ALSO = {
+  'Shacharis': 'morning שחרית', 'Mincha': 'afternoon מנחה', 'Maariv': 'arvit evening מעריב ערבית', 'Musaf': 'מוסף', 'Bedtime Shema': 'hamapil קריאת שמע על המיטה', 'Kiddush Levana': 'moon קידוש לבנה', 'Weekly leining': 'parsha parshah פרשה פרשת השבוע',
+  'Korbanos': 'sacrifices קרבנות', "Pesukei D'Zimra": 'psukei dzimra verses of praise פסוקי דזמרה', 'Krias Shema': 'shma kriat shema קריאת שמע', 'Shemoneh Esrei': 'amidah amida shmoneh esrei שמונה עשרה שמנה עשרה עמידה', 'Tachanun': 'תחנון', 'Krias HaTorah': 'leining layning torah reading קריאת התורה',
+  'Erev Shabbos': 'candles ערב שבת', 'Friday night': 'kabbalas shabbos ליל שבת', 'Kabbalas Shabbos': 'קבלת שבת', 'Kiddush': 'קידוש', 'Zemiros': 'songs זמירות', 'Pirkei Avos': 'ethics of the fathers פרקי אבות', 'Seudah Shelishis': 'shalosh seudos סעודה שלישית', 'Motzei Shabbos': 'havdalah מוצאי שבת', 'Havdalah': 'הבדלה',
+  'Hallel': 'halel הלל', 'Rosh Chodesh': 'ראש חודש', 'Yom Tov davening': 'יום טוב שלש רגלים', 'Pesach': 'passover פסח', 'Haggadah': 'seder הגדה של פסח', 'Shavuos': 'שבועות', 'Sukkos': 'סוכות', 'Hoshanos': 'הושענות', 'Simchas Torah': 'שמחת תורה', 'Chanukah': 'hanukkah חנוכה', 'Purim': 'פורים', 'Lag BaOmer': 'לג בעומר', 'Fast days': 'selichos taanis תענית סליחות',
+  'Birkas HaMazon': 'bentching benching grace after meals ברכת המזון', 'Kaddish': 'קדיש', 'Chatzi Kaddish': 'half חצי קדיש', 'Kaddish Yasom': 'mourners קדיש יתום', 'Kaddish Shalem': 'full קדיש שלם', "Kaddish D'Rabbanan": 'קדיש דרבנן',
+  'Birchos HaShachar': 'morning blessings ברכות השחר', 'Birchos HaTorah': 'ברכות התורה', 'Tefillin': 'תפילין', 'Tallis': 'טלית', 'Tzitzis': 'ציצית', 'Shema': 'shma שמע', 'Shir Shel Yom': 'song of the day שיר של יום', 'Sefiras HaOmer': 'counting the omer ספירת העומר', 'Al HaMichyah': 'מעין שלש', 'Tefillas HaDerech': 'travel תפילת הדרך', 'Asher Yatzar': 'אשר יצר',
+};
 
 const cleanVerse = s => s
   .replace(/<br\s*\/?>/gi, ' ')          // preserve word separation across <br>
-  .replace(/<sup[^>]*>[\s\S]*?<\/sup>/gi, '') // drop footnote markers/text
+  // Footnotes: drop the marker AND the note, which Sefaria puts inline as <i class="footnote">
+  // (it used to show up as words of the pasuk: "בספרי ספרד ואשכנז מנשוא")
+  .replace(/<sup[^>]*class="[^"]*footnote[^"]*"[^>]*>[\s\S]*?<\/sup>/gi, '')
+  .replace(/<i[^>]*class="[^"]*footnote[^"]*"[^>]*>[\s\S]*?<\/i>/gi, '')
+  // Any other <sup>: a raised letter is part of the word (מְ<sup>נַ</sup>שֶּׁה, רְשָׁ<sup>עִ</sup>ים), keep it
+  .replace(/<sup[^>]*>([\s\S]*?)<\/sup>/gi, (m, x) => /^[א-ת][֑-ׇ]*$/.test(x) ? x : '')
+  // Ketiv/qere as Miqra al pi ha-Masorah marks it: (ketiv) [qere]. Read the qere only.
+  .replace(/<span[^>]*class="[^"]*mam-kq-k\b[^"]*"[^>]*>[\s\S]*?<\/span>/gi, '')
+  .replace(/<span[^>]*class="[^"]*mam-kq-q\b[^"]*"[^>]*>\s*\[?([\s\S]*?)\]?\s*<\/span>/gi, '$1')
   // Ketiv/qere: keep qere (reading) and drop ketiv when both are present
   .replace(/<span[^>]*class="[^"]*mam-kq[^"]*"[^>]*>[\s\S]*?<span[^>]*class="[^"]*ketiv[^"]*"[^>]*>[\s\S]*?<\/span>[\s\S]*?<span[^>]*class="[^"]*qere[^"]*"[^>]*>([\s\S]*?)<\/span>[\s\S]*?<\/span>/gi, '$1')
   .replace(/<span[^>]*class="[^"]*qere[^"]*"[^>]*>([\s\S]*?)<\/span>/gi, '$1')
@@ -825,7 +1585,7 @@ const corpusOf = item => {
   return 'tanach';
 };
 
-if (typeof module !== 'undefined') module.exports = { rootHits, wordHTML, textHTML, toChapters, clusters, clusterKeys, normRoot };
+if (typeof module !== 'undefined') module.exports = { rootHits, wordHTML, textHTML, toChapters, clusters, clusterKeys, normRoot, setFormRoots, rootKeyOf, vowelKey };
 
 /* ───────── Helpers ───────── */
 /** Collapse many calls inside one frame into a single call on the next animation frame. */
@@ -846,18 +1606,30 @@ const $ = id => document.getElementById(id);
 const DYSLEX_FONT = 'UserFont_Dyslex_Kriyah';
 const newProfile = () => ({
   content: 'full', font: DYSLEX_FONT, ls: 0, fs: 12,
+  ws: 0, lh: 0,   // extra room between words (px) and between lines (percent)
   // Opacity is per mode everywhere:
   //   block / whole-word / underline  → op    (default 50%)
   //   marks-only / letters            → *Op   (default 100%)
-  nk: { on: true, mode: 'block', op: 50, charOp: 100, advanced: false,
+  // font: the Niqqud font ('' = the vowels come from the Hebrew font, like the letters)
+  nk: { on: true, mode: 'block', op: 50, charOp: 100, advanced: false, font: '',
         keys: Object.fromEntries(NIKUD.map(n => [n.k, { on: true, color: n.c }])) },
   // Shoresh: underline (barOp) 100%, whole-word (op) 50%, letters (charOp) 100%
   sh: { on: false, mode: 'word', op: 50, barOp: 100, charOp: 100, color: '#e8b840', root: '' },
   tp: { on: false, mode: 'char', op: 50, markOp: 100, keys: Object.fromEntries(TROPES.map(t => [t.k, { on: true, color: t.c }])) }
 });
 const profiles = { R: newProfile(), L: newProfile() };
-let side = 'R', tikkun = false;
-const P = () => profiles[side];
+let side = 'R', tikkun = false, bothSides = false;
+/** Two sides, "Both": the shown side, where each change is made on the other side too. */
+function bothView(a, b) {
+  return new Proxy(a, {
+    get: (t, k) => { const x = t[k], y = b[k]; return x && typeof x === 'object' && y && typeof y === 'object' ? bothView(x, y) : x; },
+    set: (t, k, v) => { t[k] = v; b[k] = v && typeof v === 'object' ? structuredClone(v) : v; return true; }
+  });
+}
+const P = () => tikkun && bothSides ? bothView(profiles[side], profiles[side === 'R' ? 'L' : 'R']) : profiles[side];
+/** The settings of a column by its id: R and L on screen, or a student's while their sheets are printed. */
+const colOf = id => profiles[id] || clsCols[id];
+let clsCols = {};
 /** Active opacity for the current mode of each feature. */
 const nkOp = p => (p.nk.mode === 'char' ? (p.nk.charOp ?? 100) : p.nk.op);
 const shOp = p => p.sh.mode === 'char' ? (p.sh.charOp ?? 100)
@@ -869,10 +1641,10 @@ let libraryMode = null;
 /** Map of book title → FileSystemFileHandle for Rashi Hebrew (folder-picker / offline mode) */
 const rashiHandles = new Map();
 let pasukRange = null; // { from:{ch,v}, to:{ch,v} } or null
-let showTranslation = false, showRashi = false, showRashiEn = false, showTosafot = false, showPdfBreaks = true, showVilna = false;
+let showTranslation = false, showRashi = false, showRashiEn = false, showTosafot = false, showPdfBreaks = true, showVilna = false, showVilnaNiqqud = false;
 /** When true, each pasuk/mishnah is its own block (line break after). When false, verses flow continuously. */
 let lineBreakPostPasuk = false;
-let siddurSel = new Set();
+let siddurSel = new Set(), sidNotes = true;   // Siddur: the chosen pieces (numbers in chapters), and whether instructions show
 let rashiChapters = null;      // parallel structure to chapters, or null
 let rashiEnChapters = null;    // English Rashi when available
 let tosafotChapters = null;    // Tosafot (Gemara) when available
@@ -884,12 +1656,34 @@ const PDF_PAGE_H = 980;
 const SAMPLE = ['בָּרוּךְ אַתָּה יְהֹוָה אֱלֹהֵינוּ מֶלֶךְ הָעוֹלָם אֲשֶׁר קִדְּשָׁנוּ בְּמִצְוֹתָיו וְצִוָּנוּ עַל נְטִילַת יָדָיִם׃',
   'בְּרֵאשִׁית בָּרָא אֱלֹהִים אֵת הַשָּׁמַיִם וְאֵת הָאָרֶץ׃'];
 
-let _renderToken = 0, _pendingFlush = null, _restorePreviewAfterPrint = false;
+let _renderToken = 0, _pendingFlush = null, _restorePreviewAfterPrint = false, _shownPart = 1;
 const _bookJsonCache = new Map();   // url -> parsed JSON (books stay parsed between visits)
 const _rashiJsonCache = new Map();  // url -> parsed commentary chapters
 const _missingUrls = new Set();     // commentary urls known to 404
 const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { if (e.name !== 'AbortError') { console.error(e); alert('Error: ' + e.message); } } };
 const setStatus = (id, txt, ok = true) => { const e = $(id); e.textContent = txt; e.classList.toggle('ok', ok); };
+/** The page before a text is chosen: how to start. */
+const EMPTY_PAGE = `<div class="empty-state">
+  <div class="empty-icon">ספר</div>
+  <div class="empty-title">Choose a text to begin</div>
+  <ol class="empty-steps">
+    <li><span><b>Pick</b> Tanach, Mishna, Gemara or Siddur at the top.</span></li>
+    <li><span><b>Choose</b> a book and a chapter, or a parsha, or type a range.</span></li>
+    <li><span><b>Set</b> the font, spacing and colours in the reading tools.</span></li>
+    <li><span><b>Print</b> it, or save it as a PDF, with the button at the top.</span></li>
+  </ol>
+</div>`;
+/** Why the texts did not load, shown on the page (it stays until they do) and in a toast. */
+let loadProblem = '';
+const problemPage = msg => `<div class="empty-state"><div class="empty-icon">⚠</div>
+  <div class="empty-title">The texts could not load</div><div class="empty-sub">${esc(msg)}</div></div>`;
+function showLoadProblem(msg) {
+  loadProblem = msg;
+  setStatus('status-texts', msg, false);
+  const v = $('text-viewer');
+  if (v) v.innerHTML = problemPage(msg);
+  toast(msg, 'warn');
+}
 let toastTimer;
 function toast(msg, kind = '') {
   const t = $('toast'); if (!t) return;
@@ -916,10 +1710,214 @@ function panel(strip, pnl, chev) {
   $(strip).onclick = () => { const o = $(pnl).classList.toggle('open'); $(chev).textContent = o ? '▲' : '▼'; };
 }
 
-/* ───────── Styles (scoped per column) ───────── */
-function sideCSS(id, p) {
-  const pre = `#pane-${id} `;
+/* ───────── Niqqud font: the vowels from a second font ───────── */
+/** The column's Niqqud font, or '' when its vowels come from its Hebrew font (none chosen, the
+ *  same font, or Letters only). While it is set the vowel-font layers are in the HTML. */
+const nkFontOf = p => (p.content === 'full' && p.nk.font && p.nk.font !== p.font) ? p.nk.font : '';
+const NK_LETTERS = Array.from({ length: 27 }, (_, i) => String.fromCharCode(0x5D0 + i)).join('');  // א–ת
+const _fontMetrics = new Map(), _nkFits = new Map();
+/** A font measured at 100px once it has loaded: its letter height (ink above the baseline, a few
+ *  letters averaged), its line box (ascent + descent, per em), and each letter א–ת's advance.
+ *  null while it loads (it is asked to). */
+function fontMetrics(fam) {
+  let m = _fontMetrics.get(fam);
+  if (m) return m;
+  const spec = `100px "${fam}"`;
+  if (!document.fonts.check(spec, NK_LETTERS)) {
+    document.fonts.load(spec, NK_LETTERS).then(() => applyStylesSoon(), () => {});
+    return null;
+  }
+  const cx = fontMetrics.cx || (fontMetrics.cx = document.createElement('canvas').getContext('2d'));
+  cx.font = spec; cx.textAlign = 'center';
+  const adv = [...NK_LETTERS].map(ch => cx.measureText(ch).width);
+  const tall = [...'בדהכמש'].reduce((s, ch) => s + cx.measureText(ch).actualBoundingBoxAscent, 0) / 6;
+  const a = cx.measureText('א');
+  m = { tall: tall || 60, box: (a.fontBoundingBoxAscent + a.fontBoundingBoxDescent) / 100 || 1.2, adv };
+  _fontMetrics.set(fam, m);
+  return m;
+}
+/** How font `b`'s vowels sit on font `a`'s letters: `b` is sized so its letters would stand as tall
+ *  as `a`'s (r); `a`'s line box (box). null until both fonts have loaded. */
+function nkFit(a, b) {
+  const key = a + '\n' + b;
+  let f = _nkFits.get(key);
+  if (f) return f;
+  const A = fontMetrics(a), B = fontMetrics(b);
+  if (!A || !B) return null;
+  f = { r: Math.min(1.8, Math.max(0.55, A.tall / B.tall)), box: A.box };
+  _nkFits.set(key, f);
+  return f;
+}
+/** The fit for a column that shows coloured niqqud from a Niqqud font, else null. */
+const nkFontFit = p => { const nf = p.nk.on && nkFontOf(p); return nf ? nkFit(p.font, nf) : null; };
+
+/* ───────── Where a font's own anchors put a mark ───────── */
+// Fonts carry anchor points that place each vowel on each letter. The browser applies them; to learn
+// where, each font is drawn once on a hidden canvas: the letter with the mark, less the letter alone,
+// leaves the mark. Also with a letter after it (מ): a coloured letter is drawn on its own, and a font
+// may place a mark by what follows it (Koren puts a patach under ה ח ע further right only at the end
+// of a word). Measured at 72px: pen (the end of the text) at x = 2em, baseline at y = 1.8em.
+const SPOT_PX = 72, SPOT_W = 216, SPOT_H = 216, SPOT_X = 144, SPOT_Y = 130;
+const _spots = new Map(), _spotBase = new Map(), _ctxLetters = new Map();
+const spotFont = fam => `${SPOT_PX}px "${fam}", 'Arial Hebrew', David, sans-serif`;
+function spotCx() {
+  if (!spotCx.cx) {
+    const cv = document.createElement('canvas'); cv.width = SPOT_W; cv.height = SPOT_H;
+    spotCx.cx = cv.getContext('2d', { willReadFrequently: true });
+  }
+  return spotCx.cx;
+}
+/** The ink (alpha per pixel) of `s` drawn in font `fam`. */
+function spotInk(fam, s) {
+  const cx = spotCx();
+  cx.clearRect(0, 0, SPOT_W, SPOT_H);
+  cx.font = spotFont(fam); cx.direction = 'rtl'; cx.textAlign = 'right'; cx.fillStyle = '#000';
+  cx.fillText(s, SPOT_X, SPOT_Y);
+  const d = cx.getImageData(0, 0, SPOT_W, SPOT_H).data, a = new Uint8Array(SPOT_W * SPOT_H);
+  for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3];
+  return a;
+}
+/** The same for a letter with no marks: kept, as each is compared with many marks (a few at a time). */
+function spotBase(fam, s) {
+  const key = fam + '\n' + s;
+  let a = _spotBase.get(key);
+  if (!a) { if (_spotBase.size >= 16) _spotBase.clear(); a = spotInk(fam, s); _spotBase.set(key, a); }
+  return a;
+}
+/** Where `a` has ink that `b` has not: its box in px, to a fraction of a pixel from how much of the
+ *  edge pixels is inked; and `lost`, how many pixels of `b`'s ink `a` has not (the letter changed). */
+function inkBox(a, b) {
+  let l = SPOT_W, r = -1, t = SPOT_H, bt = -1, lost = 0;
+  const gain = i => a[i] - (b ? b[i] : 0);
+  for (let y = 0, i = 0; y < SPOT_H; y++) for (let x = 0; x < SPOT_W; x++, i++) {
+    const d = gain(i);
+    if (d > 60) { if (x < l) l = x; if (x > r) r = x; if (y < t) t = y; if (y > bt) bt = y; } else if (d < -60) lost++;
+  }
+  if (r < 0) return null;
+  let cl = 0, cr = 0, ct = 0, cb = 0;   // how much of each edge row / column is inked (0–1)
+  for (let y = t; y <= bt; y++) { cl = Math.max(cl, gain(y * SPOT_W + l)); cr = Math.max(cr, gain(y * SPOT_W + r)); }
+  for (let x = l; x <= r; x++) { ct = Math.max(ct, gain(t * SPOT_W + x)); cb = Math.max(cb, gain(bt * SPOT_W + x)); }
+  return { l: l + 1 - cl / 255, r: r + cr / 255, t: t + 1 - ct / 255, b: bt + cb / 255, lost };
+}
+/** Where font `fam`'s own anchors put `marks` on `base` (a letter, with any shin/sin dot or dagesh), in
+ *  em from the middle of the letter's advance and from the baseline (down is +): { x: the middle of
+ *  the marks, top, bot }. `mid`: with a letter after it. null while the font loads, when the font draws
+ *  no such marks there, or when the letter itself changes (the marks can't be told apart from it). */
+function anchorSpot(fam, base, marks, mid) {
+  const key = fam + '\n' + base + '\n' + marks + (mid ? '\n+' : '');
+  if (_spots.has(key)) return _spots.get(key);
+  if (!fontMetrics(fam)) return null;
+  const tail = mid ? '\u05DE' : '';
+  const box = inkBox(spotInk(fam, base + marks + tail), spotBase(fam, base + tail));
+  let s = null;
+  if (box && box.lost < 12) {
+    const cx = spotCx(); cx.font = spotFont(fam);
+    const c = SPOT_X - cx.measureText(base).width / 2;
+    s = { x: ((box.l + box.r) / 2 - c) / SPOT_PX, top: (box.t - SPOT_Y) / SPOT_PX, bot: (box.b - SPOT_Y) / SPOT_PX };
+  }
+  _spots.set(key, s);
+  return s;
+}
+/** The same for marks drawn on their own (after a zero width joiner), from where the text starts. */
+function loneSpot(fam, marks) {
+  const key = fam + '\n\u200D' + marks;
+  if (_spots.has(key)) return _spots.get(key);
+  if (!fontMetrics(fam)) return null;
+  const box = inkBox(spotInk(fam, '\u200D' + marks), null);
+  const s = box && { x: ((box.l + box.r) / 2 - SPOT_X) / SPOT_PX, top: (box.t - SPOT_Y) / SPOT_PX, bot: (box.b - SPOT_Y) / SPOT_PX };
+  _spots.set(key, s);
+  return s;
+}
+/** The letters (0–26 = א–ת) under which font `fam` moves a vowel when a letter follows. null while
+ *  it loads. */
+const CTX_VOWELS = ['\u05B7', '\u05B8', '\u05B0', '\u05B4', '\u05B9'];   // patach, kamatz, shva, hiriq, holam
+function contextLetters(fam) {
+  let out = _ctxLetters.get(fam);
+  if (out) return out;
+  if (!fontMetrics(fam)) return null;
+  out = [];
+  [...NK_LETTERS].forEach((b, i) => {
+    const moves = CTX_VOWELS.some(v => {
+      const e = anchorSpot(fam, b, v, false), m = anchorSpot(fam, b, v, true);
+      return e && m && (Math.abs(e.x - m.x) > 0.01 || Math.abs(e.top - m.top) > 0.01);
+    });
+    if (moves) out.push(i);
+  });
+  _ctxLetters.set(fam, out);
+  return out;
+}
+/** How far to move marks drawn on their own in font `nf` (at r em) so they land where font `font`'s own
+ *  anchors put its own: [x, y] in em of the marks' layer. Marks under the letter keep `font`'s gap below
+ *  it (their tops meet), marks above it their bottoms; `centre` (the dagesh): their middles meet. */
+function markShift(font, nf, r, base, marks, mid, centre) {
+  const b = loneSpot(nf, marks);
+  if (!b) return [0, 0];
+  let a = (mid && anchorSpot(font, base, marks, true)) || anchorSpot(font, base, marks, false), k = 1 / r;
+  // Not in this font (no such vowel, or it changes the letter): where the Niqqud font puts it on its own letter
+  if (!a) { a = anchorSpot(nf, base, marks, false); k = 1; }
+  if (!a) return [-b.x, 0];
+  const under = a.top + a.bot > 0;
+  const ay = centre ? (a.top + a.bot) / 2 : under ? a.top : a.bot;
+  const by = centre ? (b.top + b.bot) / 2 : under ? b.top : b.bot;
+  return [a.x * k - b.x, ay * k - by];
+}
+/** The styles that move each kind of pointed letter's Niqqud-font marks (NK_SPOT) for this column:
+ *  --vx/--vy for its vowels, --dx/--dy for its dagesh; the end of a word may differ (Koren). */
+function nkSpotCSS(pre, font, nf, r) {
+  const f = n => +n.toFixed(4) + 'em';
+  const vars = (s, mid) => {
+    let v = '';
+    if (s.vg) { const [x, y] = markShift(font, nf, r, s.base + (s.dag ? '\u05BC' : ''), s.vg, mid, false); v += `--vx:${f(x)};--vy:${f(y)};`; }
+    if (s.dag) { const [x, y] = markShift(font, nf, r, s.base, '\u05BC', mid, true); v += `--dx:${f(x)};--dy:${f(y)};`; }
+    return v;
+  };
+  const ctx = contextLetters(font) || [];
   let css = '';
+  // by letter, so each letter is drawn alone once for all its marks
+  [...NK_SPOT.values()].sort((x, y) => x.base < y.base ? -1 : x.base > y.base ? 1 : 0).forEach(s => {
+    const moves = ctx.includes(s.base.charCodeAt(0) - 0x5D0);   // this font places its marks by the next letter
+    const mid = vars(s, moves);
+    css += `${pre}.${s.id}{${mid}}`;
+    if (moves) {
+      const end = vars(s, false);
+      if (end !== mid) css += `${pre}.w>.${s.id}:last-child{${end}}`;
+    }
+  });
+  return css;
+}
+
+/* ───────── Styles (scoped per column) ───────── */
+function sideCSS(id, p, prefix) {
+  const pre = prefix || `#pane-${id} `;
+  let css = '';
+  const fit = !prefix && nkFontFit(p);
+  // A coloured letter is drawn on its own, as if it ended its word: where this column's font places a
+  // mark by the letter after it (Koren: a patach under ה ח ע sits further right at the end of a word),
+  // its layers get a hidden letter after them inside a word (ctxSel, at the end).
+  const lays = p.content === 'full' && ((p.nk.on && (fit || p.nk.mode === 'char')) || (p.tp.on && p.tp.mode === 'mark'));
+  const ctxL = !prefix && lays ? contextLetters(p.font) : null;
+  const ctxIs = ctxL && ctxL.length ? `:is(${ctxL.map(i => '.l' + i).join(',')}):not(:last-child)` : '';
+  const ctxSel = [];
+  // Niqqud font (never on the daf): each pointed letter stacks this column's letter + tropes + shin/sin
+  // dot (.top-nv, ink) and that font's vowels (.nk-v) and dagesh (.nk-d), drawn on their own and moved
+  // (nkSpotCSS) to where this column's font puts its own; .nk-full stays for its width and for selecting.
+  if (fit) {
+    const nf = nkFontOf(p);
+    const lay = 'font-kerning:none;font-feature-settings:normal;font-variant-ligatures:none;font-synthesis:none;' +
+      'pointer-events:none;-webkit-user-select:none;user-select:none';
+    css += `${pre}.c.ob{display:inline-grid;justify-items:start;align-items:baseline;white-space:nowrap;background:transparent}`;
+    css += `${pre}.c.ob>*{grid-area:1/1}${pre}.c.ob>.nk-full{color:transparent}`;
+    css += `${pre}.c.ob>.top-nv{display:block!important;font-family:var(--hf,'Rubik'),'Arial Hebrew',David,sans-serif!important;` +
+      `font-size:inherit;font-weight:inherit;font-style:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;${lay}}`;
+    // Each starts at the middle of the letter: the middle of its box, less half the letter spacing in the box
+    // (a mark drawn on its own gets no letter spacing of its own)
+    css += `${pre}.c.ob>.nk-v,${pre}.c.ob>.nk-d{display:flex!important;width:0;justify-self:center;justify-content:center;` +
+      `font-family:"${nf}",'Arial Hebrew',David,sans-serif!important;font-size:${fit.r.toFixed(3)}em;font-weight:inherit;` +
+      `font-style:inherit;line-height:0;letter-spacing:0;left:calc(var(--ls, 0px) / -2);position:relative;color:inherit;${lay}}`;
+    css += `${pre}.c.ob>.nk-v{transform:translate(var(--vx,0),var(--vy,0))}${pre}.c.ob>.nk-d{transform:translate(var(--dx,0),var(--dy,0))}`;
+    css += nkSpotCSS(pre, p.font, nf, fit.r);
+    if (ctxIs) ctxSel.push(`${pre}.w>.c.ob${ctxIs}>.top-nv::after`);
+  }
   // Shared overlay layer metrics (niqqud-only + trope marks-only)
   const obLayer = `display:block!important;grid-area:1/1;` +
     `font-family:var(--hf,'Rubik'),'Arial Hebrew',David,sans-serif!important;` +
@@ -931,7 +1929,14 @@ function sideCSS(id, p) {
   if (p.nk.on && p.content === 'full') NIKUD.forEach(n => {
     const k = p.nk.keys[n.k]; if (!k.on) return;
     const rgba = hexToRgba(k.color, nkOp(p));
-    if (p.nk.mode === 'block') {
+    if (fit && p.nk.mode === 'block') {
+      // Block, Niqqud font: the tint as tall as the text (a band, not the whole grid line)
+      css += `${pre}.c.k-${n.k}:not(.ob){background-color:${rgba}}`;
+      css += `${pre}.c.k-${n.k}.ob{background:linear-gradient(${rgba},${rgba}) center/100% ${fit.box.toFixed(3)}em no-repeat}`;
+    } else if (fit) {
+      // Niqqud only, Niqqud font: colour its vowels and dagesh (or the whole letter where there are none)
+      css += `${pre}.c.k-${n.k}.ob>.nk-v,${pre}.c.k-${n.k}.ob>.nk-d,${pre}.c.k-${n.k}:not(.ob){color:${rgba}}`;
+    } else if (p.nk.mode === 'block') {
       // Block: tinted background on the whole letter (Otiyot+ default)
       css += `${pre}.c.k-${n.k}{background-color:${rgba}}`;
       css += `${pre}.c.k-${n.k}.ob{display:inline}`;
@@ -948,12 +1953,16 @@ function sideCSS(id, p) {
       css += `${pre}.c.k-${n.k}.ob-bad{display:inline}`;
       css += `${pre}.c.k-${n.k}.ob-bad>.top{display:none!important}`;
       css += `${pre}.c.k-${n.k}.ob-bad>.nk-full{display:inline;color:${rgba}}`;
+      if (ctxIs) ctxSel.push(`${pre}.w>.c.k-${n.k}.ob:not(.ob-bad)${ctxIs}>.nk-full::after`, `${pre}.w>.c.k-${n.k}.ob:not(.ob-bad)${ctxIs}>.top-nv::after`);
     }
   });
   if (p.sh.on && p.sh.root) {
     const c = mix(p.sh.color, shOp(p));
     css += p.sh.mode === 'bar' ? `${pre}.c.sh{background-image:linear-gradient(to top,${c} .16em,transparent .16em)}`
       : p.sh.mode === 'char' ? `${pre}.c.sh{color:${c};font-weight:600}` : `${pre}.w.rm{background-color:${c};border-radius:4px}`;
+    // the Vilna daf has no word spans: each glyph carries .sh / .rm itself
+    css += p.sh.mode === 'bar' ? `${pre}.vl-ch.sh{background-image:linear-gradient(to top,${c} .16em,transparent .16em)}`
+      : p.sh.mode === 'char' ? `${pre}.vl-ch.sh,${pre}.vl-ch.sh *{color:${c}!important;font-weight:600}` : `${pre}.vl-ch.rm{background-color:${c}}`;
   }
   if (p.tp.on && p.content === 'full') {
     TROPES.forEach(t => {
@@ -971,20 +1980,28 @@ function sideCSS(id, p) {
         css += `${pre}.c.tp-${t.k}.ob-bad{display:inline}`;
         css += `${pre}.c.tp-${t.k}.ob-bad>.top{display:none!important}`;
         css += `${pre}.c.tp-${t.k}.ob-bad>.nk-full{display:inline;color:${rgba}}`;
+        if (ctxIs) ctxSel.push(`${pre}.w>.c.tp-${t.k}.ob:not(.ob-bad)${ctxIs}>.nk-full::after`, `${pre}.w>.c.tp-${t.k}.ob:not(.ob-bad)${ctxIs}>.top-nt::after`);
       } else {
         // Whole word
         css += `${pre}.w.tp-${t.k}{background-color:${rgba};border-radius:4px}`;
       }
     });
   }
+  // The hidden letter: a clear מ whose own width is taken back, so it only tells the font that a letter follows
+  if (ctxSel.length) {
+    const w = fontMetrics(p.font).adv[0x5DE - 0x5D0] / 100;
+    css += `${ctxSel.join(',')}{content:"\\5DE"/"";color:transparent;-webkit-text-stroke-color:transparent;margin-inline-end:calc(${-w.toFixed(4)}em - var(--ls, 0px))}`;
+  }
   return css;
 }
 const applyStylesSoon = rafOnce(() => applyStyles());
 function applyStyles() {
-  $('dyn').textContent = sideCSS('R', profiles.R) + (tikkun ? sideCSS('L', profiles.L) : '');
+  $('dyn').textContent = sideCSS('R', profiles.R) + (tikkun ? sideCSS('L', profiles.L) : '') +
+    sideCSS('R', profiles.R, '.vilna-daf ');   // Daf niqqud colours follow the right column's settings
   ['R', 'L'].forEach(id => {
     const pane = $('pane-' + id), p = profiles[id]; if (!pane) return;
     pane.style.setProperty('--fs', p.fs + 'pt'); pane.style.setProperty('--ls', p.ls + 'px'); pane.style.setProperty('--hf', p.font);
+    pane.style.setProperty('--ws', p.ws + 'px'); pane.style.setProperty('--lh', p.lh);
   });
   const p = P();
   [...$('nk-dots').children].forEach((d, i) => {
@@ -1000,8 +2017,10 @@ function applyStyles() {
     d.style.background = k ? k.color : '#ccc';
     d.classList.toggle('off', !k || !k.on || !p.tp.on);
   });
+  syncSideUI();
+  studentsChanged();   // remember the settings, and show whether the picked student's are saved
   // After CSS is applied, check overlay alignment (font-dependent) on next frame
-  requestAnimationFrame(verifyOverlays);
+  requestAnimationFrame(() => verifyOverlays());
 }
 
 /**
@@ -1011,34 +2030,39 @@ function applyStyles() {
  * whole letter takes the highlight colour — no fringe, no guessing.
  * Non-destructive (class only) so switching fonts/modes can recover.
  */
-function verifyOverlays() {
-  const v = $('text-viewer');
+function verifyOverlays(v = $('text-viewer')) {
   if (!v) return;
   const obs = v.querySelectorAll('.c.ob');
+  // A column with a Niqqud font has no letter drawn twice, so nothing there to line up
+  const nfOn = {};
+  // Each letter's two layers to compare: [letter, layer, layer]
+  const checks = [];
   for (const ob of obs) {
     const pane = ob.closest('.pane');
-    const id = pane && pane.id === 'pane-L' ? 'L' : 'R';
-    const p = profiles[id];
+    const id = pane ? pane.id.slice(5) : 'R';
+    const p = colOf(id);
+    if (!(id in nfOn)) nfOn[id] = !!nkFontFit(p);
     // Active mark-only overlay: niqqud-only uses .top-nv, trope marks-only uses .top-nt
     const nkChar = p && p.nk.on && p.nk.mode === 'char' && p.content === 'full';
     const tpMark = p && p.tp.on && p.tp.mode === 'mark' && p.content === 'full';
-    if (!nkChar && !tpMark) {
+    if ((!nkChar && !tpMark) || (pane && nfOn[id])) {
       ob.classList.remove('ob-bad');
       continue;
     }
     const nk = ob.querySelector(':scope > .nk-full');
     const top = ob.querySelector(nkChar ? ':scope > .top-nv' : ':scope > .top-nt');
-    if (!nk || !top) continue;
-    const prev = top.style.display;
-    top.style.display = 'block';
-    const a = nk.getBoundingClientRect();
-    const b = top.getBoundingClientRect();
-    top.style.display = prev;
-    const bad = Math.abs(a.width - b.width) > 0.6 ||
-                Math.abs(a.left - b.left) > 0.6 ||
-                Math.abs(a.top - b.top) > 0.6;
-    ob.classList.toggle('ob-bad', bad);
+    if (nk && top) checks.push([ob, nk, top]);
   }
+  // Three passes (show every letter's layers, measure them all, then mark the bad ones), so the
+  // page is laid out once, not once per letter: a long print spent ~6 ms a letter here. A letter
+  // whose top layer the styles don't show (no colour for it) has nothing to line up.
+  checks.forEach(([ob]) => ob.classList.remove('ob-bad'));
+  const bad = checks.filter(([, x, y]) => {
+    if (!y.getClientRects().length) return false;
+    const a = x.getBoundingClientRect(), b = y.getBoundingClientRect();
+    return Math.abs(a.width - b.width) > 0.6 || Math.abs(a.left - b.left) > 0.6 || Math.abs(a.top - b.top) > 0.6;
+  });
+  bad.forEach(([ob]) => ob.classList.add('ob-bad'));
 }
 
 /* ───────── Reading area ───────── */
@@ -1153,17 +2177,18 @@ function toRashiChapters(root) {
 
 /** Remap commentary chapters to match current chapter labels by order (Gemara daf, etc.).
  *  Do NOT filter empty commentary — an amud with no Tosafot must keep its slot so later
- *  amudim stay aligned. Zip by the same array index as the primary text. */
+ *  amudim stay aligned. Zip by the same array index as the primary text: a Gemara amud's own
+ *  slot in its file (`idx`), since the blank amudim before 2a (or Tamid's 25b) are not chapters. */
 function alignCommentaryLabels(commentary) {
   if (!commentary || !chapters.length) return commentary;
   // If labels already match, keep as-is
   const labels = new Set(chapters.map(c => String(c.label)));
   if (commentary.some(c => labels.has(String(c.label)))) return commentary;
   // Zip by index without dropping empty slots
-  return chapters.map((ch, i) => ({
-    label: ch.label,
-    verses: (commentary[i] && commentary[i].verses) || []
-  }));
+  return chapters.map((ch, i) => {
+    const k = ch.idx ?? i;
+    return { label: ch.label, verses: (commentary[k] && commentary[k].verses) || [] };
+  });
 }
 
 async function fetchRashiJson(url) {
@@ -1177,6 +2202,12 @@ async function fetchRashiJson(url) {
   _rashiJsonCache.set(url, chaps);
   return chaps;
 }
+
+/** The commentary in Rashi's place on a masechta's page: Tamid's is the Mefaresh (texts/05_Commentaries/
+ *  Tamid Mefaresh Hebrew.json, from Sefaria's "Mefaresh on Tamid"); everywhere else Rashi. */
+const sideName = title => /^Tamid$/i.test(title || '') ? { en: 'Mefaresh', he: 'מפרש' } : { en: 'Rashi', he: 'רש״י' };
+/** The book picked in the book bar (its library item), or null. */
+const curItem = () => { const s = $('select-title'); return (library[corpus] || [])[s && s.value !== '' ? +s.value : -1] || null; };
 
 async function loadSideText(bookTitle, kind, origTitle, preUrl, rashiHandle) {
   // kind: 'rashi-he' | 'rashi-en' | 'tosafot-he'
@@ -1222,7 +2253,7 @@ async function loadSideText(bookTitle, kind, origTitle, preUrl, rashiHandle) {
       push(`${t} Tosafot Hebrew.json`);
       push(`${t} Tosafot ${lang}.json`);
     } else {
-      push(`${t} Rashi ${lang}.json`);
+      push(`${t} ${sideName(t).en} ${lang}.json`);
       push(`${t} Rashi ${lang.toLowerCase()}.json`);
       push(`Rashi on ${t} ${lang}.json`);
     }
@@ -1332,11 +2363,14 @@ async function ensureTranslation() {
 }
 
 /** Lock / unlock a control for the current tab. Locked = grayed out + disabled (not clickable). */
-function setToolAvail(el, on, why = '') {
+/** Show a book-bar option as usable or greyed out (`why` says what blocks it) — or, with `hide`, not at
+ *  all while it is off: for an option this tab or book never has. */
+function setToolAvail(el, on, why = '', hide = false) {
   if (!el) return;
-  el.hidden = false; // keep in layout so the bar doesn't jump
+  el.hidden = hide && !on;
+  if (el.dataset.tip === undefined) el.dataset.tip = el.title || '';   // the markup's own tooltip
   el.classList.toggle('unavailable', !on);
-  el.title = on ? '' : (why || 'Not available on this tab');
+  el.title = on ? el.dataset.tip : (why || 'Not available on this tab');
   if (el.tagName === 'LABEL' || el.classList.contains('chk')) {
     el.dataset.why = on ? '' : (why || 'Not available on this tab');
     const input = el.querySelector('input');
@@ -1350,6 +2384,7 @@ function setToolAvail(el, on, why = '') {
         if (input.id === 'opt-rashi-en') showRashiEn = false;
         if (input.id === 'opt-tosafot') showTosafot = false;
         if (input.id === 'opt-vilna') showVilna = false;
+        if (input.id === 'opt-vilna-nk') showVilnaNiqqud = false;
         if (input.id === 'opt-line-break') lineBreakPostPasuk = false;
       }
     }
@@ -1399,23 +2434,45 @@ function updateTanachToolsVisibility() {
     }
   }
 
-  // Per-book: some masechtot (Tamid, etc.) have no Rashi/Tosafot in the catalog
+  // Per-book: some masechtot (Tamid, etc.) have no Rashi/Tosafot in the catalog — Tamid has the Mefaresh in
+  // Rashi's place, under its own name
   const titleSel = $('select-title');
   const item = (library[corpus] || [])[titleSel && titleSel.value !== '' ? +titleSel.value : -1];
   const bookTitle = item ? item.title : '';
   const noRashiBooks = /^(Tamid|Middot|Kinnim)$/i;
-  const hasRashi = (isTanach || isGemara) && !noRashiBooks.test(bookTitle);
+  // The commentary's name (Rashi, or Tamid's Mefaresh). Not called "side": that is the Two sides
+  // side, which the Vilna daf resets below (the same name here made that line throw).
+  const cmt = sideName(isGemara ? bookTitle : '');
+  const hasRashi = (isTanach || isGemara) && (!noRashiBooks.test(bookTitle) || cmt.en !== 'Rashi');
   const hasTosafot = isGemara && !noRashiBooks.test(bookTitle);
+  const labRashi = $('lab-rashi') && $('lab-rashi').querySelector('span');
+  if (labRashi) labRashi.textContent = cmt.en;
 
-  // Lock controls that don't apply to the current tab (grayed out + disabled)
-  setToolAvail($('range-tools'), isText, 'Range is for Tanach / Mishna / Gemara');
-  setToolAvail($('lab-translation') || ($('opt-translation') && $('opt-translation').closest('label')), isText && !showVilna, isSiddur ? 'Not on Siddur' : 'Not available here');
-  setToolAvail($('lab-rashi'), hasRashi && !showVilna, isMishna ? 'No Rashi on Mishnah' : (noRashiBooks.test(bookTitle) ? 'No Rashi for this masechta' : 'Not available here'));
-  setToolAvail($('lab-rashi-en'), isTanach && !showVilna, 'Rashi EN is only for Tanach');
-  setToolAvail($('lab-tosafot'), hasTosafot && !showVilna, noRashiBooks.test(bookTitle) ? 'No Tosafot for this masechta' : 'Tosafot is only for Gemara');
-  setToolAvail($('lab-vilna'), isGemara, 'Vilna layout is only for Gemara');
+  // Options this tab or book never has are hidden; the ones the Vilna daf already holds are greyed, saying so
+  const vilnaOn = isGemara && showVilna;
+  setToolAvail($('range-tools'), isText, '', true);
+  setToolAvail($('lab-translation') || ($('opt-translation') && $('opt-translation').closest('label')), isText && !vilnaOn, 'Not on the Vilna daf', !isText);
+  setToolAvail($('lab-rashi'), hasRashi && !vilnaOn, `The Vilna daf already has ${cmt.en === 'Rashi' ? 'Rashi' : 'the ' + cmt.en}`, !hasRashi);
+  setToolAvail($('lab-rashi-en'), isTanach, '', true);
+  setToolAvail($('lab-tosafot'), hasTosafot && !vilnaOn, 'The Vilna daf already has Tosafot', !hasTosafot);
+  setToolAvail($('lab-vilna'), isGemara, '', true);
+  setToolAvail($('lab-vilna-nk'), vilnaOn, '', true);
+  // The Vilna daf keeps the page's own letter sizes and is one page: no font size, word or line spacing, no Tikkun columns
+  ['ws', 'lh'].forEach(id => { const e = $(id); if (e) { e.disabled = vilnaOn; e.title = vilnaOn ? 'The Vilna daf keeps the page\'s own lines' : ''; } });
+  ['fs', 'fs-minus', 'fs-plus'].forEach(id => {
+    const e = $(id); if (!e) return;
+    e.disabled = vilnaOn; e.title = vilnaOn ? 'The Vilna daf keeps the page\'s own letter sizes' : '';
+  });
+  const tk = $('btn-tikkun');
+  if (tk) {
+    if (vilnaOn && tikkun) { tikkun = false; side = 'R'; bothSides = false; if ($('side-card')) $('side-card').style.display = 'none'; syncSideUI(); }
+    tk.setAttribute('aria-pressed', String(tikkun));
+    tk.disabled = vilnaOn;
+    tk.title = vilnaOn ? 'Two sides is not available on the Vilna daf' : 'Two sides: the text twice, side by side, each side with its own settings (like a Tikkun)';
+  }
   setToolAvail($('lab-pdf-breaks') || ($('opt-pdf-breaks') && $('opt-pdf-breaks').closest('label')), true);
-  setToolAvail($('lab-line-break') || ($('opt-line-break') && $('opt-line-break').closest('label')), isText || isSiddur, 'Not available on this tab');
+  setToolAvail($('lab-line-break') || ($('opt-line-break') && $('opt-line-break').closest('label')), (isText || isSiddur) && !vilnaOn, 'The Vilna daf keeps the page\'s own lines');
+  if ($('lab-sid-notes')) $('lab-sid-notes').hidden = !isSiddur;
 
   // Label for the line-break toggle — match the unit of the current tab
   const labBreak = $('lab-line-break');
@@ -1423,14 +2480,15 @@ function updateTanachToolsVisibility() {
     const unit =
       isGemara ? 'segment' :
       isMishna ? 'mishnah' :
-      isSiddur ? 'paragraph' :
       'pasuk';
     const input = labBreak.querySelector('input');
     // rebuild label text while keeping the checkbox
     labBreak.innerHTML = '';
     if (input) labBreak.appendChild(input);
-    labBreak.appendChild(document.createTextNode(` Line break after ${unit}`));
-    labBreak.title = `When on, each ${unit} starts on a new line. When off, text flows continuously.`;
+    const txt = document.createElement('span');
+    txt.textContent = `Each ${unit} on a new line`;
+    labBreak.appendChild(txt);
+    if (!vilnaOn) labBreak.title = `When on, each ${unit} starts on a new line. When off, text flows continuously.`;
   }
 
   // Sidebar: nikud / shoresh stay available for all text corpora (including Gemara Vilna);
@@ -1443,6 +2501,7 @@ function updateTanachToolsVisibility() {
   const shoreshRow = $('row-shoresh');
   if (niqqudRow) niqqudRow.classList.remove('dimmed');
   if (shoreshRow) shoreshRow.classList.remove('dimmed');
+  syncNkFontUI();
 }
 
 
@@ -1525,8 +2584,13 @@ function getVisibleChapters() {
 function getSource() {
   if (!chapters.length) return [{ label: '', verses: SAMPLE, num: false, verseNums: null }];
   if (corpus === 'siddur') {
-    // Siddur sections are not numbered verses — suppress the "1" badge
-    return chapters.filter((c, i) => siddurSel.has(i)).map(c => ({ ...c, num: false }));
+    // Siddur pieces are not numbered verses — suppress the "1" badge. Each new place gets its name above it.
+    let at = '';
+    return chapters.filter((c, i) => siddurSel.has(i)).map(c => {
+      const here = siddurPlace(c), where = here !== at ? here : '';
+      at = here;
+      return { ...c, num: false, where };
+    });
   }
   let src = getVisibleChapters();
   const sel = $('select-chapter') ? $('select-chapter').value : 'all';
@@ -1538,35 +2602,125 @@ function getSource() {
   if (Number.isFinite(i) && src[i]) return [{ ...src[i], num: true }];
   return src.map(c => ({ ...c, num: true }));
 }
+/* Tanach answer key: rootcvs/tanakh/<Book>.json (tools/build-roots.js), every word's shoresh and the
+   letters that spell it, from the Open Scriptures Hebrew Bible. Fetched per book the first time Shoresh
+   is used there; until it arrives (or if it is missing) the letter rules below stand in. */
+const _tanachGold = new Map();      // book title → { roots: [key…], c: { chapter: ["token …", …] } } | null | 'loading'
+function tanachGold() {
+  if (corpus !== 'tanach') return null;
+  const sel = $('select-title');
+  const item = (library.tanach || [])[sel && sel.value !== '' ? +sel.value : -1];
+  if (!item || !item.title) return null;
+  const title = item.title, g = _tanachGold.get(title);
+  if (g !== undefined) return g === 'loading' ? null : g;
+  _tanachGold.set(title, 'loading');
+  fetch(`./rootcvs/tanakh/${encodeURIComponent(title)}.json`)
+    .then(r => r.ok ? r.json() : null)
+    .catch(() => null)
+    .then(j => {
+      _tanachGold.set(title, j && j.c && Array.isArray(j.roots) ? { roots: j.roots.map(rootKeyOf), c: j.c } : null);
+      if (j && corpus === 'tanach' && (profiles.R.sh.root || profiles.L.sh.root)) updateCount();
+    });
+  return null;
+}
+/** The key's answer for one word (token "-", "?", "id.letters" or "a+b", ids and letters in base 36):
+ *  letter indexes if the word has shoresh t, null if it does not, undefined if the key has no answer. */
+function goldHit(g, tok, t) {
+  if (!tok || tok === '?') return undefined;
+  if (tok === '-') return null;
+  for (const part of tok.split('+')) {
+    const dot = part.indexOf('.');
+    if (g.roots[parseInt(dot < 0 ? part : part.slice(0, dot), 36)] !== t) continue;
+    return dot < 0 ? [] : [...part.slice(dot + 1)].map(c => parseInt(c, 36));
+  }
+  return null;
+}
+/** A word's vowel pattern (vowelKey), read back from its letter spans — only for spellings whose
+ *  shoresh depends on the vowels (the form index has a vowel layer for them). */
+function wordVowelKey(letters, cons) {
+  const e = formEntry(cons);
+  if (!e || !e.v) return undefined;
+  let s = '';
+  for (const c of letters) s += (c.querySelector('.nk-full') || c).textContent;
+  return vowelKey(s);
+}
 function applyRoot(id, scope) {
+  // Vilna daf: the page is absolutely placed glyphs, grouped into words by data-w
+  const daf = !$('pane-' + id) && id === 'R' ? document.querySelector('#text-viewer.vilna-mode') : null;
+  if (daf) return applyRootDaf(daf);
   const pane = $('pane-' + id); if (!pane) return 0;
   // Full pass clears old highlights; a scoped pass (new chunk) only touches the new nodes.
   if (!scope) {
     pane.querySelectorAll('.sh').forEach(e => e.classList.remove('sh'));
     pane.querySelectorAll('.rm').forEach(e => e.classList.remove('rm'));
   }
-  const t = normRoot(stripMarks(profiles[id].sh.root).replace(/\s/g, ''));
+  const t = normRoot(stripMarks(colOf(id).sh.root).replace(/\s/g, ''));
   let n = 0;
   if (t.length >= 2) {
+    const mark = (w, idx) => {
+      n++;
+      w.classList.add('rm');
+      for (const i of idx) if (w.children[i]) w.children[i].classList.add('sh');
+    };
+    // Tanach: each pasuk from the answer key, when its words line up with the key's
+    const keyed = new Set();
+    const gold = tanachGold();
+    if (gold) {
+      const units = scope
+        ? scope.flatMap(e => e.matches('.pasuk-unit[data-v]') ? [e] : [...e.querySelectorAll('.pasuk-unit[data-v]')])
+        : pane.querySelectorAll('.pasuk-unit[data-v]');
+      for (const u of units) {
+        const v = u.dataset.v, cut = v.lastIndexOf(':');
+        const line = (gold.c[v.slice(0, cut)] || [])[+v.slice(cut + 1)];
+        if (typeof line !== 'string') continue;
+        const toks = line ? line.split(' ') : [];
+        const ws = u.querySelectorAll('.w');
+        if (toks.length !== ws.length) continue;
+        ws.forEach((w, k) => {
+          const h = goldHit(gold, toks[k], t);
+          if (h === undefined) return;       // no answer for this word: letter rules below
+          keyed.add(w);
+          if (h) mark(w, h.length ? h : (highlightIndexes(w.dataset.c, t) || []));
+        });
+      }
+    }
+    // Everything else (other texts, Rashi, a pasuk the key could not line up): index + letter rules
     const words = scope ? scope.flatMap(e => [...e.querySelectorAll('.w')]) : pane.querySelectorAll('.w');
     // Always process every word so counts + highlights stay correct after scroll.
-    // (Previously culled to ~viewport when >8000 words; that under-counted and
-    // dropped matches when the user scrolled.)
     words.forEach(w => {
-      const idx = rootHits(w.dataset.c, t);
-      if (idx) {
-        n++;
-        w.classList.add('rm');
-        for (const i of idx) if (w.children[i]) w.children[i].classList.add('sh');
-      }
+      if (keyed.has(w)) return;
+      const cons = w.dataset.c;
+      const idx = rootHits(cons, t, wordVowelKey(w.children, cons));
+      if (idx) mark(w, idx);
     });
+  }
+  return n;
+}
+function applyRootDaf(root, p = profiles.R) {
+  root.querySelectorAll('.vl-ch.sh, .vl-ch.rm').forEach(e => e.classList.remove('sh', 'rm'));
+  if (!p.sh.on) return 0;
+  const t = normRoot(stripMarks(p.sh.root).replace(/\s/g, ''));
+  if (t.length < 2) return 0;
+  const words = new Map();
+  root.querySelectorAll('.vl-ch[data-w]').forEach(e => {
+    const k = e.dataset.w; (words.get(k) || words.set(k, []).get(k))[+e.dataset.wi] = e;
+  });
+  let n = 0;
+  for (const gl of words.values()) {
+    // final letters as their plain forms (ן → נ), as in the text's data-c: the matcher's endings are spelled so
+    const cons = gl.map(e => { const c = stripMarks((e.querySelector('.nk-full') || e).textContent).charAt(0); return FINAL[c] || c; }).join('');
+    const idx = cons.length >= 2 && rootHits(cons, t, wordVowelKey(gl, cons));
+    if (!idx) continue;
+    n++;
+    gl.forEach(e => e.classList.add('rm'));
+    for (const i of idx) if (gl[i]) gl[i].classList.add('sh');
   }
   return n;
 }
 function applyRoots() {
   // Always refresh highlights for every visible pane so tikkun columns stay independent
   const ids = tikkun ? ['R', 'L'] : ['R'];
-  ids.forEach(applyRoot);
+  ids.forEach(id => applyRoot(id));   // not forEach(applyRoot): its index would arrive as `scope`
 }
 /** Closest listed shoreshim for an unknown query (edit-distance ≤ 1, or shared 2-letter stem). */
 function nearRoots(t, limit = 3) {
@@ -1616,10 +2770,13 @@ function updateCount() {
   }
   // Count matches in the active column only (the one whose settings are showing)
   const pane = $('pane-' + side);
-  const n = pane ? pane.querySelectorAll('.w.rm').length : 0;
+  const daf = !pane && document.querySelector('#text-viewer.vilna-mode');   // the Vilna daf: letters grouped by word number
+  const n = pane ? pane.querySelectorAll('.w.rm').length
+    : daf ? new Set([...daf.querySelectorAll('.vl-ch.rm')].map(e => e.dataset.w)).size : 0;
   const shown = raw || t; // prefer what the user typed
 
-  if (rootRows.length && !rootOcc.has(t)) {
+  const total = formRootTotal(t);   // words with this shoresh in Tanach (answer key), or null
+  if ((rootRows.length || total !== null) && !rootOcc.has(t) && !total) {
     el.classList.add('note-warn');
     const near = nearRoots(t);
     const nearTxt = near.length ? ` · did you mean ${near.join(', ')}?` : '';
@@ -1631,7 +2788,10 @@ function updateCount() {
     }
     return;
   }
-  el.textContent = `${n} word${n === 1 ? '' : 's'} in this view` + (rootOcc.has(t) ? ` · ${rootOcc.get(t)} in Tanakh (CSV)` : '');
+  const inTanakh = total ? ` · ${total.toLocaleString()} in Tanakh`
+    : total === 0 ? ' · in Tanakh only in names or a ketiv (not highlighted)'
+    : rootOcc.has(t) ? ` · ${rootOcc.get(t)} in Tanakh` : '';
+  el.textContent = `${n} word${n === 1 ? '' : 's'} in this view` + inTanakh;
 }
 
 /** Google-style shoresh suggestions from the root CSV. */
@@ -1665,19 +2825,27 @@ function renderShSuggest(q) {
       if (r) scored.push({ r, s: 3 });
     }
   }
-  scored.sort((a, b) => a.s - b.s || (+b.r.occ || 0) - (+a.r.occ || 0));
-  const top = scored.slice(0, 12);
+  const occOf = r => { const g = formRootTotal(r.root); return g === null ? (+r.occ || 0) : g; };
+  scored.sort((a, b) => a.s - b.s || occOf(b.r) - occOf(a.r));
+  // One row per shoresh as the app matches it: שׁבע and שׂבע are the same letters
+  const byKey = new Map();
+  for (const x of scored) {
+    const label = x.r.display || x.r.root, o = byKey.get(x.r.root);
+    if (o) { if (!o.labels.includes(label)) o.labels.push(label); } else byKey.set(x.r.root, { r: x.r, labels: [label] });
+  }
+  const top = [...byKey.values()].slice(0, 12);
   if (!top.length) {
     box.innerHTML = `<div class="sh-suggest-empty">No shoresh matching “${esc(t)}”</div>`;
     box.hidden = false;
     inp.setAttribute('aria-expanded', 'true');
     return;
   }
-  box.innerHTML = top.map(({ r }, i) => {
-    const label = r.display || r.root;
-    return `<div class="sh-suggest-item${i === 0 ? ' active' : ''}" role="option" data-r="${esc(label)}" tabindex="-1">` +
-    `<span class="root">${esc(label)}</span>` +
-    `<span class="occ">${esc(String(r.occ || ''))}× in Tanakh</span>` +
+  box.innerHTML = top.map(({ r, labels }, i) => {
+    const g = formRootTotal(r.root);
+    const occ = g === null ? `${r.occ || ''}× in Tanakh` : g ? `${g.toLocaleString()}× in Tanakh` : 'only names / ketiv';
+    return `<div class="sh-suggest-item${i === 0 ? ' active' : ''}" role="option" data-r="${esc(labels[0])}" tabindex="-1">` +
+    `<span class="root">${esc(labels.join(' / '))}</span>` +
+    `<span class="occ">${esc(occ)}</span>` +
     `</div>`;
   }).join('');
   box.hidden = false;
@@ -1717,9 +2885,76 @@ async function loadGemaraDafListFromSefaria(bookTitle) {
   return dafLabelsFromLength(len);
 }
 
+
+/** CSS font-family stack for Vilna from the sidebar font picker value. */
+function vilnaFontStack(name) {
+  const n = String(name || '').trim();
+  if (!n || n === 'Rubik') {
+    return '"Rubik","Arial Hebrew","Noto Sans Hebrew",sans-serif';
+  }
+  // UserFont_* from ./fonts or folder scan — quote the face name
+  if (/^UserFont_/.test(n) || n.indexOf(' ') >= 0) {
+    return '"' + n.replace(/"/g, '') + '","Rubik","Arial Hebrew","Noto Sans Hebrew",sans-serif';
+  }
+  // Named web/system faces
+  return '"' + n.replace(/"/g, '') + '","Rubik","Arial Hebrew","Noto Sans Hebrew",sans-serif';
+}
+
+/** The amudim to show. The Vilna daf stays one amud at a time (measured layout is heavy); the chapter menu picks which. */
+function vilnaLabels() {
+  const visible = getVisibleChapters();
+  const chapSel = $('select-chapter');
+  let idx = chapSel ? parseInt(chapSel.value, 10) : 0;
+  if (!Number.isFinite(idx) || idx < 0 || idx >= visible.length) idx = 0;
+  let labels = visible[idx] && visible[idx].label ? [visible[idx].label] : [];
+  // "Whole selection": every amud in the range (capped — each amud is a full measured page)
+  if (chapSel && chapSel.value === 'all') {
+    const VILNA_MAX = 10;
+    labels = visible.map(c => c.label).filter(Boolean);
+    if (labels.length > VILNA_MAX) {
+      toast(`Showing the first ${VILNA_MAX} amudim — set a range to see others`);
+      labels = labels.slice(0, VILNA_MAX);
+    }
+  }
+  return labels;
+}
+/** The daf engine's options for one set of settings, once its font is ready to measure. */
+async function vilnaOptsFor(p) {
+  // Prefer local Otiyot fonts; fall back to the engine defaults.
+  // Char budgets INCLUDE spaces (medium targets).
+  // Tuned: Rashi +4; Gemara −6 total from prior pass (−2 then −4).
+  // Coordinate engine only uses font family/weight from opts.
+  // Line sizes come from the shas_json measured boxes (sz), not from these numbers.
+  // Use the sidebar Hebrew Font for both Gemara and commentary.
+  // Line sizes still come from shas_json (sz); only the face changes.
+  const face = vilnaFontStack(p.font);
+  const vilnaOpts = {
+    fonts: {
+      gemara:  { family: face, weight: 400, boldWeight: 700 },
+      comment: { family: face, weight: 400, boldWeight: 700 },
+    },
+    letterSpacing: +p.ls || 0,
+    niqqud: showVilnaNiqqud,   // Sefaria niqqud + . , on the Gemara (shas_niqqud/)
+    // Colour the daf's niqqud with the same rules/classes as the text view (in one font: the
+    // daf is built after awaits, so the flag is set again here)
+    clusterSpans: word => { useNkFont = false; return clusterSpans(word).spans; },
+  };
+  // Ensure the chosen face is ready before measuring lines
+  try {
+    if (document.fonts && document.fonts.load) {
+      await Promise.all([
+        document.fonts.load('400 18px ' + (p.font || 'Rubik')),
+        document.fonts.load('700 18px ' + (p.font || 'Rubik')),
+      ]);
+    }
+  } catch (_) { /* proceed with fallback metrics */ }
+  return vilnaOpts;
+}
+
 async function renderVilnaGemara() {
   const v = $('text-viewer');
   if (!v) return;
+  useNkFont = false;   // the daf keeps one font: no Niqqud font layers in its glyphs
   if (typeof VilnaGemara === 'undefined') {
     toast('Vilna engine not loaded', 'warn');
     return;
@@ -1731,38 +2966,20 @@ async function renderVilnaGemara() {
     v.innerHTML = `<div class="empty-state"><div class="empty-title">Choose a masechta</div></div>`;
     return;
   }
-  // Vilna stays one amud at a time (measured layout is heavy); chapter menu picks which
-  const visible = getVisibleChapters();
-  const chapSel = $('select-chapter');
-  let idx = chapSel ? parseInt(chapSel.value, 10) : 0;
-  if (!Number.isFinite(idx) || idx < 0 || idx >= visible.length) idx = 0;
-  const labels = visible[idx] && visible[idx].label ? [visible[idx].label] : [];
+  const labels = vilnaLabels();
   if (!labels.length) {
     v.innerHTML = `<div class="empty-state"><div class="empty-title">Pick a daf</div><div class="empty-sub">Select a daf or set a range like 2a–3b.</div></div>`;
     return;
   }
   const use = labels;
   v.innerHTML = `<div class="empty-state"><div class="empty-title">Loading Vilna layout…</div><div class="empty-sub">${use.map(esc).join(' · ')}</div></div>`;
-  // Prefer local Otiyot fonts; fall back to the engine defaults.
-  // Char budgets INCLUDE spaces (medium targets).
-  // Tuned: Rashi +4; Gemara −6 total from prior pass (−2 then −4).
-  const vilnaOpts = {
-    ignorePunct: true,
-    chars: {
-      gemara:  { short: 25, normal: 37, wide: 49 },
-      comment: { short: 24, normal: 32, wide: 46 },
-    },
-    fonts: {
-      gemara:  { family: '"VilnaSquare","Frank Ruehl Libre","Noto Serif Hebrew","Times New Roman",serif', size: 20, lineHeight: 28, weight: 400, boldWeight: 700, bigScale: 1.3 },
-      comment: { family: '"VilnaRashi","Noto Rashi Hebrew","Frank Ruehl Libre","Times New Roman",serif', size: 15, lineHeight: 19, weight: 400, boldWeight: 700, bigScale: 1.35 },
-    },
-  };
+  const vilnaOpts = await vilnaOptsFor(P());
   try {
     const html = await VilnaGemara.buildVilnaRange(bookTitle, use, vilnaOpts);
     v.innerHTML = html;
     v.classList.remove('has-rashi', 'tikkun');
     v.classList.add('vilna-mode');
-    // Scale each daf to the viewer width (design width stays constant for measurement).
+    // Scale each daf to the viewer width (preserves trackWiden — see fitToWidth)
     if (typeof VilnaGemara.fitToWidth === 'function') {
       v.querySelectorAll('.vilna-daf').forEach(VilnaGemara.fitToWidth);
     }
@@ -1788,79 +3005,32 @@ async function renderVilnaGemara() {
       };
     });
     if (showPdfBreaks) requestAnimationFrame(() => markPdfPageBreaks());
+    if (showVilnaNiqqud || P().sh.on) applyStyles();   // colour CSS + overlay alignment check for the daf
+    if (P().sh.on) applyRoots();
   } catch (e) {
     v.innerHTML = `<div class="vilna-error"><div class="vilna-error-title">Vilna layout failed</div><div class="vilna-error-msg">${esc(e.message || e)}</div></div>`;
   }
 }
 
-function render() {
-  const v = $('text-viewer');
-  if (!v) return;
-  const token = ++_renderToken;   // cancels any chunked render still streaming in
-  _pendingFlush = null;
-  // Vilna three-column layout for Gemara (async)
-  if (corpus === 'gemara' && showVilna && chapters.length) {
-    renderVilnaGemara();
-    return;
-  }
-  v.classList.remove('vilna-mode');
-  const ids = tikkun ? ['R', 'L'] : ['R'];
-  const src = getSource();
-  const hasReal = chapters.length > 0;
-  v.classList.toggle('tikkun', tikkun);
-
-  if (corpus === 'siddur' && hasReal && !src.length) {
-    v.innerHTML = `<div class="empty-state"><div class="empty-icon">☑</div><div class="empty-title">Tick one or more sections</div><div class="empty-sub">Use the Sections menu above.</div></div>`;
-    applyStyles(); return;
-  }
-  // Empty state when no book loaded (sample only if nothing chosen)
-  if (!hasReal && !src.some(c => c.verses && c.verses.length && c.num)) {
-    v.innerHTML = `<div class="empty-state">
-      <div class="empty-icon">ספר</div>
-      <div class="empty-title">Choose a book to begin</div>
-      <div class="empty-sub">Pick a section and book above. On Tanach you can set a pasuk range and toggle Translation or Rashi.</div>
-    </div>`;
-    applyStyles();
-    return;
-  }
-
-  let banner = '';
-  if (pasukRange && (corpus === 'tanach' || corpus === 'mishna' || corpus === 'gemara')) {
-    let left, right;
-    if (corpus === 'gemara') {
-      left = pasukRange.fromLabel || (pasukRange.from.ch + (pasukRange.from.v ? 'b' : 'a'));
-      right = pasukRange.toLabel || (pasukRange.to.ch + (pasukRange.to.v ? 'b' : 'a'));
-    } else if (corpus === 'mishna') {
-      left = String(pasukRange.from.ch);
-      right = String(pasukRange.to.ch);
-    } else {
-      const fmt = (r) => r.v >= 9999 ? String(r.ch) : `${r.ch}:${r.v}`;
-      left = fmt(pasukRange.from); right = fmt(pasukRange.to);
-    }
-    banner = `<div class="range-banner">Showing ${left} – ${right} (inclusive)</div>`;
-  }
-
-  // Classic full render — entire selection in the DOM (no virtual list)
-  v.classList.remove('has-rashi');
-  if (v._virtScroll) {
-    v.removeEventListener('scroll', v._virtScroll);
-    v._virtScroll = null;
-  }
-
-  // Chunked render: build the first screenful right away, stream the rest in idle slices.
-  // Each unit is a thunk, so HTML for off-screen verses is not even generated until its turn.
-  const jobs = ids.map(id => {
-    const stam = profiles[id].content === 'stam';
-    // Honour this column's advanced-niqqud setting while generating its HTML
-    useAdvancedNikud = !!(profiles[id].nk && profiles[id].nk.advanced);
+/** The pieces of the page for each column in ids, with that column's settings (profs). Each is a function that
+ *  writes its HTML, so what is off-screen is not even written until its turn. */
+function pageJobs(ids, src, profs) {
+  return ids.map(id => {
+    const stam = profs[id].content === 'stam';
+    // Honour this column's advanced-niqqud and Niqqud font settings while generating its HTML
+    useAdvancedNikud = !!(profs[id].nk && profs[id].nk.advanced);
+    useNkFont = !!nkFontOf(profs[id]);
     const pieces = [];
     src.forEach((c, ci) => {
-      if (c.label) pieces.push(() => `<div class="ch">${esc(String(c.label))}</div>`);
+      if (c.where) pieces.push(() => `<div class="ch sid-where" dir="ltr">${esc(c.where)}</div>`);
+      if (c.label) pieces.push(() => `<div class="ch${corpus === 'siddur' ? ' sid-title" dir="ltr' : ''}">${esc(String(c.label))}</div>`);
       const verseNums = c.verseNums || null;
       const isGemara = corpus === 'gemara';
       (c.verses || []).forEach((txt, i) => pieces.push(() => {
         // Re-assert in case another column's job ran in between (chunked)
-        useAdvancedNikud = !!(profiles[id].nk && profiles[id].nk.advanced);
+        useAdvancedNikud = !!(profs[id].nk && profs[id].nk.advanced);
+        useNkFont = !!nkFontOf(profs[id]);
+        if (corpus === 'siddur') return siddurLineHTML(txt, c, stam);
         const vnRaw = verseNums ? verseNums[i] : (i + 1);
         const vn = (corpus === 'tanach' || corpus === 'mishna') ? toGimatria(vnRaw) : vnRaw;
         const body = stam ? cleanVerse(txt).replace(STAM_RE, '') : cleanVerse(txt);
@@ -1868,8 +3038,10 @@ function render() {
           .replace(/§PETUCHA§/g, '<span class="parasha-gap petucha" aria-hidden="true"></span>')
           .replace(/§SETUMA§/g, '<span class="parasha-gap setuma" aria-hidden="true"></span>');
         const tag = lineBreakPostPasuk ? 'p' : 'span';
-        const main = `<${tag} class="pasuk-unit">${c.num ? `<span class="vn">${vn}</span>` : ''}${bodyHtml}</${tag}>`;
         const idx = verseNums ? (verseNums[i] - 1) : i;
+        // data-v = chapter:verse index, so Shoresh can read this pasuk's words from the Tanach answer key
+        const dv = corpus === 'tanach' ? ` data-v="${esc(String(c.label))}:${idx}"` : '';
+        const main = `<${tag} class="pasuk-unit"${dv}>${c.num ? `<span class="vn">${vn}</span>` : ''}${bodyHtml}</${tag}>`;
 
         let trHtml = '';
         if (showTranslation && translationChapters) {
@@ -1918,7 +3090,8 @@ function render() {
                 return !!v && String(v).trim();
               });
               if (allRh.length) {
-                html += `<div class="pasuk-rashi"><span class="layer-label">רש״י</span><div class="rashi-body">${allRh.map(rh => commentaryHTML(rh)).join('')}</div></div>`;
+                const it = curItem();
+                html += `<div class="pasuk-rashi"><span class="layer-label">${sideName(it && it.title).he}</span><div class="rashi-body">${allRh.map(rh => commentaryHTML(rh)).join('')}</div></div>`;
               }
             }
           }
@@ -1940,13 +3113,78 @@ function render() {
     });
     return { id, pieces, pos: 0 };
   });
+}
 
-  v.innerHTML = jobs.map(j => `<div class="pane" id="pane-${j.id}">${j.id === ids[0] ? banner : ''}</div>`).join('');
+function render() {
+  const v = $('text-viewer');
+  if (!v) return;
+  const token = ++_renderToken;   // cancels any chunked render still streaming in
+  _pendingFlush = null;
+  studentsChanged();   // remember what is on the page (pageNow)
+  // Vilna three-column layout for Gemara (async)
+  if (corpus === 'gemara' && showVilna && chapters.length) {
+    renderVilnaGemara();
+    return;
+  }
+  v.classList.remove('vilna-mode');
+  syncParsha();
+  const ids = tikkun ? ['R', 'L'] : ['R'];
+  const src = getSource();
+  const hasReal = chapters.length > 0;
+  v.classList.toggle('tikkun', tikkun);
+
+  if (corpus === 'siddur' && hasReal && !src.length) {
+    v.innerHTML = `<div class="empty-state"><div class="empty-icon">סידור</div><div class="empty-title">Choose a tefillah</div><div class="empty-sub">Pick the day, then the tefillah, then the piece. Or type its name.</div><button type="button" class="btn sky" id="sid-start">Choose a tefillah</button></div>`;
+    $('sid-start').onclick = e => { e.stopPropagation(); openSiddurPicker(); };   // not a click outside the menu, which closes it
+    applyStyles(); updateCount(); return;   // the count must not describe the page that was here before
+  }
+  // Empty state when no book loaded (sample only if nothing chosen)
+  if (!hasReal && !src.some(c => c.verses && c.verses.length && c.num)) {
+    v.innerHTML = loadProblem ? problemPage(loadProblem) : EMPTY_PAGE;
+    if (!loadProblem && sheets.length) {
+      v.querySelector('.empty-state').insertAdjacentHTML('beforeend', '<button type="button" class="btn sky" id="sheet-start">Open one of my sheets</button>');
+      $('sheet-start').onclick = e => { e.stopPropagation(); $('sheet-menu').open = true; };   // not a click outside the menu, which closes it
+    }
+    applyStyles(); updateCount();
+    return;
+  }
+
+  let banner = '';
+  if (pasukRange && (corpus === 'tanach' || corpus === 'mishna' || corpus === 'gemara')) {
+    let left, right;
+    if (corpus === 'gemara') {
+      left = pasukRange.fromLabel || (pasukRange.from.ch + (pasukRange.from.v ? 'b' : 'a'));
+      right = pasukRange.toLabel || (pasukRange.to.ch + (pasukRange.to.v ? 'b' : 'a'));
+    } else if (corpus === 'mishna') {
+      left = String(pasukRange.from.ch);
+      right = String(pasukRange.to.ch);
+    } else {
+      const fmt = (r) => r.v >= 9999 ? String(r.ch) : `${r.ch}:${r.v}`;
+      left = fmt(pasukRange.from); right = fmt(pasukRange.to);
+    }
+    banner = `<div class="range-banner">${parNow ? `${esc(parName(parNow))} (${left} – ${right})` : `Showing ${left} – ${right} (inclusive)`}</div>`;
+  }
+
+  // Classic full render — entire selection in the DOM (no virtual list)
+  v.classList.remove('has-rashi');
+  if (v._virtScroll) {
+    v.removeEventListener('scroll', v._virtScroll);
+    v._virtScroll = null;
+  }
+
+  // Chunked render: build the first screenful right away, stream the rest in idle slices.
+  const jobs = pageJobs(ids, src, profiles);
+
+  // Two sides: each side starts with its name tag (syncSideUI writes it; a click on it picks that side)
+  const tag = id => tikkun ? `<button type="button" class="side-tag" data-side="${id}"></button>` : '';
+  v.innerHTML = jobs.map(j => `<div class="pane" id="pane-${j.id}">${tag(j.id)}${j.id === ids[0] ? banner : ''}</div>`).join('');
   v.classList.remove('is-preview');
   const loadBar = $('preview-load-bar');
   if (loadBar) loadBar.hidden = true;
 
-  const FIRST_BUDGET = 90000; // characters of HTML for the initial locked preview
+  // characters of HTML for the initial locked preview: about 50 pesukim, so nearly every aliyah and perek shows
+  // whole (a slider step takes ~0.1 s there); a part of the Siddur (a few hundred words) shows whole
+  const FIRST_BUDGET = corpus === 'siddur' ? 500000 : 400000;
   const sliceInto = budget => {
     let more = false;
     jobs.forEach(j => {
@@ -1978,6 +3216,7 @@ function render() {
     requestAnimationFrame(() => { if (token === _renderToken) markPdfPageBreaks(); });
   };
   const more = sliceInto(FIRST_BUDGET);
+  _shownPart = jobs[0].pos / Math.max(1, jobs[0].pieces.length);   // how much of it is on the screen (printPages)
   applyStyles();
   if (more) {
     // Stay locked on the first chunk. Print expands only for the print job, then restores.
@@ -1997,6 +3236,65 @@ function render() {
   }
 }
 
+/** For paper only: each perek that runs on (no new line per pasuk) goes in a block of its own. It looks the
+ *  same, and Chrome prints all of Bereishis in seconds; without it the time grows with the square of the length. */
+function flowBlocks(root) {
+  root.querySelectorAll('.pane > .ch').forEach(h => {
+    if (!h.nextSibling || h.nextSibling.nodeName !== 'SPAN') return;
+    const d = document.createElement('div'); d.className = 'flow';
+    while (h.nextSibling && !(h.nextSibling.classList && h.nextSibling.classList.contains('ch'))) d.append(h.nextSibling);
+    h.after(d);
+  });
+}
+const flowBlocksOff = root => root.querySelectorAll('.pane > .flow').forEach(d => d.replaceWith(...d.childNodes));
+
+/** About how many sheets of paper: the height on the screen, for the part that is not shown too, at the
+ *  paper's width. forms: the students who each get their own copy. */
+const PAPER_W = 760;
+function printPages(forms) {
+  const v = $('text-viewer'), daf = v.querySelectorAll('.vilna-daf').length, pane = $('pane-R');
+  if (daf || !pane) return daf * (forms ? forms.length : 1);
+  const own = .9 * v.clientWidth / PAPER_W * pane.scrollHeight / _shownPart / PDF_PAGE_H;   // .9: as measured on real prints
+  const size = (p, two) => p.fs * p.fs * (1 + p.lh / 100) * (two ? 2 : 1);
+  return forms ? forms.reduce((n, f) => n + Math.max(1, own * size(f.R, f.tikkun) / size(profiles.R, tikkun)), 0) : own;
+}
+/** Asks first when the print would be very long (the Print buttons; nothing can ask before Ctrl+P). */
+function printBigOk(forms) {
+  const n = Math.round(printPages(forms)); if (n <= 20) return true;
+  const some = forms ? 'fewer students, or less text' : corpus === 'tanach' ? 'a parsha, an aliyah or one perek' : corpus === 'siddur' ? 'fewer pieces' : 'a smaller part';
+  return confirm(`This is long: about ${n > 60 ? Math.round(n / 10) * 10 : n} pages.${n > 60 ? ' It can take a minute to get ready.' : ''}\n\nOK prints it all.\nCancel lets you pick ${some} first.`);
+}
+const printPage = () => { if (printBigOk()) window.print(); };
+
+/** "Genesis · Chapter 1–3", "Berakhot 2b" … for the print title and the PDF file name. */
+function printLabel() {
+  const titleSel = $('select-title');
+  const item = (library[corpus] || [])[titleSel && titleSel.value !== '' ? +titleSel.value : -1];
+  if (!item) return '';
+  const book = cleanTitle(item.title, corpus);
+  if (corpus === 'siddur') {
+    // "Siddur Ashkenaz · Ashrei"; several pieces of one tefillah: "… · Shabbos Mincha"
+    const chosen = siddurChosen(), at = [...siddurSel].map(i => chapters[i]).filter(Boolean), one = f => new Set(at.map(f)).size === 1;
+    if (!at.length) return book;
+    if (one(c => siddurPlace(c, false))) return book + ' · ' + (chosen.length === 1 && chosen[0].ids.length === 1 ? chosen[0].name : siddurPlace(at[0], one(c => c.part)));
+    return book;
+  }
+  const v = $('text-viewer');
+  if (v && v.classList.contains('vilna-mode')) {
+    const refs = [...v.querySelectorAll('.vilna-daf-ref')].map(e => e.textContent.trim()).filter(Boolean);
+    return refs.length ? book + ' ' + (refs.length > 1 ? refs[0] + '–' + refs[refs.length - 1] : refs[0]) : book;
+  }
+  const word = CH_WORD[corpus] || '';
+  if (parNow) return `${parName(parNow)} (${book} ${parRange(parNow.n, parNow.a).join('–')})`;
+  const from = $('range-from') ? $('range-from').value.trim() : '', to = $('range-to') ? $('range-to').value.trim() : '';
+  if (pasukRange && from) return book + ' · ' + (to && to !== from ? from + '–' + to : from);
+  const vis = getVisibleChapters();
+  const sel = $('select-chapter') ? $('select-chapter').value : 'all';
+  if (sel !== 'all' && vis[+sel]) return book + ' · ' + word + vis[+sel].label;
+  if (vis.length > 1) return book + ' · ' + word + vis[0].label + '–' + vis[vis.length - 1].label;
+  return book;
+}
+
 /** Insert approximate PDF page-end markers into the preview pane.
  *  Measure first, mutate second — avoids layout thrashing on large texts.
  *  Briefly forces real layout so content-visibility:auto doesn't give
@@ -2013,7 +3311,7 @@ function markPdfPageBreaks() {
 
   panes.forEach(pane => {
     const kids = [...pane.children].filter(
-      el => !el.classList.contains('pdf-page-end') && !el.classList.contains('range-banner')
+      el => !el.classList.contains('pdf-page-end') && !el.classList.contains('range-banner') && !el.classList.contains('side-tag')
     );
     if (!kids.length) return;
 
@@ -2121,10 +3419,28 @@ function loadControls() {
   $('tp-on').checked = p.tp.on; setSeg('tp-mode', p.tp.mode);
   { const op = tpOp(p); $('tp-op').value = op; $('tp-op-val').textContent = op + '%'; }
   buildTropes();
-  p.ls = Math.round(+p.ls) || 0;
+  profiles[side].ls = Math.round(+profiles[side].ls) || 0;   // the shown side only, also under "Both"
   $('font-picker').value = p.font; $('ls').value = p.ls; $('ls-val').textContent = p.ls + 'px'; $('fs').value = p.fs;
-  setSeg('side-seg', side); setSeg('content-seg', p.content);
+  $('ws').value = p.ws; $('ws-val').textContent = p.ws + 'px'; $('lh').value = p.lh; $('lh-val').textContent = '+' + p.lh + '%';
+  setSeg('side-seg', bothSides ? 'B' : side); setSeg('content-seg', p.content);
+  syncNkFontUI();
   applyStyles(); updateCount();
+}
+/** The Niqqud font list (the Hebrew Font list, plus "Same as letters") for the active column;
+ *  greyed out where it can't apply: Letters only, and the Vilna daf. */
+function syncNkFontUI() {
+  const sel = $('nk-font'), src = $('font-picker');
+  if (!sel || !src) return;
+  const p = P(), want = p.nk.font || '';
+  const list = [['', 'Same as letters'], ...[...src.options].filter(o => !o.dataset.mixed).map(o => [o.value, o.textContent.replace(/\s*\(Default\)$/, '')])];
+  const key = JSON.stringify(list);
+  if (sel._opts !== key) { sel.replaceChildren(...list.map(([v, t]) => new Option(t, v))); sel._opts = key; }
+  sel.value = want;
+  if (sel.value !== want) sel.value = '';
+  const why = corpus === 'gemara' && showVilna ? 'The Vilna daf keeps one font'
+    : p.content === 'stam' ? 'Letters only has no niqqud' : '';
+  sel.disabled = !!why;
+  sel.title = why || 'Draw the vowels from a second font; the letters keep the Hebrew Font';
 }
 const HL = ['nk', 'sh', 'tp'], HL_SW = { nk: 'nk-on', sh: 'sh-on', tp: 'tp-on' };
 function setHighlight(key, on) {
@@ -2235,6 +3551,7 @@ function cleanTitle(raw, c) {
 }
 
 function finishLibraryLoad(label) {
+  loadProblem = '';
   const n = c => (library[c] || []).length;
   const total = n('tanach') + n('mishna') + n('gemara') + n('siddur');
   setStatus('status-texts',
@@ -2252,6 +3569,11 @@ function finishLibraryLoad(label) {
   }
   updateTanachToolsVisibility(); updateChapterUI();
   fillSections();
+  if (!pageReady) {   // the first time: back to the page that was open last
+    const last = tidyPage(stuRead(PAGE_KEY));
+    pageReady = true;
+    if (last) guard(openPage)(last, true);
+  }
 }
 
 // Always load the library from the local relative path ./texts
@@ -2260,11 +3582,9 @@ async function tryAutoLoad() {
   try {
     const catRes = await fetch(`${LIB_BASE}/00_Catalog_Index.json`);
     if (!catRes.ok) {
-      setStatus('status-texts',
-        location.protocol === 'file:'
-          ? 'Serve the app (npx serve) so ./texts can load'
-          : 'Could not load ./texts/00_Catalog_Index.json',
-        false);
+      showLoadProblem(location.protocol === 'file:'
+        ? 'Serve the app (npx serve) so ./texts can load'
+        : 'Could not load ./texts/00_Catalog_Index.json');
       return false;
     }
     const catalog = await catRes.json();
@@ -2296,15 +3616,12 @@ async function tryAutoLoad() {
     }
     libraryMode = 'fetch';
     finishLibraryLoad('Library (auto)');
-    toast('Library ready', 'ok');
     return (library.tanach.length + library.mishna.length + library.gemara.length + library.siddur.length) > 0;
   } catch (e) {
     console.warn('Auto-load failed (open via local server, or pick the texts folder):', e);
-    setStatus('status-texts',
-      location.protocol === 'file:'
-        ? 'Serve the app (npx serve) so ./texts can load'
-        : ('Could not load ./texts: ' + (e.message || e)),
-      false);
+    showLoadProblem(location.protocol === 'file:'
+      ? 'Serve the app (npx serve) so ./texts can load'
+      : ('Could not load ./texts: ' + (e.message || e)));
     return false;
   }
 }
@@ -2340,7 +3657,7 @@ async function scanTexts(dir) {
       for await (const f of e.values()) {
         if (f.kind !== 'file' || !/\.json$/i.test(f.name)) continue;
         const raw = f.name.replace(/\.json$/i, '');
-        const rm = raw.match(/^(.+?)\s+Rashi\s+(Hebrew|English)$/i);
+        const rm = raw.match(/^(.+?)\s+(?:Rashi|Mefaresh)\s+(Hebrew|English)$/i);
         if (rm) {
           const book = rm[1].trim();
           const lang = rm[2].toLowerCase();
@@ -2400,6 +3717,7 @@ function fillSections() {
 
   if (!items.length) {
     cat.innerHTML = '<option value="">No books loaded</option>';
+    cat.hidden = false;
     titleSel.innerHTML = '<option value="">Book</option>';
     if (chapSel) chapSel.innerHTML = '<option value="">Chapter</option>';
     return;
@@ -2413,6 +3731,7 @@ function fillSections() {
   });
 
   cat.innerHTML = secs.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+  cat.hidden = secs.length < 2;   // the Siddur has one section: no menu for it
   // Ensure a section is selected
   if (!cat.value && secs.length) cat.value = secs[0];
   fillBooks();
@@ -2448,118 +3767,260 @@ function updateChapterUI() {
   if (cs) cs.hidden = sid || !hasChapters;
   // Siddur multi-select picker
   if (pk) pk.hidden = !(sid && hasChapters);
-  // Prev/Next arrows only when chapter dropdown is usable
-  const showArrows = !sid && hasChapters;
-  ['ch-prev', 'ch-next'].forEach(id => { const b = $(id); if (b) b.hidden = !showArrows; });
+  // Prev/Next: the chapter before or after; on the Siddur the piece (syncSiddur names it)
+  [['ch-prev', 'Previous chapter'], ['ch-next', 'Next chapter']].forEach(([id, name]) => {
+    const b = $(id); if (!b) return;
+    b.hidden = !hasChapters;
+    if (!sid) { b.disabled = false; b.title = name; b.setAttribute('aria-label', name); }
+  });
 }
-function updateSiddurCount() {
-  const e = $('siddur-count'); if (e) e.textContent = `Sections (${siddurSel.size}/${chapters.length})`;
-}
+/* ───────── Siddur: choosing tefillos (day → tefillah → part → piece, or a search) ───────── */
+/** What the menu shows. part: the open one ('' is a name too: a tefillah in one part), null when all are closed. */
+const sidView = { day: '', svc: '', part: undefined, q: '' };
+const sidIds = (day, svc, part) => {
+  const ids = [];
+  chapters.forEach((c, i) => { if (c.day === day && c.svc === svc && (part === undefined || c.part === part)) ids.push(i); });
+  return ids;
+};
+const sidAttr = s => esc(String(s)).replace(/"/g, '&quot;');
+const sidGo = (...place) => `data-go="${sidAttr(place.join('|'))}"`;                                  // a button that goes to a day, a tefillah or a part
+const sidAll = ids => `<button type="button" class="sid-all" data-ids="${ids}"></button>`;             // syncSiddur() writes "Add all" / "Remove all"
+const sidRow = (i, at = '', he = chapters[i].he) => `<label class="sid-piece"><input type="checkbox" data-i="${i}"><span class="sid-txt"><span class="sid-name">${esc(chapters[i].label)}</span>${at ? `<span class="sid-at">${esc(at)}</span>` : ''}</span><span class="sid-he" lang="he" dir="rtl">${esc(he)}</span></label>`;
 
-/** Split a Siddur label into service / section / item
- *  "Shacharis · Pesukei D'Zimra · Baruch She'amar"
- *    → { service: "Shacharis", section: "Pesukei D'Zimra", item: "Baruch She'amar" }
- *  "Mincha · Ashrei"
- *    → { service: "Mincha", section: "", item: "Ashrei" }
- *  "Birkas HaMazon"
- *    → { service: "", section: "", item: "Birkas HaMazon" }
- */
-function siddurLabelParts(label) {
-  const parts = String(label).split(/\s*·\s*/).filter(Boolean);
-  if (parts.length >= 3) {
-    return { service: parts[0], section: parts[1], item: parts.slice(2).join(' · ') };
-  }
-  if (parts.length === 2) {
-    return { service: parts[0], section: '', item: parts[1] };
-  }
-  return { service: '', section: '', item: parts[0] || label };
-}
-
+/** Draw the menu for sidView. Ticking a box never redraws it (syncSiddur), so the list stays where it is. */
 function buildSiddurPicker() {
-  const box = $('siddur-list'); if (!box) return;
+  const list = $('siddur-list'); if (!list) return;
+  const days = $('sid-days'), svcs = $('sid-svcs'), V = sidView;
   if (corpus !== 'siddur' || !chapters.length) {
-    box.innerHTML = '';
-    updateSiddurCount();
+    list.innerHTML = days.innerHTML = svcs.innerHTML = '';
+    syncSiddur();
     return;
   }
-
-  // ── Level 1: Weekday / Shabbos / Yom Tov / Other ──────────────────────
-  const catOrder = ['Weekday', 'Shabbos', 'Yom Tov', 'Other'];
-  const byCat = {};
-  chapters.forEach((c, i) => {
-    const cat = c.category || 'Other';
-    if (!byCat[cat]) byCat[cat] = [];
-    byCat[cat].push({ c, i, parts: siddurLabelParts(c.label) });
-  });
-
-  let html = '';
-  for (const cat of catOrder) {
-    const catItems = byCat[cat];
-    if (!catItems || !catItems.length) continue;
-
-    const checkedInCat = catItems.filter(({ i }) => siddurSel.has(i)).length;
-
-    // ── Level 2: service (Shacharis / Mincha / Kabbalas Shabbos …) ──────
-    const byService = {};
-    const serviceOrder = [];
-    catItems.forEach(entry => {
-      const svc = entry.parts.service || 'General';
-      if (!byService[svc]) { byService[svc] = []; serviceOrder.push(svc); }
-      byService[svc].push(entry);
-    });
-
-    html += `<details class="sid-cat"${checkedInCat ? ' open' : ''}>
-      <summary class="sid-cat-sum">
-        <span class="sid-cat-name">${esc(cat)}</span>
-        <span class="sid-cat-count">${checkedInCat}/${catItems.length}</span>
-      </summary>
-      <div class="sid-cat-body">`;
-
-    for (const svc of serviceOrder) {
-      const svcItems = byService[svc];
-      const showServiceHeader = serviceOrder.length > 1 && svc !== 'General';
-
-      if (showServiceHeader) {
-        const checkedInSvc = svcItems.filter(({ i }) => siddurSel.has(i)).length;
-        html += `<details class="sid-svc"${checkedInSvc ? ' open' : ''}>
-          <summary class="sid-svc-sum">
-            <span class="sid-svc-name">${esc(svc)}</span>
-            <span class="sid-svc-count">${checkedInSvc}/${svcItems.length}</span>
-          </summary>
-          <div class="sid-svc-body">`;
-      }
-
-      // ── Level 3: section headers (Pesukei D'Zimra, Birchos HaShachar…) ─
-      const bySection = {};
-      const sectionOrder = [];
-      svcItems.forEach(entry => {
-        const sec = entry.parts.section || '';
-        if (!bySection[sec]) { bySection[sec] = []; sectionOrder.push(sec); }
-        bySection[sec].push(entry);
-      });
-
-      for (const sec of sectionOrder) {
-        const secItems = bySection[sec];
-        if (sec) {
-          html += `<div class="sid-sec-title">${esc(sec)}</div>`;
-        }
-        html += secItems.map(({ i, parts }) => {
-          const display = parts.item || parts.section || parts.service || 'Prayer';
-          return `<label class="chk"><input type="checkbox" data-i="${i}" ${siddurSel.has(i) ? 'checked' : ''}><span>${esc(display)}</span></label>`;
-        }).join('');
-      }
-
-      if (showServiceHeader) {
-        html += `</div></details>`;
-      }
-    }
-
-    html += `</div></details>`;
+  const had = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.go : '';
+  const dayNames = SIDDUR_DAYS.map(d => d[0]).filter(d => chapters.some(c => c.day === d));
+  if (!dayNames.includes(V.day)) V.day = dayNames[0];
+  const svcNames = [...new Set(chapters.filter(c => c.day === V.day).map(c => c.svc))];
+  if (!svcNames.includes(V.svc)) { V.svc = svcNames[0]; V.part = undefined; }
+  const ids = sidIds(V.day, V.svc), parts = [...new Set(ids.map(i => chapters[i].part))];
+  if (V.part !== null && !parts.includes(V.part)) V.part = parts[0];
+  const searching = V.q.trim().length > 1;
+  $('siddur-picker').classList.toggle('searching', searching);
+  days.innerHTML = dayNames.map(d => `<button type="button" ${sidGo(d)} aria-pressed="${d === V.day}">${esc(d)}</button>`).join('');
+  svcs.innerHTML = svcNames.map(s => `<button type="button" ${sidGo(V.day, s)} aria-pressed="${s === V.svc}"><span>${esc(s)}</span><span class="sid-dot"></span></button>`).join('');
+  if (searching) list.innerHTML = sidResultsHTML(V.q);
+  else {
+    const name = siddurPlace({ day: V.day, svc: V.svc }, false);
+    list.innerHTML = `<div class="sid-head"><span>${esc(name)}</span>${ids.length > 1 ? sidAll(ids) : ''}</div>` + parts.map(p => {
+      const mine = sidIds(V.day, V.svc, p), rows = () => `<div class="sid-pieces">${mine.map(i => sidRow(i)).join('')}</div>`;
+      if (parts.length < 2) return rows();
+      const open = p === V.part;
+      return `<div class="sid-part${open ? ' open' : ''}"><div class="sid-part-head"><button type="button" class="sid-open" ${sidGo(V.day, V.svc, p)} aria-expanded="${open}"><span>${esc(p)}</span><span class="sid-num" data-ids="${mine}"></span></button>${sidAll(mine)}</div>${open ? rows() : ''}</div>`;
+    }).join('');
   }
-
-  box.innerHTML = html;
-  updateSiddurCount();
+  syncSiddur();
+  if (had) { const b = [...$('siddur-picker').querySelectorAll('[data-go]')].find(x => x.dataset.go === had); if (b) b.focus({ preventScroll: true }); }
 }
+
+/** The chosen pieces by name; a whole part is one name. [{ name, ids }] in the siddur's order. */
+function siddurChosen() {
+  const places = new Map();
+  [...siddurSel].sort((a, b) => a - b).forEach(i => {
+    const c = chapters[i]; if (!c) return;
+    const k = c.day + '|' + c.svc + '|' + c.part;
+    if (!places.has(k)) places.set(k, []);
+    places.get(k).push(i);
+  });
+  return [...places.values()].flatMap(ids => {
+    const c = chapters[ids[0]];
+    return ids.length > 1 && ids.length === sidIds(c.day, c.svc, c.part).length ? [{ name: c.part || c.svc, ids }] : ids.map(i => ({ name: chapters[i].label, ids: [i] }));
+  });
+}
+
+/** Ticks, counts, the chosen list and ◀ ▶, after any change of what is chosen. */
+function syncSiddur() {
+  const pk = $('siddur-picker'); if (!pk) return;
+  const n = siddurSel.size, chosen = siddurChosen(), idsOf = e => e.dataset.ids.split(',').map(Number);
+  $('siddur-count').textContent = !n ? 'Choose a tefillah' : chosen.length === 1 ? chosen[0].name : n + ' pieces';
+  pk.querySelectorAll('input[data-i]').forEach(cb => { cb.checked = siddurSel.has(+cb.dataset.i); });
+  pk.querySelectorAll('.sid-all').forEach(b => {
+    const all = idsOf(b).every(i => siddurSel.has(i));
+    b.textContent = all ? 'Remove all' : 'Add all';
+    b.classList.toggle('on', all);
+  });
+  pk.querySelectorAll('.sid-num').forEach(e => {
+    const ids = idsOf(e), k = ids.filter(i => siddurSel.has(i)).length;
+    e.textContent = k ? `${k} of ${ids.length}` : ids.length;
+    e.classList.toggle('on', k > 0);
+  });
+  const places = new Set([...siddurSel].flatMap(i => chapters[i] ? [chapters[i].day, chapters[i].day + '|' + chapters[i].svc] : []));
+  pk.querySelectorAll('#sid-days [data-go], #sid-svcs [data-go]').forEach(b => b.classList.toggle('has', places.has(b.dataset.go)));
+  const SHOW = 3;
+  $('sid-chosen').innerHTML = !n ? '<span class="sid-none">Nothing chosen yet</span>'
+    : chosen.slice(0, SHOW).map(g => `<button type="button" class="sid-chip" data-ids="${g.ids}" title="Take ${sidAttr(g.name)} off the page"><span>${esc(g.name)}</span> ×</button>`).join('') + (chosen.length > SHOW ? `<span class="sid-none">+${chosen.length - SHOW} more</span>` : '');
+  $('siddur-none').disabled = !n;
+  if (corpus === 'siddur') [['ch-prev', -1, 'Before'], ['ch-next', 1, 'After']].forEach(([id, d, word]) => {
+    const b = $(id), c = chapters[siddurStep(d)]; if (!b) return;
+    b.disabled = !c;
+    b.title = c ? `${word} this: ${c.label}` : '';
+    b.setAttribute('aria-label', c ? `${d < 0 ? 'Previous' : 'Next'} piece: ${c.label}` : d < 0 ? 'Previous piece' : 'Next piece');
+  });
+}
+
+/** The piece ◀ or ▶ goes to: the one before the first chosen, or after the last (nothing chosen: where the menu is). */
+function siddurStep(d) {
+  if (!siddurSel.size) return d > 0 ? sidIds(sidView.day, sidView.svc, sidView.part === null ? undefined : sidView.part)[0] : -1;
+  return d > 0 ? Math.max(...siddurSel) + 1 : Math.min(...siddurSel) - 1;
+}
+function stepSiddur(d) {
+  const i = siddurStep(d), c = chapters[i]; if (!c) return;
+  siddurSel = new Set([i]);
+  Object.assign(sidView, { day: c.day, svc: c.svc, part: c.part });
+  buildSiddurPicker(); render();
+  $('text-viewer').scrollTop = 0;
+}
+function openSiddurPicker() {
+  const pk = $('siddur-picker'); if (!pk || pk.hidden) return;
+  pk.open = true;
+  // Ready to type, but on a touch screen that would bring up the keyboard
+  if (window.matchMedia('(pointer: fine)').matches) $('sid-q').focus({ preventScroll: true });
+}
+
+/** A typing mistake or two between words (both folded). */
+function sidNear(a, b) {
+  const max = a.length < 4 ? 0 : a.length < 6 ? 1 : 2;
+  if (!max || Math.abs(a.length - b.length) > max) return false;
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length] <= max;
+}
+/** What a search finds: { groups: whole tefillos and parts, others: those that only hold the word in their name, pieces: [number, Hebrew to show], near: only by a close spelling }.
+ *  English goes by sound (foldEnglish), Hebrew by letters: a name, then opening words, then any words of the piece. */
+function sidSearch(q) {
+  const also = s => SIDDUR_ALSO[String(s).split(':')[0]] || '';
+  const places = [...new Set(chapters.map(c => c.day + '|' + c.svc))].flatMap(k => {
+    const [day, svc] = k.split('|'), parts = [...new Set(sidIds(day, svc).map(i => chapters[i].part))];
+    return [{ day, svc, ids: sidIds(day, svc) }].concat(parts.length > 1 ? parts.map(part => ({ day, svc, part, ids: sidIds(day, svc, part) })) : []);
+  }).filter(g => g.ids.length > 1);
+  const best = list => list.filter(x => x[0] >= 0).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (/[א-ת]/.test(q)) {
+    const want = ' ' + siddurBare(q), has = s => (' ' + siddurBare(also(s))).includes(want);
+    const pieces = chapters.map((c, i) => {
+      if (c.bare === undefined) c.bare = ' ' + siddurBare(c.verses.map(v => runsText(siddurRuns(v, c.plain), 't')).join(' '));
+      if (has(c.label)) return [0, i, c.he];
+      const at = c.bare.indexOf(want);
+      if (at === 0 || (' ' + siddurBare(c.he)).startsWith(want)) return [1, i, c.he];
+      return at < 0 ? [-1] : [2, i, '… ' + c.bare.slice(at + 1).split(' ', 5).join(' ')];
+    });
+    return { groups: places.filter(g => has(g.part || g.svc)), others: [], pieces: best(pieces).map(x => x.slice(1)) };
+  }
+  const words = q.trim().split(/\s+/).map(w => [foldEnglish(w), foldEnglish(w, false)]).filter(w => w[0] && w[1]);
+  if (!words.length) return { groups: [], others: [], pieces: [] };
+  const fold = (...s) => foldEnglish(s.join(' ')).split(' ').filter(Boolean);
+  const joined = words.map(w => w[1]).join('');
+  const starts = (x, w) => x.startsWith(w[0]) || x.startsWith(w[1]), near = (x, w) => starts(x, w) || sidNear(w[0], x);
+  const spelled = t => ' ' + t.toLowerCase().replace(/[^a-z ]/g, '').replace(/([a-z])\1+/g, '$1'), typed = spelled(q.trim());
+  // 0 the name starts so, 1 all the words are in the name, 2 some are in its place ("ashrei mincha"), -1 no;
+  // 3 and 4: like 0 and 1, but only the sound is alike (kaddish, Chodesh)
+  const rank = (name, place, same) => {
+    const its = fold(name, also(name)), where = fold(...place), hit = list => words.map(w => list.some(x => same(x, w))), inName = hit(its), inPlace = hit(where);
+    const far = spelled(name + ' ' + also(name)).includes(typed) ? 0 : 3;
+    if (joined.length > 3 && its.join('').startsWith(joined)) return far;
+    if (!inName.some(Boolean)) return -1;
+    const missing = words.filter((w, k) => !inName[k] && !inPlace[k]).length;
+    if (missing) return same === near && words.some((w, k) => inName[k] && w[0].length > 2) ? 5 + missing + (same(its[0], words[0]) ? 0 : .5) : -1;   // the closest names may lack a word (alenu leshabeach)
+    return !inName.every(Boolean) ? 2 : same(its[0], words[0]) ? far : far + 1;
+  };
+  const find = same => {
+    const gs = best(places.map((g, k) => [rank(g.part || g.svc, [g.day, g.svc, also(g.svc)], same), k, g]));
+    const ps = best(chapters.map((c, k) => [rank(c.label, [c.day, c.svc, c.part, also(c.svc), also(c.part)], same), k]));
+    const exact = [...gs, ...ps].some(x => x[0] < 2);
+    // A part comes before the pieces when it goes by that name, not when the word is only somewhere in it (Korbanos & Ashrei)
+    const named = ([r, , g]) => r < 5 && (r < 2 || !exact) && (r % 3 === 0 || (r % 3 === 1 && !!also(g.part || g.svc)));
+    return { groups: gs.filter(named).map(x => x[2]), others: gs.filter(x => !named(x)).map(x => x[2]), pieces: ps.map(([, k]) => [k, chapters[k].he]) };
+  };
+  const found = find(starts);
+  return found.groups.length || found.others.length || found.pieces.length ? found : { ...find(near), near: true };
+}
+function sidResultsHTML(q) {
+  const { groups, others, pieces, near } = sidSearch(q), MAX = 40;
+  const whole = list => !list.length ? '' : '<div class="sid-group">A whole part</div>' + list.slice(0, 12).map(g => {
+    const name = siddurPlace(g, false);
+    return `<div class="sid-part"><div class="sid-part-head"><button type="button" class="sid-open" ${g.part === undefined ? sidGo(g.day, g.svc) : sidGo(g.day, g.svc, g.part)}><span>${esc(g.part || name)}</span>${g.part ? `<span class="sid-at">${esc(name)}</span>` : ''}<span class="sid-num" data-ids="${g.ids}"></span></button>${sidAll(g.ids)}</div></div>`;
+  }).join('');
+  if (!groups.length && !others.length && !pieces.length) return '<div class="sid-nothing">Nothing found. Try the first words of the tefillah, in English or Hebrew letters.</div>';
+  return (near ? '<div class="sid-group">Closest names</div>' : '')
+    + whole(groups)
+    + (pieces.length ? '<div class="sid-group">One piece</div><div class="sid-pieces">' + pieces.slice(0, MAX).map(([i, he]) => sidRow(i, siddurPlace(chapters[i]), he)).join('') + '</div>' : '')
+    + (pieces.length > MAX ? `<div class="sid-nothing">${pieces.length - MAX} more. Type another word to narrow it down.</div>` : '')
+    + whole(others);
+}
+
+/** Wire the menu once (init). */
+function initSiddurPicker() {
+  const pk = $('siddur-picker'), q = $('sid-q'); if (!pk || !q) return;
+  const changed = () => { syncSiddur(); render(); };
+  pk.addEventListener('change', e => {
+    const cb = e.target.closest('input[data-i]'); if (!cb) return;
+    cb.checked ? siddurSel.add(+cb.dataset.i) : siddurSel.delete(+cb.dataset.i);
+    changed();
+  });
+  pk.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.id === 'siddur-none') { siddurSel.clear(); changed(); return; }
+    if (b.id === 'sid-done') { pk.open = false; $('siddur-count').focus(); return; }
+    if (b.dataset.ids) {   // Add all / Remove all, or a chosen name's ×
+      const ids = b.dataset.ids.split(',').map(Number), off = b.classList.contains('sid-chip') || ids.every(i => siddurSel.has(i));
+      ids.forEach(i => off ? siddurSel.delete(i) : siddurSel.add(i));
+      changed();
+      return;
+    }
+    if (b.dataset.go === undefined) return;
+    const [day, svc, part] = b.dataset.go.split('|'), searching = pk.classList.contains('searching');
+    if (svc === undefined) Object.assign(sidView, { day, svc: '', part: undefined });
+    else if (part === undefined) Object.assign(sidView, { day, svc, part: undefined });
+    else Object.assign(sidView, { day, svc, part: !searching && sidView.part === part ? null : part });
+    if (searching) q.value = sidView.q = '';
+    buildSiddurPicker();
+    const open = $('siddur-list').querySelector('.sid-part.open');
+    if (part === undefined) $('siddur-list').scrollTop = 0;
+    else if (open) open.scrollIntoView({ block: 'nearest' });
+  });
+  q.oninput = debounce(() => { sidView.q = q.value; buildSiddurPicker(); $('siddur-list').scrollTop = 0; }, 120);
+  pk.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || !pk.open) return;
+    e.preventDefault();
+    if (q.value) { q.value = sidView.q = ''; buildSiddurPicker(); q.focus(); }
+    else { pk.open = false; $('siddur-count').focus(); }
+  });
+  if ($('opt-sid-notes')) $('opt-sid-notes').onchange = e => { sidNotes = e.target.checked; render(); };
+}
+
+/** One line of the siddur's file as page HTML: the davening, its instructions small and grey (or left out), headings on their own. */
+function siddurLineHTML(raw, c, stam) {
+  let out = '', line = '', said = false;
+  const flush = () => {
+    line = line.replace(/^(?:\s|<br>)+|(?:\s|<br>)+$/g, '');
+    if (line) out += `<p class="pasuk-unit sid-line${said ? '' : ' sid-only-note'}">${line}</p>`;
+    line = ''; said = false;
+  };
+  siddurRuns(raw, c.plain).forEach(([k, s]) => {
+    if (k === 'br') { line += '<br>'; return; }
+    if (k === 'h') { flush(); out += `<div class="sid-h">${esc(cleanVerse(s))}</div>`; return; }
+    if (k === 'n' && !sidNotes && c.he) return;   // a piece that is only an instruction (c.he is empty) always shows
+    const text = cleanVerse(s), pad = x => x ? ' ' : '';
+    const html = k === 'n' ? `<span class="sid-note">${esc(text)}</span>`
+      : (lineBreakPostPasuk ? text.split(/(?<=[:׃])\s+/) : [text]).map(x => textHTML(stam ? x.replace(STAM_RE, '') : x)).join('<br>');
+    if (k === 't' && /[א-ת]/.test(text)) said = true;
+    line += pad(/^\s/.test(s)) + html + pad(/\s$/.test(s));
+  });
+  flush();
+  return out;
+}
+
 function fillChapterSelect() {
   const chapSel = $('select-chapter');
   const visible = getVisibleChapters();
@@ -2568,16 +4029,80 @@ function fillChapterSelect() {
     chapSel.innerHTML =
       visible.map((c, i) => `<option value="${i}">${CH_WORD[corpus] || ''}${esc(c.label)}</option>`).join('') +
       (visible.length > 1 ? '<option value="all">Whole selection</option>' : '');
+    // A range of pesukim shows whole, so the menu says "Whole selection" while it is on
+    const was = chapSel._range; chapSel._range = corpus === 'tanach' && !!pasukRange && visible.length > 1;
     if (visible.length) {
-      if (prev === 'all') chapSel.value = 'all';
+      if (chapSel._range || (prev === 'all' && !was)) chapSel.value = 'all';
       else {
         const keep = parseInt(prev, 10);
         chapSel.value = (Number.isFinite(keep) && keep >= 0 && keep < visible.length) ? String(keep) : '0';
       }
+      const at = pageWant ? visible.findIndex(c => c.label === pageWant.ch) : -1;   // a sheet being opened names its chapter
+      if (at >= 0) chapSel.value = String(at); else if (pageWant && pageWant.ch === 'all' && visible.length > 1) chapSel.value = 'all';
     }
   }
-  siddurSel = new Set(corpus === 'siddur' && chapters.length ? [0] : []);
+  siddurSel = new Set(pageWant ? sidFind(pageWant.sid) : []);
+  const first = chapters[Math.min(...siddurSel)];
+  if (first) Object.assign(sidView, { day: first.day, svc: first.svc, part: first.part });
   buildSiddurPicker(); updateChapterUI();
+}
+
+/* ───────── Parsha and aliyah (Chumash): a quick way to a range ───────── */
+let parNow = null;   // { n: parsha, a: aliyah, or -1 for all of it } while the range on the page is exactly that
+const parRange = (n, a) => { const al = PARSHA_LIST[n].al; return a < 0 ? [al[0][0], al[6][1]] : al[a]; };
+const parName = at => PARSHA_LIST[at.n].name + (at.a < 0 ? '' : ' · ' + ALIYAH_NAMES[at.a]);
+function parFind() {
+  const it = curItem();
+  if (corpus !== 'tanach' || !it || !pasukRange) return null;
+  const ref = r => r.ch + ':' + r.v, from = ref(pasukRange.from), to = ref(pasukRange.to);
+  for (let n = 0; n < PARSHA_LIST.length; n++) if (PARSHA_LIST[n].book === it.title)
+    for (let a = -1; a < 7; a++) { const r = parRange(n, a); if (r[0] === from && r[1] === to) return { n, a }; }
+  return null;
+}
+/** The two menus and ◀ ▶ follow the page (every render): a typed range that is a whole parsha shows as that parsha. */
+function syncParsha() {
+  const sel = $('select-parsha'), al = $('select-aliyah'); if (!sel || !al) return;
+  parNow = parFind();
+  sel.hidden = corpus !== 'tanach' || $('select-category').value !== 'Torah';
+  sel.value = parNow ? String(parNow.n) : '';
+  al.hidden = sel.hidden || !parNow;
+  al.value = parNow ? String(parNow.a) : '-1';
+  if (parNow) [['ch-prev', 'Previous '], ['ch-next', 'Next ']].forEach(([id, word]) => {
+    const b = $(id); b.title = word + (parNow.a < 0 ? 'parsha' : 'aliyah'); b.setAttribute('aria-label', b.title);
+  });
+}
+/** Show a parsha (a = -1) or one of its aliyos, opening its Chumash first if another book is open. */
+const pickParsha = guard(async (n, a) => {
+  const i = library.tanach.findIndex(x => x.title === PARSHA_LIST[n].book);
+  if (i < 0) { toast(PARSHA_LIST[n].book + ' is not in the library', 'warn'); return; }
+  [$('range-from').value, $('range-to').value] = parRange(n, a);
+  if ($('select-title').value !== String(i)) { $('select-title').value = String(i); await openBook(); }
+  else await applyTanachOptions();
+  $('text-viewer').scrollTop = 0;
+});
+/** ◀ ▶ while a parsha is on the page: the next parsha, or the next aliyah (on into the next parsha). */
+function stepParsha(d) {
+  let { n, a } = parNow;
+  if (a < 0) n += d;
+  else { a += d; if (a > 6) { n++; a = 0; } else if (a < 0) { n--; a = 6; } }
+  if (PARSHA_LIST[n]) pickParsha(n, a);
+}
+/** Another book was picked: the parsha's range belongs to the last one. */
+function dropParsha() {
+  if (!parNow) return;
+  $('range-from').value = $('range-to').value = ''; pasukRange = null;
+}
+function initParsha() {
+  const sel = $('select-parsha'); if (!sel) return;
+  const books = [...new Set(PARSHA_LIST.map(p => p.book))];
+  sel.innerHTML = '<option value="">Parsha</option>' + books.map(b => `<optgroup label="${b}">` +
+    PARSHA_LIST.map((p, i) => p.book === b ? `<option value="${i}">${esc(p.name)}</option>` : '').join('') + '</optgroup>').join('');
+  $('select-aliyah').innerHTML = '<option value="-1">Whole parsha</option>' + ALIYAH_NAMES.map((a, i) => `<option value="${i}">${esc(a)}</option>`).join('');
+  sel.onchange = () => {
+    if (sel.value !== '') { pickParsha(+sel.value, -1); return; }
+    $('select-chapter').value = '0'; onChapterChange();   // "Parsha": back to choosing by chapter
+  };
+  $('select-aliyah').onchange = e => { if (parNow) pickParsha(parNow.n, +e.target.value); };
 }
 
 async function applyTanachOptions() {
@@ -2592,8 +4117,9 @@ async function applyTanachOptions() {
   }
 
   // Only fetch what is newly needed; layers already loaded stay in memory so toggling is instant.
+  const sideEn = sideName(corpus === 'gemara' ? bookTitle : '').en;
   if (showRashi && bookTitle && !rashiChapters) {
-    toast('Loading Rashi…');
+    toast(`Loading ${sideEn}…`);
     const loaded = await loadSideText(
       bookTitle, 'rashi-he',
       item && item.origTitle,
@@ -2606,10 +4132,10 @@ async function applyTanachOptions() {
       const viaFile = location.protocol === 'file:';
       toast(viaFile
         ? 'Serve the app (npx serve) so Rashi can load from ./texts'
-        : 'No Rashi found for ' + bookTitle + ' — check texts/05_Commentaries', 'warn');
+        : `No ${sideEn} found for ` + bookTitle + ' — check texts/05_Commentaries', 'warn');
     } else {
       rashiChapters = alignCommentaryLabels(rashiChapters);
-      toast('Rashi ready · ' + rashiChapters.length + ' sections', 'ok');
+      toast(`${sideEn} ready · ` + rashiChapters.length + ' sections', 'ok');
     }
   }
   if (showRashi && showRashiEn && bookTitle && !rashiEnChapters) {
@@ -2695,7 +4221,7 @@ const openBook = guard(async () => {
       fillChapterSelect();
       updateTanachToolsVisibility();
       const chapSel = $('select-chapter');
-      if (chapSel && chapters.length) chapSel.value = '0';
+      if (chapSel && chapters.length && !pageWant) chapSel.value = '0';
       toast(item.title + ' · ' + labels.length + ' amudim (local)', 'ok');
       render();
       return;
@@ -2730,10 +4256,10 @@ const openBook = guard(async () => {
       if (!verses.length) return;
       const x = i + 2;
       const label = Math.floor(x / 2) + (x % 2 === 0 ? 'a' : 'b');
-      chapters.push({ label, verses });
+      chapters.push({ label, verses, idx: i });   // idx: the amud's slot in the file, as in its Rashi / Tosafot
     });
   } else if (corpus === 'siddur') {
-    chapters = toSiddurChapters(root).filter(c => c.verses && c.verses.length);
+    chapters = toSiddurChapters(root);
   } else {
     chapters = toChapters(root);
     chapters = chapters.filter(c => c.verses && c.verses.length);
@@ -2746,29 +4272,44 @@ const openBook = guard(async () => {
     await applyTanachOptions();
   } else {
     render();
+    if (!siddurSel.size) openSiddurPicker();   // nothing is chosen yet: the menu is the next step
   }
 });
 
+/** Drop the active range but stay on the chapter/daf at index `i` of the range's menu:
+ *  the menu is rebuilt for the whole book, so the index must be translated. Returns the
+ *  chapter's index in the whole book (or -1). */
+function clearRangeAt(i) {
+  const vis = getVisibleChapters();
+  const lab = vis[i] ? vis[i].label : null;
+  pasukRange = null;
+  if ($('range-from')) $('range-from').value = '';
+  if ($('range-to')) $('range-to').value = '';
+  if ($('pasuk-range')) $('pasuk-range').value = '';
+  const full = lab == null ? -1 : chapters.findIndex(c => c.label === lab);
+  fillChapterSelect();
+  if (full >= 0 && $('select-chapter')) $('select-chapter').value = String(full);
+  return full;
+}
 const onChapterChange = guard(async () => {
-  // Choosing a specific chapter clears any active range so the dropdown works
-  if (pasukRange) {
-    pasukRange = null;
-    if ($('range-from')) $('range-from').value = '';
-    if ($('range-to')) $('range-to').value = '';
-    if ($('pasuk-range')) $('pasuk-range').value = '';
-  }
+  // Choosing a specific chapter clears any active range so the dropdown works;
+  // "Whole selection" means the range itself, so it stays.
+  const sel = $('select-chapter');
+  if (pasukRange && sel && sel.value !== 'all') clearRangeAt(parseInt(sel.value, 10));
   render();
   if (showTranslation && await ensureTranslation()) render();
 });
 function stepChapter(d) {
+  if (corpus === 'siddur') { stepSiddur(d); return; }
+  if (parNow) { stepParsha(d); return; }
   const s = $('select-chapter');
   if (!s || !s.options.length) return;
   // Clear range so arrows navigate chapters instead of being overridden
+  // (from the chapter now shown, not from the same menu position in the whole book)
   if (pasukRange) {
-    pasukRange = null;
-    if ($('range-from')) $('range-from').value = '';
-    if ($('range-to')) $('range-to').value = '';
-    if ($('pasuk-range')) $('pasuk-range').value = '';
+    const cur = s.value === 'all' ? 0 : parseInt(s.value, 10);
+    const full = clearRangeAt(Number.isFinite(cur) ? cur : 0);
+    if (full >= 0) s.selectedIndex = full;
   }
   const i = s.selectedIndex + d;
   if (i >= 0 && i < s.options.length) {
@@ -2789,8 +4330,9 @@ function parseCSV(text) {
     for (const ch of line) { if (ch === '"') q = !q; else if (ch === ',' && !q) { row.push(cur); cur = ''; } else cur += ch; }
     row.push(cur);
     const display = (row[0] || '').trim();
-    const root = normRoot(display); if (!root) return;
-    rootOcc.set(root, row[2]);
+    // Key without shin/sin dots (ישׁב → ישב), as the user types it and the text is matched
+    const root = rootKeyOf(display); if (!root) return;
+    rootOcc.set(root, String((+rootOcc.get(root) || 0) + (+row[2] || 0)));
     rootRows.push({ root, display, occ: row[2], ex: (row[53] || '').trim() });
   });
 }
@@ -2829,13 +4371,15 @@ async function scanRoots(dir) {
   setStatus('status-csv', `${pick.name} (${parts.join(' · ')})`);
   updateCount();
 }
+/** Dyslex-Kriyah draws the plain hyphen as a final mem: leave that one character to the next font. */
+const fontRange = file => /^Dyslex/i.test(file) ? { unicodeRange: 'U+0-2C, U+2E-10FFFF' } : {};
 async function scanFonts(dir) {
   let bad = 0;
   for await (const h of walkFiles(dir)) {
     if (!/\.(otf|ttf|woff2?)$/i.test(h.name) || fonts.some(f => f.file === h.name)) continue;
     try {
       const name = 'UserFont_' + h.name.replace(/[^a-zA-Z0-9]/g, '_');
-      const ff = new FontFace(name, await (await h.getFile()).arrayBuffer()); await ff.load(); document.fonts.add(ff);
+      const ff = new FontFace(name, await (await h.getFile()).arrayBuffer(), fontRange(h.name)); await ff.load(); document.fonts.add(ff);
       fonts.push({ name, file: h.name, label: fontLabel(h.name) });
     } catch (e) { bad++; }
   }
@@ -2847,15 +4391,16 @@ async function scanFonts(dir) {
       opts += `<option value="${esc(dyslex.name)}">${esc(dyslex.label || 'Dyslex-Kriyah')} (Default)</option>`;
     }
     opts += '<option value="Rubik">Rubik</option>';
+    opts += '<option value="Frank Ruhl Libre">Frank Ruhl Libre</option>';
+    opts += '<option value="Noto Sans Hebrew">Noto Sans Hebrew</option>';
+    opts += '<option value="David Libre">David Libre</option>';
     opts += others.map(f => `<option value="${esc(f.name)}">${esc(f.label || fontLabel(f.file))}</option>`).join('');
     $('font-picker').innerHTML = opts;
-    if (dyslex && (P().font === 'Rubik' || P().font === DYSLEX_FONT || !fonts.some(f => f.name === P().font))) {
-      profiles.R.font = dyslex.name;
-      profiles.L.font = dyslex.name;
-    }
+    settleFonts(dyslex);
     $('font-picker').value = P().font;
+    syncNkFontUI();
   }
-  setStatus('status-fonts', `${fonts.length} font(s) loaded` + (bad ? `, ${bad} skipped` : ''), fonts.length > 0);
+  setStatus('status-fonts', fonts.length ? `${fonts.length} fonts loaded` + (bad ? `, ${bad} skipped` : '') : 'The bundled fonts could not load', fonts.length > 0);
 }
 const FOLDERS = { texts: { scan: scanTexts, st: 'status-texts' }, roots: { scan: scanRoots, st: 'status-csv' }, fonts: { scan: scanFonts, st: 'status-fonts' } };
 const idb = () => new Promise((res, rej) => { const r = indexedDB.open('otiyot-press', 1); r.onupgradeneeded = () => r.result.createObjectStore('h'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
@@ -2877,6 +4422,19 @@ function fontLabel(file) {
   return String(file || '').replace(/\.(otf|ttf|woff2?)$/i, '');
 }
 
+/** After the font list is rebuilt: a column whose font isn't on it (the start-up placeholder, or a
+ *  remembered font that is gone) gets Dyslex-Kriyah, and a Niqqud font that is gone goes back to
+ *  "Same as letters". A font the teacher chose stays: before Dec 2026 any font not loaded from a file,
+ *  Rubik included, was reset here, which would undo remembered and student settings. */
+function settleFonts(dyslex) {
+  const have = new Set([...$('font-picker').options].map(o => o.value));
+  let font = false, nk = false;
+  for (const p of [profiles.R, profiles.L]) {
+    if (dyslex && !have.has(p.font)) { p.font = dyslex.name; font = true; }
+    if (p.nk.font && !have.has(p.nk.font)) { p.nk.font = ''; nk = true; }
+  }
+  if (nk) render(); else if (font) applyStylesSoon();
+}
 async function tryAutoFonts() {
   // Filenames match the friendly names on disk under ./fonts/
   const fontFiles = [
@@ -2896,7 +4454,7 @@ async function tryAutoFonts() {
     if (fonts.some(f => f.file === file)) continue;
     try {
       const name = 'UserFont_' + file.replace(/[^a-zA-Z0-9]/g, '_');
-      const ff = new FontFace(name, `url(./fonts/${encodeURIComponent(file)})`);
+      const ff = new FontFace(name, `url(./fonts/${encodeURIComponent(file)})`, fontRange(file));
       await ff.load();
       document.fonts.add(ff);
       fonts.push({ name, file, label: fontLabel(file) });
@@ -2913,16 +4471,16 @@ async function tryAutoFonts() {
         opts += `<option value="${esc(dyslex.name)}">${esc(dyslex.label || 'Dyslex-Kriyah')} (Default)</option>`;
       }
       opts += '<option value="Rubik">Rubik</option>';
+    opts += '<option value="Frank Ruhl Libre">Frank Ruhl Libre</option>';
+    opts += '<option value="Noto Sans Hebrew">Noto Sans Hebrew</option>';
+    opts += '<option value="David Libre">David Libre</option>';
       opts += others.map(f => `<option value="${esc(f.name)}">${esc(f.label || fontLabel(f.file))}</option>`).join('');
       sel.innerHTML = opts;
-      // Prefer Dyslex-Kriyah as default when available
-      if (dyslex && (P().font === 'Rubik' || P().font === DYSLEX_FONT || !fonts.some(f => f.name === P().font))) {
-        profiles.R.font = dyslex.name;
-        profiles.L.font = dyslex.name;
-      }
+      settleFonts(dyslex);
       sel.value = P().font;
+      syncNkFontUI();
     }
-    setStatus('status-fonts', `${fonts.length} font(s) loaded`, fonts.length > 0);
+    setStatus('status-fonts', fonts.length ? `${fonts.length} fonts loaded` : 'The bundled fonts could not load', fonts.length > 0);
   }
   return loaded > 0;
 }
@@ -2947,7 +4505,12 @@ async function tryAutoRoots() {
     } catch (e) { /* try next */ }
   }
   let indexed = 0;
-  for (const url of exampleCandidates) {
+  try {
+    // Every Tanach spelling with its shorashim (tools/build-roots.js, from the Open Scriptures Hebrew Bible)
+    const res = await fetch('./rootcvs/form-roots.json');
+    if (res.ok) { const j = await res.json(); setFormRoots(j); indexed = formRoots ? Object.keys(formRoots.f).length : 0; }
+  } catch (e) { /* fall back to the example CSV */ }
+  if (!indexed) for (const url of exampleCandidates) {
     try {
       const res = await fetch(url);
       if (!res.ok) continue;
@@ -2957,8 +4520,8 @@ async function tryAutoRoots() {
   }
   if (loadedMaster || indexed) {
     const parts = [];
-    if (loadedMaster) parts.push(`${rootRows.length} roots`);
-    if (indexed) parts.push(`${indexed} indexed forms`);
+    if (loadedMaster) parts.push(`${new Set(rootRows.map(r => r.root)).size} roots`);
+    if (indexed) parts.push(`${indexed.toLocaleString()} ${formRoots ? 'Tanach spellings' : 'indexed forms'}`);
     setStatus('status-csv', `Root data (${parts.join(' · ')})`, true);
     updateCount();
     return true;
@@ -2982,21 +4545,652 @@ async function autoReconnect() {
 }
 
 /* ───────── Search panels ───────── */
+/** The words on the page. The Vilna daf places each letter alone, so its words are rebuilt from the letters. */
+function pageWords() {
+  const v = $('text-viewer');
+  const letters = v.querySelectorAll('.vl-ch[data-w]');
+  if (letters.length) {
+    const words = new Map();
+    letters.forEach(e => { const k = e.dataset.w; (words.get(k) || words.set(k, []).get(k))[+e.dataset.wi] = e; });
+    return [...words.values()].map(gl => gl.map(e => e ? (e.querySelector('.nk-full') || e).textContent : '').join(''));
+  }
+  // Text view: one entry per word span (its coloured layer holds the pointed letters), so a pasuk
+  // number never sticks to the words beside it. English and other text split on spaces.
+  const out = [...v.querySelectorAll('.w')].map(w =>
+    [...w.querySelectorAll('.c')].map(c => (c.querySelector('.nk-full') || c).textContent).join('') || w.textContent);
+  const rest = document.createTreeWalker(v, NodeFilter.SHOW_TEXT, {
+    acceptNode: n => n.parentElement.closest('.w, .vn, .layer-label, [aria-hidden="true"]') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+  });
+  for (let n; (n = rest.nextNode());) out.push(...n.data.split(/\s+/));
+  return out.filter(Boolean);
+}
 function wordSearch() {
   const q = stripMarks($('word-search-input').value.trim()), out = $('word-search-results');
   if (!q) { out.innerHTML = ''; return; }
-  const hits = [...new Set($('text-viewer').innerText.split(/\s+/).filter(w => stripMarks(w).includes(q)))].slice(0, 20);
-  out.innerHTML = hits.map(h => `<div>${esc(h)}</div>`).join('') || '<div style="color:var(--muted)">No matches</div>';
+  const hits = [...new Set(pageWords().filter(w => stripMarks(w).includes(q)))].slice(0, 20);
+  out.innerHTML = hits.map(h => `<div dir="auto">${esc(h)}</div>`).join('') || '<div style="color:var(--muted)">No matches on this page</div>';
+}
+/** The CSV's example cell, "1Chr.10.4 | word: וַ/יֹּאמֶר | morph: …", as a word and a reference ("1 Chr 10:4"). */
+function rootExample(ex) {
+  const parts = String(ex || '').split('|').map(s => s.trim());
+  const ref = (parts[0] || '').replace(/^(\d?)([A-Za-z]+)\.(\d+)\.(\d+)$/, (_, n, b, c, v) => `${n ? n + ' ' : ''}${b} ${c}:${v}`);
+  const w = parts.find(s => s.startsWith('word:'));
+  return { ref, word: w ? w.slice(5).trim().replace(/\//g, '') : '' };
 }
 function rootSearch() {
-  const q = normRoot($('root-search-input').value.trim()), out = $('root-search-results');
+  const q = rootKeyOf($('root-search-input').value.trim()), out = $('root-search-results');
   if (!q) { out.innerHTML = ''; return; }
   const m = rootRows.filter(r => r.root === q);
-  out.innerHTML = m.map(r => `<div data-r="${r.root}" title="Click to highlight this root in the text"><strong>${esc(r.root)}</strong> · ${esc(r.occ)} occurrences<br><small>${esc(r.ex)}</small></div>`).join('')
-    || `<div style="color:var(--muted)">${rootRows.length ? 'No root data for this root' : 'Load the Root CSV first'}</div>`;
+  if (!m.length) {
+    out.innerHTML = `<div style="color:var(--muted)">${rootRows.length ? 'Not in the Tanach root list' : 'The root list is still loading'}</div>`;
+    return;
+  }
+  // One entry per shoresh (the list can hold a root more than once), counted as the Shoresh card counts it
+  const g = formRootTotal(q), csv = +rootOcc.get(q) || 0;
+  const times = g === null ? (csv ? `${csv.toLocaleString('en-US')} times in Tanach` : '')
+    : g ? `${g.toLocaleString('en-US')} times in Tanach` : 'In Tanach only in names';
+  const ex = rootExample((m.find(r => r.ex) || {}).ex);
+  const label = [...new Set(m.map(r => r.display || r.root))].join(' / ');
+  out.innerHTML = `<div class="rs-hit" data-r="${esc(q)}" title="Click to light up this shoresh in the text">` +
+    `<div class="rs-top"><span class="rs-root" dir="rtl">${esc(label)}</span><span class="rs-occ">${esc(times)}</span></div>` +
+    (ex.word ? `<div class="rs-ex">e.g. <span dir="rtl">${esc(ex.word)}</span>${ex.ref ? ' · ' + esc(ex.ref) : ''}</div>` : '') +
+    `</div>`;
 }
 
 /* ───────── Init ───────── */
+/* ───────── Student profiles: each student's settings, kept in this browser ───────── */
+// A student keeps both columns' settings and whether Tikkun is on. The shoresh being searched belongs
+// to the lesson: it is never saved, and it stays put when you switch students. The settings on screen
+// are also remembered after a reload. Nothing leaves the computer except a file the teacher saves.
+const STU_KEY = 'otiyot-press.students', LAST_KEY = 'otiyot-press.settings';
+const STU_MODES = { content: ['full', 'stam'], 'nk.mode': ['block', 'char'], 'sh.mode': ['word', 'bar', 'char'], 'tp.mode': ['char', 'mark'] };
+let students = [], stuCur = '', stuStore = true, stuReady = false, stuAsking = '';
+let stuTimer = 0, stuNoteText = '', stuNoteOk = true, stuNoteTimer = 0;
+/** Saved settings laid over today's defaults: a missing, unknown or broken value keeps the default, so
+ *  settings from an older version, or a file from another computer, load safely. */
+function fillProfile(def, val, path) {
+  if (def && typeof def === 'object') {
+    const src = val && typeof val === 'object' && !Array.isArray(val) ? val : {}, out = {};
+    for (const k of Object.keys(def)) out[k] = fillProfile(def[k], src[k], path ? path + '.' + k : k);
+    return out;
+  }
+  if (typeof val !== typeof def) return def;
+  if (typeof def === 'number') {
+    if (!isFinite(val)) return def;
+    if (path === 'fs') return Math.min(200, Math.max(6, Math.round(val * 2) / 2));
+    return Math.min({ ls: 10, ws: 40 }[path] || 100, Math.max(0, Math.round(val)));
+  }
+  if (typeof def !== 'string') return val;                                    // on / off
+  if (STU_MODES[path]) return STU_MODES[path].includes(val) ? val : def;
+  if (path.endsWith('color')) return /^#[0-9a-f]{3,8}$/i.test(val) ? val : def;
+  if (path === 'font' || path === 'nk.font') return /^[\w .()-]{1,80}$/.test(val) || (path === 'nk.font' && !val) ? val : def;
+  return def;                                                                 // sh.root: never kept
+}
+const mergeProfile = saved => fillProfile(newProfile(), saved, '');
+/** The start-up placeholder and the loaded Dyslex-Kriyah face are the same font. */
+const realFont = f => f === DYSLEX_FONT ? ((fonts.find(x => /dyslex/i.test(x.file)) || {}).name || f) : f;
+/** A student's (or the screen's) settings in one tidy form, so two can be compared. */
+function stuForm(s) {
+  const col = p => { const c = mergeProfile(p); c.font = realFont(c.font); c.nk.font = realFont(c.nk.font); return c; };
+  return { R: col(s.R), L: col(s.L), tikkun: s.tikkun === true };
+}
+const stuSnap = () => stuForm({ R: profiles.R, L: profiles.L, tikkun });
+const stuFind = id => students.find(s => s.id === id);
+const stuName = () => (stuFind(stuCur) || {}).name || '';
+const stuId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const stuDirty = s => JSON.stringify(stuSnap()) !== JSON.stringify(stuForm(s));
+/** A sentence that ends in a name: no second full stop after "Dina R." */
+const stuDot = t => /[.!?]$/.test(t) ? t : t + '.';
+const stuCleanName = n => typeof n === 'string' ? n.replace(/\s+/g, ' ').trim().slice(0, 40) : '';
+function stuRead(key) { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; } }
+function stuWrite(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); stuStore = true; } catch (e) { stuStore = false; } }
+const stuSaveList = () => stuWrite(STU_KEY, { v: 1, list: students });
+/** Put saved settings on screen: both columns and Tikkun. The shoresh being searched stays. */
+function stuApply(s, draw = true) {
+  const f = stuForm(s);
+  for (const id of ['R', 'L']) { f[id].sh.root = profiles[id].sh.root; profiles[id] = f[id]; }
+  tikkun = f.tikkun; bothSides = false;
+  if (!tikkun) side = 'R';
+  $('side-card').style.display = tikkun ? '' : 'none';
+  $('btn-tikkun').setAttribute('aria-pressed', String(tikkun));
+  _wordCache.clear(); _textHtmlCache.clear();
+  if (draw) { updateTanachToolsVisibility(); loadControls(); render(); }
+}
+/** After every settings change (applyStyles): remember the screen's settings, refresh the Save state. */
+function studentsChanged() { clearTimeout(stuTimer); stuTimer = setTimeout(stuRemember, 300); }
+function stuRemember() {
+  clearTimeout(stuTimer); stuTimer = 0;
+  if (!stuReady) return;
+  stuWrite(LAST_KEY, { v: 1, ...stuSnap(), student: stuCur || null });
+  if (pageReady && !pageWant) stuWrite(PAGE_KEY, pageNow());
+  stuStatus(); syncSheets();
+}
+function stuNote(text, ok = true) {
+  stuNoteText = text; stuNoteOk = ok;
+  clearTimeout(stuNoteTimer);
+  stuNoteTimer = setTimeout(() => { stuNoteText = ''; stuStatus(); }, 6000);
+  stuStatus();
+}
+function stuStatus() {
+  const s = stuFind(stuCur), dirty = !!s && stuDirty(s), st = $('stu-status');
+  $('stu-save').disabled = !dirty;
+  $('stu-save').title = !s ? 'Pick a student, or add a new one' : dirty ? `Keep these settings for ${s.name}` : 'Already saved';
+  $('stu-rename').disabled = $('stu-delete').disabled = !s;
+  $('stu-export').disabled = !students.length;
+  $('stu-class').disabled = !students.length; $('btn-print-class').hidden = students.length < 2;
+  let text = '', cls = '';
+  if (stuNoteText && (!stuNoteOk || !dirty)) { text = stuNoteText; cls = stuNoteOk ? 'ok' : 'warn'; }
+  else if (!stuStore) { text = 'This browser is not letting the app save. Settings last until the page closes.'; cls = 'warn'; }
+  else if (s) { text = dirty ? stuDot(`Changed. Click Save to keep this for ${s.name}`) : `✓ Saved for ${s.name}`; cls = dirty ? 'warn' : 'ok'; }
+  st.textContent = text; st.className = 'status' + (cls ? ' ' + cls : '');
+}
+function stuFill() {
+  students.sort((a, b) => a.name.localeCompare(b.name));
+  const pick = $('stu-pick');
+  pick.replaceChildren(new Option(students.length ? 'No student' : 'No students yet', ''), ...students.map(s => new Option(s.name, s.id)));
+  if (!stuFind(stuCur)) stuCur = '';
+  pick.value = stuCur;
+}
+/** Before leaving a student: offer to keep their unsaved changes. */
+function stuLeave() {
+  const s = stuFind(stuCur);
+  if (s && stuDirty(s) && confirm(`${s.name}'s settings have changed.\n\nSave them before switching?\nOK = save, Cancel = don't save`)) {
+    Object.assign(s, stuSnap()); stuSaveList();
+  }
+}
+function stuAsk(kind) {
+  if (kind === 'rename' && !stuFind(stuCur)) return;
+  stuAsking = kind;
+  $('stu-name-box').hidden = false;
+  $('stu-name').value = kind === 'rename' ? stuName() : '';
+  $('stu-name-ok').textContent = kind === 'rename' ? 'Rename' : 'Add';
+  $('stu-name').focus();
+}
+function stuAskEnd(ok) {
+  if (ok) {
+    const name = stuCleanName($('stu-name').value);
+    if (!name) { stuNote('Type a name first.', false); $('stu-name').focus(); return; }
+    const twin = students.find(x => x.name.toLowerCase() === name.toLowerCase() && !(stuAsking === 'rename' && x.id === stuCur));
+    if (twin) { stuNote(stuDot(`There is already a student called ${twin.name}`), false); $('stu-name').focus(); return; }
+    if (stuAsking === 'rename') stuFind(stuCur).name = name;
+    else { const s = { id: stuId(), name, ...stuSnap() }; students.push(s); stuCur = s.id; }
+    stuSaveList(); stuFill(); stuRemember();
+    stuNote(stuAsking === 'rename' ? stuDot(`Renamed to ${name}`) : `Added ${name} with the settings on screen.`);
+  }
+  stuAsking = ''; $('stu-name-box').hidden = true;
+}
+function stuDelete() {
+  const s = stuFind(stuCur); if (!s) return;
+  if (!confirm(`Delete ${s.name}?\n\nTheir saved settings will be gone. The page stays as it is.`)) return;
+  students = students.filter(x => x !== s); stuCur = '';
+  stuSaveList(); stuFill(); stuRemember(); stuNote(stuDot(`Deleted ${s.name}`));
+}
+/** Hand the teacher a file to keep (it goes to their Downloads). */
+function saveFile(name, data) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+/** The student list as a file, to move it to another computer or give it to another teacher. */
+function stuExport() {
+  if (!students.length) return;
+  saveFile('Otiyot Press students.json', { app: 'Otiyot+ Press', kind: 'students', v: 1, students: students.map(({ name, R, L, tikkun }) => ({ name, R, L, tikkun })) });
+  const n = students.length;
+  stuNote(`Saving ${n} student${n > 1 ? 's' : ''} as "Otiyot Press students.json".`);
+}
+/** Adds the file's students; one with a name already here replaces that student's settings. */
+async function stuImport(file) {
+  let j = null;
+  try { j = JSON.parse(await file.text()); } catch (e) { /* not a student list */ }
+  const list = Array.isArray(j) ? j : j && Array.isArray(j.students) ? j.students : null;
+  let added = 0, replaced = 0, cur = false;
+  for (const x of list || []) {
+    const name = stuCleanName(x && x.name);
+    if (!name) continue;
+    const set = stuForm(x), old = students.find(s => s.name.toLowerCase() === name.toLowerCase());
+    if (old) { Object.assign(old, set); replaced++; cur = cur || old.id === stuCur; }
+    else { students.push({ id: stuId(), name, ...set }); added++; }
+  }
+  if (!added && !replaced) { stuNote(list ? 'No students found in that file.' : 'That file is not a student list.', false); return; }
+  stuSaveList(); stuFill();
+  if (cur) stuApply(stuFind(stuCur));
+  stuRemember();
+  const n = added + replaced;
+  stuNote(`Loaded ${n} student${n > 1 ? 's' : ''}` + (replaced ? ` (${replaced} already here, now updated)` : '') + '.');
+}
+function initStudents() {
+  if (!$('stu-pick')) return;
+  try { localStorage.setItem(LAST_KEY + '.test', '1'); localStorage.removeItem(LAST_KEY + '.test'); } catch (e) { stuStore = false; }
+  const saved = stuRead(STU_KEY);
+  students = (saved && Array.isArray(saved.list) ? saved.list : []).filter(s => s && stuCleanName(s.name))
+    .map(s => ({ id: typeof s.id === 'string' && s.id ? s.id : stuId(), name: stuCleanName(s.name), ...stuForm(s) }));
+  const last = stuRead(LAST_KEY);
+  if (last && typeof last === 'object' && last.R) {
+    stuApply(last, false);
+    stuCur = typeof last.student === 'string' ? last.student : '';
+  }
+  stuFill();
+  $('stu-pick').onchange = e => {
+    const next = e.target.value;
+    stuLeave();
+    stuCur = next; stuNoteText = '';
+    const s = stuFind(next);
+    if (s) stuApply(s);
+    stuRemember();
+  };
+  $('stu-save').onclick = () => {
+    const s = stuFind(stuCur); if (!s) return;
+    Object.assign(s, stuSnap()); stuSaveList(); stuNoteText = ''; stuRemember();
+  };
+  $('stu-new').onclick = () => stuAsk('new');
+  $('stu-rename').onclick = () => stuAsk('rename');
+  $('stu-name-ok').onclick = () => stuAskEnd(true);
+  $('stu-name-cancel').onclick = () => stuAskEnd(false);
+  $('stu-name').onkeydown = e => { if (e.key === 'Enter') stuAskEnd(true); else if (e.key === 'Escape') stuAskEnd(false); };
+  $('stu-delete').onclick = stuDelete;
+  $('stu-export').onclick = stuExport;
+  $('stu-import').onclick = () => $('stu-file').click();
+  $('stu-file').onchange = guard(async e => { const f = e.target.files[0]; e.target.value = ''; if (f) await stuImport(f); });
+  addEventListener('pagehide', () => { if (stuTimer) stuRemember(); });
+  stuReady = true;
+  stuStatus();
+}
+
+/* ───────── Sheets: a page kept by name, to open again ───────── */
+// A sheet keeps what is on the page (the text, Rashi and the rest, the shoresh searched) and how it looks. While a
+// student is picked, opening one keeps that student's settings. No student is named in a sheet. The page on screen
+// is also remembered, so a reload brings it back. Words changed by hand ("Edit the text") are not kept.
+const SHEET_KEY = 'otiyot-press.sheets', PAGE_KEY = 'otiyot-press.page';
+const PAGE_OPTS = { translation: 'opt-translation', rashi: 'opt-rashi', rashiEn: 'opt-rashi-en', tosafot: 'opt-tosafot', vilna: 'opt-vilna', vilnaNk: 'opt-vilna-nk', lines: 'opt-line-break', notes: 'opt-sid-notes' };
+let sheets = [], sheetCur = '', sheetTyped = false;
+let pageReady = false;   // the last page was put back (or there was none), so what is on screen may be remembered
+let pageWant = null;     // the page being opened, while its book loads
+/** A Siddur piece by its place and name, not its number, which may change in a later version. Twins are counted: "…|2". */
+function sidKeys() {
+  const seen = new Map();
+  return chapters.map(c => {
+    const k = [c.day, c.svc, c.part, c.label].join('|'), n = (seen.get(k) || 0) + 1;
+    seen.set(k, n);
+    return n > 1 ? k + '|' + n : k;
+  });
+}
+function sidFind(keys) {
+  const all = new Map(sidKeys().map((k, i) => [k, i]));
+  return keys.map(k => all.get(k)).filter(i => i !== undefined);
+}
+/** What is on the page now, as plain data; null for an empty page. */
+function pageNow() {
+  const it = curItem(); if (!it || !chapters.length) return null;
+  const pg = { corpus, book: it.title, from: '', to: '', ch: '', sid: [], root: [profiles.R.sh.root, profiles.L.sh.root], opts: {} };
+  for (const k in PAGE_OPTS) pg.opts[k] = $(PAGE_OPTS[k]).checked;
+  if (corpus === 'siddur') { const keys = sidKeys(); pg.sid = [...siddurSel].sort((a, b) => a - b).map(i => keys[i]); return pg; }
+  if (pasukRange) {
+    const ref = (r, lab) => corpus === 'gemara' ? lab : corpus === 'mishna' || r.v >= 9999 ? String(r.ch) : r.ch + ':' + r.v;
+    pg.from = ref(pasukRange.from, pasukRange.fromLabel); pg.to = ref(pasukRange.to, pasukRange.toLabel);
+  }
+  const v = $('select-chapter').value, at = getVisibleChapters()[+v];
+  pg.ch = v === 'all' ? 'all' : at ? String(at.label) : '';
+  return pg;
+}
+/** A saved page, checked bit by bit (it may come from a file): what is wrong or missing is left out. */
+function tidyPage(x) {
+  if (!x || typeof x !== 'object' || !['tanach', 'mishna', 'gemara', 'siddur'].includes(x.corpus) || typeof x.book !== 'string') return null;
+  const str = (v, re) => typeof v === 'string' && re.test(v) ? v : '';
+  const ref = v => str(v, /^\d{1,3}(:\d{1,3}|[ab])?$/), o = x.opts && typeof x.opts === 'object' ? x.opts : {}, opts = {};
+  for (const k in PAGE_OPTS) opts[k] = typeof o[k] === 'boolean' ? o[k] : k === 'notes';
+  return { corpus: x.corpus, book: x.book.slice(0, 80), from: ref(x.from), to: ref(x.to), ch: str(x.ch, /^(all|\d{1,3}[ab]?)$/),
+    sid: (Array.isArray(x.sid) ? x.sid : []).filter(k => typeof k === 'string' && k.length < 200).slice(0, 800),
+    root: [0, 1].map(i => str(Array.isArray(x.root) ? x.root[i] : '', /^[א-ת ]{0,12}$/)), opts };
+}
+/** Put a page on screen: its tab, book, options, and range, chapter or pieces. */
+async function openPage(pg, quiet) {
+  const list = library[pg.corpus] || [], i = list.findIndex(x => x.title === pg.book);
+  if (i < 0) { if (!quiet) toast(pg.book + ' is not in the library', 'warn'); return false; }
+  pageWant = pg;
+  try {
+    showTab(pg.corpus);
+    $('select-category').value = list[i].section; fillBooks(); $('select-title').value = String(i);
+    const o = pg.opts;
+    for (const k in PAGE_OPTS) $(PAGE_OPTS[k]).checked = o[k];
+    showTranslation = o.translation; showRashi = o.rashi; showRashiEn = o.rashi && o.rashiEn; showTosafot = o.tosafot;
+    showVilna = o.vilna; showVilnaNiqqud = o.vilnaNk; lineBreakPostPasuk = o.lines; sidNotes = o.notes;
+    ['R', 'L'].forEach((id, k) => { profiles[id].sh.root = pg.root[k]; });
+    $('range-from').value = pg.from; $('range-to').value = pg.to;
+    if (pg.corpus !== 'siddur') pasukRange = parseRangeFromBoxes();
+    updateTanachToolsVisibility();
+    await openBook();
+    loadControls();
+    $('text-viewer').scrollTop = 0;
+  } finally { pageWant = null; studentsChanged(); }
+  return true;
+}
+const sheetCleanName = n => typeof n === 'string' ? n.replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+const tidySheet = x => {
+  const name = sheetCleanName(x && x.name), page = tidyPage(x && x.page);
+  return name && page ? { id: typeof x.id === 'string' && x.id ? x.id : stuId(), name, at: +x.at || 0, page, ...stuForm(x) } : null;
+};
+const sheetFind = id => sheets.find(s => s.id === id);
+const sheetSame = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function sheetStore() { stuWrite(SHEET_KEY, { v: 1, list: sheets }); return stuStore; }
+/** "Genesis 12:1–12:13 · Rashi", under a sheet's name. */
+function sheetAbout({ corpus: c, book, from, to, ch, sid, opts: o }) {
+  const at = c === 'siddur' ? ` · ${sid.length} piece${sid.length === 1 ? '' : 's'}` : from ? ` ${from}${to && to !== from ? '–' + to : ''}` : ch && ch !== 'all' ? ' ' + ch : '';
+  const more = [o.vilna && 'Vilna daf', o.translation && 'English', o.rashi && sideName(c === 'gemara' ? book : '').en, o.tosafot && 'Tosafot'].filter(Boolean);
+  return [book + at, ...(c === 'siddur' ? [] : more)].join(' · ');
+}
+function sheetNote(text, ok = true) { const e = $('sheet-note'); e.textContent = text; e.className = 'status ' + (ok ? 'ok' : 'warn'); }
+/** The name offered for the page: the open sheet's while its text is still on the page, else what the page is. */
+function syncSheets() {
+  if (!$('sheet-menu')) return;
+  const pg = pageNow(), open = sheetFind(sheetCur), can = !!pg && (pg.corpus !== 'siddur' || pg.sid.length > 0);
+  if (!sheetTyped) $('sheet-name').value = !can ? '' : open && sheetSame(open.page, pg) ? open.name : printLabel();
+  $('sheet-name').disabled = $('sheet-save').disabled = !can;
+  $('sheet-name').placeholder = can ? 'Name this sheet' : 'Choose a text first';
+  $('sheet-export').disabled = !sheets.length;
+}
+function sheetFill() {
+  sheets.sort((a, b) => b.at - a.at);
+  const row = s => {
+    const div = document.createElement('div'), go = document.createElement('button'), del = document.createElement('button');
+    div.className = 'sheet-row' + (s.id === sheetCur ? ' on' : '');
+    go.type = del.type = 'button'; go.className = 'sheet-go'; del.className = 'sheet-del';
+    const nm = document.createElement('span'), sub = document.createElement('span');
+    nm.className = 'sheet-nm'; nm.textContent = s.name; nm.dir = 'auto'; sub.className = 'sheet-sub'; sub.textContent = sheetAbout(s.page);
+    go.append(nm, sub); go.onclick = () => openSheet(s.id);
+    del.textContent = '✕'; del.title = 'Delete ' + s.name; del.setAttribute('aria-label', del.title); del.onclick = e => { e.stopPropagation(); sheetDelete(s.id); };
+    div.append(go, del);
+    return div;
+  };
+  const none = document.createElement('div'); none.className = 'sheet-none'; none.textContent = 'No sheets yet. Choose a text, then click Save.';
+  $('sheet-list').replaceChildren(...(sheets.length ? sheets.map(row) : [none]));
+  syncSheets();
+}
+function sheetSave() {
+  const name = sheetCleanName($('sheet-name').value), page = pageNow();
+  if (!page) return;
+  if (!name) { sheetNote('Type a name first.', false); $('sheet-name').focus(); return; }
+  const twin = sheets.find(s => s.name.toLowerCase() === name.toLowerCase());
+  if (twin && !confirm(`There is already a sheet called ${twin.name}.\n\nReplace it with the page on screen?`)) return;
+  const s = twin || { id: stuId() };
+  Object.assign(s, { name, at: Date.now(), page: tidyPage(page), ...stuSnap() });
+  if (!twin) sheets.push(s);
+  sheetCur = s.id; sheetTyped = false;
+  const kept = sheetStore();
+  sheetFill();
+  if (!kept) sheetNote('This browser is not letting the app save, so the sheet is gone when the page closes.', false);
+  else sheetNote($('opt-edit').checked ? 'Saved. Words you changed by hand are not kept in a sheet.' : '✓ Saved', !$('opt-edit').checked);
+}
+const openSheet = guard(async id => {
+  const s = sheetFind(id); if (!s) return;
+  $('sheet-menu').open = false;
+  if (!stuFind(stuCur)) stuApply(s, false);
+  if (!await openPage(s.page)) return;
+  sheetCur = id; sheetTyped = false; sheetNote('');
+  sheetFill();
+  toast(stuName() ? `${s.name}, with ${stuName()}'s settings` : s.name, 'ok');
+});
+function sheetDelete(id) {
+  const s = sheetFind(id);
+  if (!s || !confirm(`Delete the sheet ${stuDot(s.name)}\n\nThe page on screen stays as it is.`)) return;
+  sheets = sheets.filter(x => x !== s);
+  if (sheetCur === id) sheetCur = '';
+  sheetStore(); sheetFill(); sheetNote(stuDot('Deleted ' + s.name));
+}
+/** Adds a file's sheets. A name that is already here for another page gets a number, so nothing is lost. */
+async function sheetImport(file) {
+  let j = null;
+  try { j = JSON.parse(await file.text()); } catch (e) { /* not a list of sheets */ }
+  const list = j && Array.isArray(j.sheets) ? j.sheets : null;
+  let n = 0;
+  for (const x of list || []) {
+    const s = tidySheet(x); if (!s) continue;
+    const named = nm => sheets.find(y => y.name.toLowerCase() === nm.toLowerCase());
+    const twin = named(s.name);
+    if (twin && sheetSame(twin.page, s.page)) { Object.assign(twin, { ...s, id: twin.id }); n++; continue; }
+    if (twin) { let k = 2; while (named(`${s.name} (${k})`)) k++; s.name += ` (${k})`; }
+    sheets.push({ ...s, id: stuId() }); n++;
+  }
+  if (!n) { sheetNote(list ? 'No sheets found in that file.' : 'That file has no sheets in it.', false); return; }
+  const kept = sheetStore(); sheetFill();
+  sheetNote(kept ? `Loaded ${n} sheet${n > 1 ? 's' : ''}.` : 'This browser is not letting the app save them.', kept);
+}
+function initSheets() {
+  if (!$('sheet-menu')) return;
+  const saved = stuRead(SHEET_KEY);
+  sheets = (saved && Array.isArray(saved.list) ? saved.list : []).map(tidySheet).filter(Boolean);
+  $('sheet-menu').ontoggle = () => { if ($('sheet-menu').open) { sheetTyped = false; sheetNote(''); sheetFill(); } };
+  $('sheet-name').oninput = () => { sheetTyped = true; };
+  $('sheet-name').onkeydown = e => { if (e.key === 'Enter') sheetSave(); };
+  $('sheet-menu').onkeydown = e => { if (e.key === 'Escape') { $('sheet-menu').open = false; $('sheet-menu').firstElementChild.focus(); } };
+  $('sheet-save').onclick = sheetSave;
+  $('sheet-export').onclick = () => {
+    saveFile('Otiyot Press sheets.json', { app: 'Otiyot+ Press', kind: 'sheets', v: 1, sheets: sheets.map(({ id, ...s }) => s) });
+    sheetNote(`Saving ${sheets.length} sheet${sheets.length > 1 ? 's' : ''} as "Otiyot Press sheets.json".`);
+  };
+  $('sheet-import').onclick = () => $('sheet-file').click();
+  $('sheet-file').onchange = guard(async e => { const f = e.target.files[0]; e.target.value = ''; if (f) await sheetImport(f); });
+  sheetFill();
+}
+
+/* ───────── Print for several students: the text on the page, once for each ticked student ───────── */
+// Every ticked student gets the same text in their own saved settings, with their name on top, starting on a new page.
+// The sheets are built in #class-print, off the screen, printed in one go, then thrown away; the page stays as it was.
+let clsOn = 0;                  // how many students' sheets are ready to print
+const clsSkip = new Set();      // the students unticked last time (until the page closes)
+const frame = () => new Promise(r => requestAnimationFrame(() => setTimeout(r)));
+function clsSync() {
+  const boxes = [...$('cls-list').querySelectorAll('input')], n = boxes.filter(b => b.checked).length;
+  $('cls-go').disabled = !n; $('cls-go').textContent = n ? `Print for ${n} student${n > 1 ? 's' : ''}` : 'Tick a student';
+  $('cls-all').textContent = n === boxes.length ? 'Untick all' : 'Tick all';
+}
+function clsOpen() {
+  const pg = pageNow(), src = pg ? getSource() : [];
+  if (!src.length) { toast('Choose a text first', 'warn'); return; }
+  $('cls-what').textContent = printLabel() + ', in each student\'s own settings, with their name on top.';
+  $('cls-list').replaceChildren(...students.map(s => {
+    const lab = document.createElement('label'), box = document.createElement('input'), name = document.createElement('span');
+    lab.className = 'chk'; box.type = 'checkbox'; box.value = s.id; box.checked = !clsSkip.has(s.id); name.textContent = s.name;
+    box.onchange = () => { clsSkip[box.checked ? 'delete' : 'add'](s.id); clsSync(); };
+    lab.append(box, name);
+    return lab;
+  }));
+  $('cls-overlay').classList.add('open');
+  clsSync(); $('cls-go').focus();
+}
+const clsClose = () => { $('cls-overlay').classList.remove('open'); };
+/** Empty the students' sheets again (after printing, or when building them stopped). */
+function clsEnd() {
+  clsOn = 0; clsCols = {};
+  $('class-print').replaceChildren(); $('dyn-class').textContent = ''; $('dyn').media = '';
+  document.body.classList.remove('class-on');
+}
+/** One student's settings, ready to print: the lesson's shoresh, and a font this computer has. */
+function clsForm(s) {
+  const f = stuForm(s.id === stuCur ? stuSnap() : s), have = new Set([...$('font-picker').options].map(o => o.value));   // the picked student: as on screen
+  f.R.sh.root = profiles.R.sh.root; f.L.sh.root = profiles.L.sh.root || profiles.R.sh.root;
+  for (const p of [f.R, f.L]) {
+    if (!have.has(p.font)) p.font = realFont(DYSLEX_FONT);
+    if (p.nk.font && !have.has(p.nk.font)) p.nk.font = '';
+  }
+  return { name: s.name, ...f };
+}
+async function clsBuild(list, step) {
+  const daf = corpus === 'gemara' && showVilna, src = daf ? null : getSource(), title = printLabel(), book = curItem().title;
+  const labels = daf ? vilnaLabels() : null, box = $('class-print'), css = [];
+  for (const [i, f] of list.entries()) {
+    step(i);
+    await frame();
+    const cols = f.tikkun && !daf ? ['R', 'L'] : ['R'], used = cols.flatMap(c => [f[c].font, nkFontOf(f[c])]).filter(Boolean);
+    await Promise.all(used.map(n => document.fonts.load(`16px "${n}"`, 'אבג').catch(() => {})));
+    const one = document.createElement('div'), head = document.createElement('div'), page = document.createElement('section');
+    one.className = 'class-one' + (daf ? ' class-daf' : ''); one.id = 'cls-' + i;
+    head.className = 'print-title'; head.textContent = daf ? f.name : title + ' — ' + f.name;
+    page.className = 'viewer' + (daf ? ' vilna-mode' : cols.length > 1 ? ' tikkun' : '');
+    one.append(head, page); box.append(one);
+    if (daf) {
+      page.innerHTML = await VilnaGemara.buildVilnaRange(book, labels, await vilnaOptsFor(f.R));
+      css.push(sideCSS('R', f.R, `#cls-${i} .vilna-daf `));
+      $('dyn-class').textContent = css.join('');
+      applyRootDaf(page, f.R);
+      continue;
+    }
+    for (const job of pageJobs(cols, src, f)) {
+      const id = i + job.id, p = f[job.id], pane = document.createElement('div');
+      clsCols[id] = p;
+      pane.className = 'pane'; pane.id = 'pane-' + id;
+      for (const [k, v] of [['--fs', p.fs + 'pt'], ['--ls', p.ls + 'px'], ['--hf', p.font], ['--ws', p.ws + 'px'], ['--lh', p.lh]]) pane.style.setProperty(k, v);
+      pane.innerHTML = job.pieces.map(f => f()).join('');
+      page.append(pane);
+      css.push(sideCSS(id, p));
+      $('dyn-class').textContent = css.join('');
+      if (p.sh.on && p.sh.root) applyRoot(id);
+    }
+    verifyOverlays(page);
+    flowBlocks(page);
+  }
+  if (daf) { await frame(); await document.fonts.ready; await frame(); }   // the daf engine settles its lines a moment after they are placed
+}
+const clsPrint = guard(async () => {
+  const ids = new Set([...$('cls-list').querySelectorAll('input')].filter(b => b.checked).map(b => b.value));
+  const list = students.filter(s => ids.has(s.id)).map(clsForm); if (!list.length) return;
+  const go = $('cls-go'), text = $('cls-overlay').querySelectorAll('button, input');
+  if (!printBigOk(list)) return;
+  text.forEach(b => { b.disabled = true; });
+  try {
+    clsEnd();
+    await clsBuild(list, i => { go.textContent = `Getting ready: ${i + 1} of ${list.length}`; });
+    clsOn = list.length;
+    document.body.classList.add('class-on');
+    clsClose();
+    window.print();
+  } catch (e) { clsEnd(); throw e; } finally { text.forEach(b => { b.disabled = false; }); clsSync(); }
+});
+function initClassPrint() {
+  if (!$('cls-overlay')) return;
+  $('stu-class').onclick = $('btn-print-class').onclick = clsOpen;
+  $('cls-close').onclick = $('cls-cancel').onclick = clsClose;
+  $('cls-overlay').onclick = e => { if (e.target.id === 'cls-overlay') clsClose(); };
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('cls-overlay').classList.contains('open')) clsClose(); });
+  $('cls-all').onclick = () => {
+    const boxes = [...$('cls-list').querySelectorAll('input')], on = !boxes.every(b => b.checked);
+    boxes.forEach(b => { b.checked = on; clsSkip[on ? 'delete' : 'add'](b.value); });
+    clsSync();
+  };
+  $('cls-go').onclick = clsPrint;
+}
+
+/* ───────── Two sides (Tikkun): which side the settings change, and what the two sides are for ───────── */
+// The Sefer Torah font for "Torah reading practice": the first of these that is loaded
+const SCROLL_FONTS = ['Shlomo Stam.otf', 'Torah no crown.otf', 'Ashkenaz Torah.otf', 'Sefarad Torah.otf'];
+const scrollFont = () => (SCROLL_FONTS.map(f => fonts.find(x => x.file === f)).find(Boolean) || {}).name || profiles.R.font;
+/** Two sides' settings are the same, as two saved students would be (the searched shoresh doesn't count). */
+const sameSides = (a, b) => { const f = stuForm({ R: a, L: b }); return JSON.stringify(f.R) === JSON.stringify(f.L); };
+const SIDE_ROWS = ['row-font', 'row-size', 'row-spacing', 'row-niqqud', 'row-shoresh', 'row-trope'];
+/** Frame the side the settings change, name each side on the page, and mark each setting card
+ *  with its side. Runs with every applyStyles(). */
+function syncSideUI() {
+  const both = tikkun && bothSides;
+  ['R', 'L'].forEach(id => {
+    const pane = $('pane-' + id); if (!pane) return;
+    const on = tikkun && (both || side === id);
+    pane.classList.toggle('picked', on);
+    const tag = pane.querySelector(':scope > .side-tag');
+    if (tag) {
+      tag.textContent = (id === 'R' ? 'Right side' : 'Left side') +
+        (both ? ' · Changing both sides' : on ? ' · Changing this side' : ' · Click to change it');
+      tag.setAttribute('aria-pressed', String(on));
+    }
+  });
+  const chip = !tikkun ? '' : both ? 'Both sides' : side === 'R' ? 'Right side' : 'Left side';
+  document.querySelectorAll('.side-chip').forEach(c => { c.textContent = chip; c.hidden = !chip; });
+  const differ = both && !sameSides(profiles.R, profiles.L), note = $('side-note');
+  if (note) { note.hidden = !differ; note.textContent = differ ? 'The two sides are different. A change here goes to both.' : ''; }
+  if ($('side-copy')) $('side-copy').hidden = both;
+  // Under "Both", a font the two sides don't share shows no single font
+  const sel = $('font-picker');
+  let mixed = sel.querySelector('option[data-mixed]');
+  if (both && profiles.R.font !== profiles.L.font) {
+    if (!mixed) { mixed = new Option('One on each side', ''); mixed.dataset.mixed = '1'; mixed.disabled = true; sel.prepend(mixed); }
+    mixed.selected = true;
+  } else if (mixed) { mixed.remove(); sel.value = profiles[side].font; }
+  if (both && profiles.R.content !== profiles.L.content) setSeg('content-seg', '');
+}
+/** Turn Two sides on or off. The settings change the right side first. */
+function setTikkun(on) {
+  tikkun = on; side = 'R'; bothSides = false;
+  $('side-card').style.display = on ? '' : 'none';
+  $('btn-tikkun').setAttribute('aria-pressed', String(on));
+  _wordCache.clear(); _textHtmlCache.clear();
+  loadControls(); render();
+}
+let tsOpener = null;
+/** "What are the two sides for?" Turning Two sides on asks first; "Pick a layout" asks again. */
+function tsOpen(turningOn) {
+  tsOpener = document.activeElement;
+  const R = profiles.R, fam = f => `"${f}", 'Arial Hebrew', sans-serif`;
+  // The small pictures: the right side's font and colours, and the Sefer Torah font
+  document.querySelectorAll('#ts-overlay .ts-pg').forEach(e => {
+    e.style.fontFamily = fam(e.classList.contains('ts-scroll') ? scrollFont() : R.font);
+  });
+  document.querySelectorAll('#ts-overlay [data-nk]').forEach(e => {
+    const k = R.nk.keys[e.dataset.nk];
+    e.style.background = hexToRgba(k ? k.color : '#cccccc', 45);
+  });
+  // "The last two sides": only when turning on, and only if the left side was set up before
+  $('ts-keep').hidden = !(turningOn && !sameSides(profiles.L, R) && !sameSides(profiles.L, newProfile()));
+  $('ts-overlay').classList.add('open');
+  $('ts-overlay').querySelector('.ts-opt').focus();
+}
+function tsClose() {
+  $('ts-overlay').classList.remove('open');
+  if (tsOpener && tsOpener.focus && document.contains(tsOpener)) tsOpener.focus();
+  tsOpener = null;
+}
+/** The layouts. Each starts from the right side's settings as they are now. */
+function tsPick(kind) {
+  tsClose();
+  const R = profiles.R;
+  if (kind === 'torah') {          // like a Tikkun: niqqud and trope, and the letters as in a Sefer Torah
+    R.content = 'full';
+    const L = structuredClone(R);
+    L.content = 'stam'; L.font = scrollFont(); L.nk.on = L.sh.on = L.tp.on = false;
+    profiles.L = L;
+  } else if (kind === 'colour') {  // the same text with colour, and without it
+    if (!R.nk.on && !R.sh.on && !R.tp.on) R.nk.on = true;
+    const L = structuredClone(R);
+    L.nk.on = L.sh.on = L.tp.on = false;
+    profiles.L = L;
+  } else if (kind === 'own') {     // both start the same; then each side is changed on its own
+    profiles.L = structuredClone(R);
+  }                                // 'keep': the two sides as they were last time
+  setTikkun(true);
+}
+
+/** Go to a tab (Tanach, Mishna, Gemara, Siddur): nothing chosen there yet. */
+function showTab(c) {
+  corpus = c;
+  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x.dataset.c === c));
+  chapters = [];
+  rashiChapters = null;
+  translationChapters = null;
+  pasukRange = null; siddurSel = new Set();
+  if ($('range-from')) $('range-from').value = '';
+  if ($('range-to')) $('range-to').value = '';
+  if ($('pasuk-range')) $('pasuk-range').value = '';
+  if ($('opt-translation')) { $('opt-translation').checked = false; }
+  if ($('opt-rashi')) { $('opt-rashi').checked = false; }
+  if ($('opt-rashi-en')) { $('opt-rashi-en').checked = false; }
+  if ($('opt-tosafot')) { $('opt-tosafot').checked = false; }
+  showTranslation = false; showRashi = false; showRashiEn = false; showTosafot = false; /* showVilna persists */
+  rashiEnChapters = null; tosafotChapters = null;
+  const chapSel = $('select-chapter');
+  if (chapSel) chapSel.innerHTML = '<option value="">Chapter</option>';
+  updateTanachToolsVisibility();
+  fillSections();
+  // fillBooks (via fillSections) calls render() to clear stale text
+}
 function init() {
   initPicker();
   panel('nk-strip', 'nk-panel', 'nk-chev'); panel('sh-strip', 'sh-panel', 'sh-chev'); panel('tp-strip', 'tp-panel', 'tp-chev');
@@ -3030,6 +5224,8 @@ function init() {
     syncAdvUI(!!P().nk.advanced);
   }
   $('nk-all-on').onclick = () => setAll(true); $('nk-all-off').onclick = () => setAll(false);
+  // Niqqud font: adds or drops the vowel-font layers, so the page is rebuilt
+  if ($('nk-font')) $('nk-font').onchange = e => { P().nk.font = e.target.value; render(); };
   if ($('tp-all-on')) $('tp-all-on').onclick = () => setAllTropes(true);
   if ($('tp-all-off')) $('tp-all-off').onclick = () => setAllTropes(false);
   seg('nk-mode', m => {
@@ -3138,7 +5334,23 @@ function init() {
     loadControls(); // refreshes the input + re-applies highlight for the active side
   };
 
-  $('ls').oninput = e => { P().ls = +e.target.value; $('ls-val').textContent = e.target.value + 'px'; applyStylesSoon(); };
+  let _lsVilnaTimer = null;
+  const pageMarksSoon = debounce(() => markPdfPageBreaks(), 300);   // the "PDF page ends" marks follow the new size
+  const applyLs = (v) => {
+    P().ls = +v;
+    $('ls-val').textContent = v + 'px';
+    applyStylesSoon(); pageMarksSoon();
+    // Vilna paints letter-spacing inline — rebuild daf after a short debounce
+    if (corpus === 'gemara' && showVilna) {
+      clearTimeout(_lsVilnaTimer);
+      _lsVilnaTimer = setTimeout(() => render(), 120);
+    }
+  };
+  $('ls').oninput = e => applyLs(e.target.value);
+  $('ls').onchange = e => applyLs(e.target.value);
+  // Words and lines: the daf keeps the page's own, so these are off there (updateTanachToolsVisibility)
+  $('ws').oninput = e => { P().ws = +e.target.value; $('ws-val').textContent = e.target.value + 'px'; applyStylesSoon(); pageMarksSoon(); };
+  $('lh').oninput = e => { P().lh = +e.target.value; $('lh-val').textContent = '+' + e.target.value + '%'; applyStylesSoon(); pageMarksSoon(); };
   $('font-picker').onchange = e => {
     P().font = e.target.value;
     // Rebuild HTML so overlay layers are fresh for the new face (verifyOverlays
@@ -3151,27 +5363,41 @@ function init() {
   const setSize = v => {
     let n = parseFloat(String(v).replace(',', '.'));
     if (!isFinite(n)) n = P().fs;
-    P().fs = Math.min(200, Math.max(6, Math.round(n * 2) / 2)); $('fs').value = P().fs; applyStyles();
+    P().fs = Math.min(200, Math.max(6, Math.round(n * 2) / 2)); $('fs').value = P().fs; applyStyles(); pageMarksSoon();
   };
   $('fs').onchange = e => setSize(e.target.value);
   $('fs').onkeydown = e => { if (e.key === 'Enter') { setSize(e.target.value); e.target.blur(); } };
   $('fs-minus').onclick = () => setSize(P().fs - 1); $('fs-plus').onclick = () => setSize(P().fs + 1);
 
-  // Tikkun: two columns, each with its own full settings profile (niqqud, shoresh, trope, font, size, content)
-  $('btn-tikkun').onclick = () => {
-    tikkun = !tikkun; $('side-card').style.display = tikkun ? '' : 'none';
-    if (!tikkun) side = 'R';
-    $('btn-tikkun').textContent = tikkun ? '📖 Back to single column' : '📖 Two-column Tikkun layout';
-    loadControls(); render();
-  };
-  // Switching the active column loads that column’s independent settings into the sidebar
-  seg('side-seg', m => { side = m; loadControls(); });
-  // Content mode (full niqqud vs letters-only) is also per-column
-  seg('content-seg', m => { P().content = m; render(); });
+  // Two sides (Tikkun): two copies of the text, each side with its own full settings profile (niqqud,
+  // shoresh, trope, font, size, content). Turning it on first asks what the sides are for (tsOpen).
+  $('btn-tikkun').onclick = () => { if (tikkun) setTikkun(false); else tsOpen(true); };
+  $('side-layout').onclick = () => tsOpen(false);
+  document.querySelectorAll('#ts-overlay .ts-opt').forEach(b => { b.onclick = () => tsPick(b.dataset.k); });
+  $('ts-keep').onclick = () => tsPick('keep');
+  $('ts-close').onclick = tsClose;
+  $('ts-overlay').onclick = e => { if (e.target.id === 'ts-overlay') tsClose(); };
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('ts-overlay').classList.contains('open')) tsClose(); });
+  // Each setting card says which side it changes
+  SIDE_ROWS.forEach(id => {
+    const t = $(id) && $(id).querySelector('.row-title');
+    if (t) t.insertAdjacentHTML('beforeend', '<span class="side-chip" hidden></span>');
+  });
+  // Picking a side loads its settings into the sidebar; "Both" changes the two sides together
+  seg('side-seg', m => { bothSides = m === 'B'; if (!bothSides) side = m; loadControls(); });
+  // Click a side of the page, or its name tag, to change that side. Selecting text doesn't switch.
+  $('text-viewer').addEventListener('click', e => {
+    const pane = tikkun && e.target.closest('.pane'); if (!pane) return;
+    const id = pane.id === 'pane-L' ? 'L' : 'R', sel = getSelection();
+    if (!e.target.closest('.side-tag') && sel && !sel.isCollapsed) return;
+    if (id !== side || bothSides) { bothSides = false; side = id; loadControls(); }
+  });
+  // Content mode (full niqqud vs letters-only) is also per side
+  seg('content-seg', m => { P().content = m; syncNkFontUI(); render(); });
   $('side-copy').onclick = () => {
     const o = side === 'R' ? 'L' : 'R';
-    const c = structuredClone(P());
-    // Keep the other column’s content mode (stam vs full) so you can still mix them
+    const c = structuredClone(profiles[side]);
+    // Keep the other side's content mode (stam vs full) so you can still mix them
     c.content = profiles[o].content;
     profiles[o] = c;
     render();
@@ -3182,14 +5408,57 @@ function init() {
     if (btn) btn.onclick = guard(() => openFolder(k));
     if (chg) chg.onclick = guard(() => openFolder(k, true));
   });
-  window.addEventListener('beforeprint', () => { if (_pendingFlush) _pendingFlush(); });
+  window.addEventListener('beforeprint', () => { if (clsOn) return; if (_pendingFlush) _pendingFlush(); flowBlocks($('text-viewer')); });
+  // Copy: a stacked letter (Niqqud only, Trope marks only, a Niqqud font) is a small grid, which
+  // the browser copies as a line of its own; copy the selected text as plain letters instead.
+  const stacked = p => p.content === 'full' &&
+    ((p.nk.on && (p.nk.mode === 'char' || !!nkFontFit(p))) || (p.tp.on && p.tp.mode === 'mark'));
+  document.addEventListener('copy', e => {
+    const v = $('text-viewer'), s = getSelection();
+    if (!v || v.classList.contains('vilna-mode') || !s.rangeCount || s.isCollapsed ||
+      !v.contains(s.getRangeAt(0).commonAncestorContainer)) return;
+    if (!stacked(profiles.R) && !(tikkun && stacked(profiles.L))) return;
+    v.classList.add('copying');      // index.html: the letters laid out inline, as in Block mode
+    const text = s.toString();
+    v.classList.remove('copying');
+    e.clipboardData.setData('text/plain', text);
+    e.preventDefault();
+  });
+  // Print title: which sefer / which part, on the paper and as the PDF's file name
+  let _docTitle = null;
+  window.addEventListener('beforeprint', () => {
+    const lab0 = printLabel();
+    if (!lab0) return;
+    if (clsOn) {   // several students: each sheet has its own title; only the file name is needed here
+      _docTitle = document.title;
+      document.title = `${lab0} — ${clsOn} student${clsOn > 1 ? 's' : ''} — Otiyot+ Press`;
+      $('dyn').media = 'not all';   // the screen's colours stay off the students' dafim
+      return;
+    }
+    const lab = stuName() ? lab0 + ' — ' + stuName() : lab0;   // the picked student, on paper and in the file name
+    _docTitle = document.title;
+    document.title = lab + ' — Otiyot+ Press';
+    const v = $('text-viewer');
+    // the Vilna daf prints its own masechta / daf header
+    if (v && !v.classList.contains('vilna-mode') && v.parentNode) {
+      const t = document.createElement('div');
+      t.className = 'print-title';
+      t.textContent = lab;
+      v.parentNode.insertBefore(t, v);
+    }
+  });
+  window.addEventListener('afterprint', () => {
+    document.querySelectorAll('.print-title').forEach(e => e.remove());
+    if (_docTitle != null) { document.title = _docTitle; _docTitle = null; }
+    if (clsOn) clsEnd();
+  });
   // After print: drop back to the locked preview so the on-screen view never stays "fully loaded"
   window.addEventListener('afterprint', () => {
     if (_restorePreviewAfterPrint) {
       _restorePreviewAfterPrint = false;
       _pendingFlush = null;
       render();
-    }
+    } else flowBlocksOff($('text-viewer'));
   });
   // Re-fit Vilna dafim when the window is resized
   let _vilnaResizeTimer = null;
@@ -3203,43 +5472,42 @@ function init() {
       }
     }, 120);
   });
-  $('btn-print').onclick = () => window.print();
+  $('btn-print').onclick = printPage;
   // Load Full Preview = same as Print / Ctrl+P (no separate "load into preview" step)
   const fullPrev = $('btn-full-preview');
-  if (fullPrev) fullPrev.onclick = () => window.print();
+  if (fullPrev) fullPrev.onclick = printPage;
   // Word & root search slides in only when needed — page stays full width
   const util = $('utility');
   const toggleTools = open => {
     if (open === undefined) open = !util.classList.contains('open');
     util.classList.toggle('open', open);
     util.hidden = !open;
+    if ($('btn-tools')) $('btn-tools').setAttribute('aria-pressed', String(open));
+    if (open && $('word-search-input')) $('word-search-input').focus();
   };
+  // Narrow screens: the reading tools slide in from the left
+  const appEl = document.querySelector('.app');
+  const setDrawer = open => {
+    appEl.classList.toggle('drawer-open', open);
+    if ($('btn-drawer')) $('btn-drawer').setAttribute('aria-expanded', String(open));
+    if ($('drawer-scrim')) $('drawer-scrim').hidden = !open;
+  };
+  if ($('btn-drawer')) $('btn-drawer').onclick = () => setDrawer(!appEl.classList.contains('drawer-open'));
+  if ($('btn-drawer-close')) $('btn-drawer-close').onclick = () => setDrawer(false);
+  if ($('drawer-scrim')) $('drawer-scrim').onclick = () => setDrawer(false);
+  // Esc closes the drawer, unless a colour picker is open in it (it closes first; capture runs before its handler)
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && appEl.classList.contains('drawer-open') && !document.querySelector('.cp-overlay.open')) setDrawer(false);
+  }, true);
   if ($('btn-tools')) $('btn-tools').onclick = () => toggleTools();
   if ($('btn-tools-close')) $('btn-tools-close').onclick = () => toggleTools(false);
   $('tabs').onclick = e => {
     const tab = e.target.closest('.tab'); if (!tab || tab.disabled) return;
-    corpus = tab.dataset.c;
-    document.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x === tab));
-    chapters = [];
-    rashiChapters = null;
-    translationChapters = null;
-    pasukRange = null; siddurSel = new Set();
-    if ($('range-from')) $('range-from').value = '';
-    if ($('range-to')) $('range-to').value = '';
-    if ($('pasuk-range')) $('pasuk-range').value = '';
-    if ($('opt-translation')) { $('opt-translation').checked = false; }
-    if ($('opt-rashi')) { $('opt-rashi').checked = false; }
-    if ($('opt-rashi-en')) { $('opt-rashi-en').checked = false; }
-    if ($('opt-tosafot')) { $('opt-tosafot').checked = false; }
-    showTranslation = false; showRashi = false; showRashiEn = false; showTosafot = false; /* showVilna persists */
-    rashiEnChapters = null; tosafotChapters = null;
-    const chapSel = $('select-chapter');
-    if (chapSel) chapSel.innerHTML = '<option value="">Chapter</option>';
-    updateTanachToolsVisibility();
-    fillSections();
-    // fillBooks (via fillSections) calls render() to clear stale text
+    showTab(tab.dataset.c);
   };
-  $('select-category').onchange = fillBooks; $('select-title').onchange = openBook;
+  $('select-category').onchange = () => { dropParsha(); fillBooks(); };
+  $('select-title').onchange = () => { dropParsha(); openBook(); };
+  initParsha();
   $('select-chapter').onchange = onChapterChange;
 
   // Tanach range + Translation / Rashi
@@ -3265,6 +5533,7 @@ function init() {
     if (el) el.onkeydown = e => { if (e.key === 'Enter') applyRange(); };
   });
   if ($('btn-range-clear')) $('btn-range-clear').onclick = guard(async () => {
+    if ($('more-menu')) $('more-menu').open = false;
     if ($('range-from')) {
       $('range-from').value = '';
       $('range-from').disabled = false;
@@ -3340,6 +5609,10 @@ function init() {
     if (titleSel && titleSel.value !== '') openBook();
     else render();
   };
+  if ($('opt-vilna-nk')) $('opt-vilna-nk').onchange = e => {
+    showVilnaNiqqud = e.target.checked;
+    render();
+  };
   if ($('opt-pdf-breaks')) $('opt-pdf-breaks').onchange = e => {
     showPdfBreaks = e.target.checked;
     markPdfPageBreaks();
@@ -3356,23 +5629,22 @@ function init() {
   $('ch-prev').onclick = () => stepChapter(-1); $('ch-next').onclick = () => stepChapter(1);
   $('word-search-input').oninput = debounce(wordSearch, 180);
   $('root-search-input').oninput = debounce(rootSearch, 120);
-  // Siddur section checkboxes
-  $('siddur-list').onchange = e => {
-    const cb = e.target.closest('input[data-i]'); if (!cb) return;
-    cb.checked ? siddurSel.add(+cb.dataset.i) : siddurSel.delete(+cb.dataset.i);
-    updateSiddurCount(); render();
-  };
-  $('siddur-all').onclick = () => { chapters.forEach((_, i) => siddurSel.add(i)); buildSiddurPicker(); render(); };
-  $('siddur-none').onclick = () => { siddurSel.clear(); buildSiddurPicker(); render(); };
-  document.addEventListener('click', e => { const d = $('siddur-picker'); if (d && d.open && !d.contains(e.target)) d.open = false; });
+  initSiddurPicker();
+  // The Siddur and More menus close on a click anywhere else (composedPath: a click may redraw the menu it was in)
+  document.addEventListener('click', e => {
+    ['siddur-picker', 'more-menu', 'sheet-menu'].forEach(id => { const d = $(id); if (d && d.open && !e.composedPath().includes(d)) d.open = false; });
+  });
   // Sync checkbox UI to JS defaults
   if ($('opt-vilna')) $('opt-vilna').checked = showVilna;
+  if ($('opt-vilna-nk')) $('opt-vilna-nk').checked = showVilnaNiqqud;
   if ($('opt-pdf-breaks')) $('opt-pdf-breaks').checked = showPdfBreaks;
   if ($('opt-line-break')) $('opt-line-break').checked = lineBreakPostPasuk;
   if ($('opt-translation')) $('opt-translation').checked = showTranslation;
   if ($('opt-rashi')) $('opt-rashi').checked = showRashi;
   if ($('opt-rashi-en')) $('opt-rashi-en').checked = showRashiEn;
   if ($('opt-tosafot')) $('opt-tosafot').checked = showTosafot;
+  initStudents();   // the student list, and the settings remembered from last time
+  initSheets(); initClassPrint();
   updateTanachToolsVisibility(); updateChapterUI();
   loadControls(); render(); autoReconnect();
 }
