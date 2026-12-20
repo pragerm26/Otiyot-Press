@@ -38,6 +38,8 @@
   const COMMENT_SCALE = 0.92;    // Rashi/Tosafot slightly tighter (Rubik is wide)
   const LINE_PAD = 2;            // tiny pad — avoid column bleed
   const PAGE_PAD = 6;
+  const PAGE_MARGIN = 10;        // px around the text of an amud (the paper's own margin comes on top)
+  const SCREEN_MAX = 1.6, PRINT_MAX = 1.5;   // the most an amud is enlarged to fill the window / the sheet
   const EDGE_INSET = 4;          // minimal canvas inset
   // PDF y is baseline; CSS top is box top. Shift up by this fraction of fontSize.
   const BASELINE_F = 0.78;
@@ -427,6 +429,8 @@
   const INK_EXTRA = '.:,;\'"()[]-\u2013\u05BE\u05F3\u05F4!?0123456789';
   const GAP_MIN_EM = 0.025, GAP_MAX_EM = 0.08, GAP_FLOOR_EM = 0.012;
   const WORD_GAP_EM = 0.2;       // the narrowest gap between two words, while the line has room for it
+  const SLIM_MIN = 0.92;         // how far they may narrow just to keep the words apart
+  const THIN_MIN = 0.8;          // the narrowest a crowded line's letters may get
   const PUNCT_SPACE_EM = 0.26;   // a word space kept between an added "." / "," and the next word
   const _inkCache = new Map();
   function inkMetrics(family, weight) {
@@ -466,8 +470,11 @@
       }
     } catch (_) { /* fall back to defaults */ }
     // Only cache once the face is really loaded (else we'd cache fallback-font numbers)
+    // (check() also says yes to a face that isn't there at all: the app's own come a moment after the page)
+    const own = (/UserFont_\w+/.exec(family) || [''])[0];
     const loaded = !document.fonts || !document.fonts.check ||
-      document.fonts.check(weight + ' 20px ' + family, '\u05D0');
+      (document.fonts.check(weight + ' 20px ' + family, '\u05D0') &&
+        (!own || Array.from(document.fonts).some(function (f) { return f.family.replace(/["']/g, '') === own; })));
     if (m.ok && loaded) _inkCache.set(key, m);
     return m;
   }
@@ -605,45 +612,60 @@
       // ('r' = opening quote: the space goes on its right, before the word it opens)
       const pad = (ch.punct === 'l' || ch.punct === 'r' || ch.punct === true) ? PUNCT_SPACE_EM * fontSize : 0;
       const padDir = ch.punct === 'r' ? -1 : 1;
-      return { c: c, gi: ch.punct ? -1 : gi, punct: !!ch.punct, pad: pad, padDir: padDir, ink: inkOf(M, c.charAt(0)), x0: mapX(ch.x0, role), x1: mapX(ch.x1, role), sx0: ch.x0, sx1: ch.x1 };
+      return { c: c, gi: ch.punct ? -1 : gi, punct: !!ch.punct, full: !!ch.full, pad: pad, padDir: padDir, ink: inkOf(M, c.charAt(0)), x0: mapX(ch.x0, role), x1: mapX(ch.x1, role), sx0: ch.x0, sx1: ch.x1 };
     }).filter(function (o) { return o.c && !/\s/.test(o.c); });
     if (!gl.length) return null;
     gl.sort(function (a, b) { return (a.x0 + a.x1) - (b.x0 + b.x1); });
     const t = gl.map(function (o) { return (o.x0 + o.x1) / 2; });
-    const w = gl.map(function (o) { return (o.ink.r - o.ink.l) * fontSize + o.pad; });
+    let w = gl.map(function (o) { return (o.ink.r - o.ink.l) * fontSize + o.pad; });
     // The narrowest gap before each glyph: wider between two words (as in groupWords: a space in the
     // source) than between two letters, so when a line is tight its words still stand apart.
     const wordAt = Math.max(1, 0.1 * (sz || 0));
     let inkSum = w[0], gapSum = 0;
+    const held = {};
     const g = gl.map(function (o, j) {
       if (!j) return 0;
-      const before = gl[j - 1], word = !o.punct && !before.punct && o.sx0 - before.sx1 > wordAt;
+      const before = gl[j - 1];
+      inkSum += w[j];
+      if (o.full) { const own = Math.max(0, o.x0 - before.x1); inkSum += own; held[j] = own; return 0; }   // another line's word stands here
+      const word = !o.punct && !before.punct && o.sx0 - before.sx1 > wordAt;
       const need = word ? WORD_GAP_EM * fontSize : g0;
-      inkSum += w[j]; gapSum += need;
+      gapSum += need;
       return need;
     });
     // Hard clamp: a line may NEVER leave its own box (abutting zones in the lower daf have ~0 gap).
     // Too tight for these gaps: all of them narrow together, down to the floor.
     const floor = GAP_FLOOR_EM / M.gap;
     const fit = function (room) { return gapSum > 0 ? Math.min(1, (room - inkSum) / gapSum) : (room >= inkSum ? 1 : -1); };
-    let lo = boxL, hi = boxR, k = fit(hi - lo), p, over = false;
+    let lo = boxL, hi = boxR, k = fit(hi - lo), p, over = false, thin = 1;
+    if (k < 1) {
+      // A little too long (the added ״ . , of the daf niqqud): the letters narrow a few percent
+      // first, so the words keep their gaps.
+      const fixed = gl.reduce(function (s, o, j) { return s + o.pad + (held[j] || 0); }, 0);
+      thin = clampN((hi - lo - gapSum - fixed) / (inkSum - fixed), SLIM_MIN, 1);
+      w = w.map(function (x, j) { return (x - gl[j].pad) * thin + gl[j].pad; });
+      inkSum = fixed + (inkSum - fixed) * thin;
+      k = fit(hi - lo);
+    }
     if (k < floor && freeL != null && freeL < boxL) {
       // Not even at the gap floor: borrow FREE space to the left on this row (RTL: the line stays
       // anchored at its right edge), no more than it needs.
       lo = Math.max(freeL, hi - inkSum - gapSum * floor);
       k = fit(hi - lo);
     }
-    if (k >= floor) p = relaxInk(t, w, g.map(function (x) { return x * k; }), lo, hi);
+    if (k >= floor) p = relaxInk(t, w, g.map(function (x, j) { return held[j] || x * k; }), lo, hi);
     else {
       // Still too long: squeeze the spacing (never the glyphs) inside the room available.
+      // The letters narrow with it (a little, never their height), so none sits on the next.
       over = true;
-      const tight = relaxInk(t, w, g.map(function (x) { return x * floor; }), -Infinity, Infinity);
+      const tight = relaxInk(t, w, g.map(function (x, j) { return held[j] || x * floor; }), -Infinity, Infinity);
       const left = tight[0] - w[0] / 2, right = tight[tight.length - 1] + w[w.length - 1] / 2;
       const mid = (left + right) / 2, f = (hi - lo) / (right - left), bm = (lo + hi) / 2;
       p = tight.map(function (x) { return bm + (x - mid) * f; });
+      thin = clampN(thin * f, THIN_MIN, 1);
     }
     return {
-      over: over,
+      over: over, thin: thin,
       items: gl.map(function (o, j) {
         const cx = p[j];
         return { c: o.c, gi: o.gi, punct: o.punct, ink: o.ink, left: cx + o.padDir * o.pad / 2 - ((o.ink.l + o.ink.r) / 2) * fontSize, width: o.ink.adv * fontSize };
@@ -709,6 +731,57 @@
       }
     });
     return out || amud;
+  }
+
+  /**
+   * Holes in a line: the printed page has small note letters and stars between its words, which are not in
+   * our data, so a gap there looks like something is missing. Such a gap comes down to about the line's
+   * other gaps, and they share its room: the line keeps both its ends. A gap after a colon (where the next
+   * dibbur starts) stays wider; a gap with another line's word in it, or one wide enough for a picture
+   * (HOLE_MAX), stays as it is (`full` on the letter after a word's gap: placeInk keeps it open). Works on the PDF positions, so niqqud and Letter Spacing follow by themselves.
+   */
+  const HOLE_EM = 0.55, HOLE_COLON_EM = 0.9, HOLE_MAX = 3;
+  function evenGaps(amud) {
+    const roles = ['gemara', 'rashi', 'tosafos'], all = [], out = Object.assign({}, amud);
+    roles.forEach(function (r) { (amud[r] || []).forEach(function (l) { all.push(l); }); });
+    roles.forEach(function (r) {
+      if (!amud[r]) return;
+      out[r] = amud[r].map(function (ln) {
+        const sz = ln.sz || 10;
+        if (!Array.isArray(ln.chars) || ln.synth) return ln;
+        const at = ln.chars.map(function (c, i) { return i; }).filter(function (i) { return /\S/.test(ln.chars[i].c || ''); })
+          .sort(function (a, b) { return ln.chars[a].x0 - ln.chars[b].x0; });
+        const gaps = [];
+        for (let j = 1; j < at.length; j++) {
+          const a = ln.chars[at[j - 1]], b = ln.chars[at[j]], g = b.x0 - a.x1;
+          if (g <= Math.max(1, 0.1 * sz)) continue;
+          const full = all.some(function (o) { return o !== ln && Math.abs(o.y - ln.y) < 0.7 * Math.max(sz, o.sz || 0) && Math.min(o.x1, b.x0) - Math.max(o.x0, a.x1) > 1; });
+          gaps.push({ j: j, g: g, full: full, keep: full || g > HOLE_MAX * sz, colon: b.c === ':' || a.c === ':' });
+        }
+        const free = gaps.filter(function (o) { return !o.keep; }), move = {}, full = {};
+        gaps.forEach(function (o) { if (o.full) full[o.j] = true; });
+        const done = function () {
+          if (!Object.keys(move).length && !Object.keys(full).length) return ln;
+          const chars = ln.chars.slice(); let dx = 0;
+          at.forEach(function (i, j) { dx += move[j] || 0; if (Math.abs(dx) > 0.001 || full[j]) chars[i] = Object.assign({}, chars[i], { x0: chars[i].x0 + dx, x1: chars[i].x1 + dx, full: full[j] }); });
+          return Object.assign({}, ln, { chars: chars });
+        };
+        if (free.length < 2) return done();
+        const mid = free.map(function (o) { return o.g; }).sort(function (x, y) { return x - y; })[Math.floor(free.length / 2)];
+        free.forEach(function (o) { o.cap = Math.max(1.6 * mid, (o.colon ? HOLE_COLON_EM : HOLE_EM) * sz); o.n = Math.min(o.g, o.cap); });
+        let spare = free.reduce(function (t, o) { return t + o.g - o.n; }, 0);
+        if (spare < 0.1 * sz) return done();
+        // the room goes to the other gaps, evenly, none past its own limit; what is left goes to all
+        for (let round = 0; round < 6 && spare > 0.01; round++) {
+          const open = free.filter(function (o) { return o.cap - o.n > 0.01; });
+          const list = open.length ? open : free, each = spare / list.length;
+          list.forEach(function (o) { const d = open.length ? Math.min(each, o.cap - o.n) : each; o.n += d; spare -= d; });
+        }
+        free.forEach(function (o) { move[o.j] = o.n - o.g; });
+        return done();
+      });
+    });
+    return out;
   }
 
   /** Solve A·x = b for a symmetric positive-definite A (n×n, row-major; overwritten). */
@@ -978,13 +1051,13 @@
     return out;
   }
 
-  /** gi → ' data-w="word#" data-wi="letter#"' so the app can find words on the daf (Shoresh) */
+  /** gi → ' data-w="word#" data-wi="letter#"' so the app can find words on the daf (Shoresh); data-in: not its last letter */
   let _wordSeq = 0;
   function wordAttrs(chars) {
     const out = {};
     groupWords(chars).forEach(function (letters) {
       const w = ++_wordSeq;
-      letters.forEach(function (o, i) { out[o.gi] = ' data-w="' + w + '" data-wi="' + i + '"'; });
+      letters.forEach(function (o, i) { out[o.gi] = ' data-w="' + w + '" data-wi="' + i + '"' + (i < letters.length - 1 ? ' data-in' : ''); });
     });
     return out;
   }
@@ -1066,6 +1139,7 @@
         // Coloured niqqud: same per-letter spans/classes as the text view (app.js clusterSpans)
         const spanHtml = (nq && typeof cfg.clusterSpans === 'function') ? niqqudSpans(chars, item.sz, cfg.clusterSpans) : null;
         const wAttr = wordAttrs(chars);
+        placed.items.forEach(function (it) { scales.grow(it.left + it.ink.l * fontSize, it.left + it.ink.r * fontSize, top, top + fontSize * (spanHtml ? 1.2 : 1)); });
         const parts = placed.items.map(function (it) {
           const st = [
             'position:absolute',
@@ -1081,7 +1155,7 @@
             'direction:rtl',
             'text-align:left',
             'z-index:' + z,
-          ].join(';');
+          ].concat(placed.thin < 0.9995 ? ['transform:scaleX(' + placed.thin.toFixed(4) + ')', 'transform-origin:' + px((it.ink.l + it.ink.r) / 2 * fontSize) + ' 50%'] : []).join(';');
           const inner = (spanHtml && spanHtml[it.gi]) || esc(it.c);
           return '<span class="vl-ch' + (it.punct ? ' vl-punct' : '') + '"' + (wAttr[it.gi] || '') + ' style="' + st + '">' + inner + '</span>';
         });
@@ -1209,6 +1283,7 @@
       }
     }
 
+    scales.grow(left, left + boxW, top, top + fontSize * 1.1);
     // Letter Spacing widens margins via trackWiden (page sx). Text is filled
     // with the same justify math as usual — no extra per-letter bias here.
     const htmlText = segmentsToHtml(segs);
@@ -1251,6 +1326,7 @@
     const nqOn = !!(cfg.niqqud && nqAmud);
     amud = withSynthChars(amud, cfg);   // line-only masechtot get per-glyph slots (no-op if chars[] exist)
     amud = dropOverprint(amud);         // small print printed over a large word (data error, rare)
+    amud = evenGaps(amud);              // no odd holes between the words of a line
 
     // Base scale. Letter Spacing only makes each column X% wider — same
     // layout rules as at 0, just larger boxes, then normal fill-justify.
@@ -1319,6 +1395,10 @@
     const trackWiden = widen;
     let gutter = 0;
     const scales = { sx: sx, sy: sy, syPos: sy * lead, faceWiden: faceWiden, trackWiden: trackWiden };
+    // Where the ink is. The printed page keeps wide margins for small commentaries we don't have: the page
+    // here is the text with PAGE_MARGIN around it, so it fills the screen and the sheet (see the end).
+    const ink = { l: Infinity, r: -Infinity, t: Infinity, b: -Infinity };
+    scales.grow = function (l, r, t, b) { if (l < ink.l) ink.l = l; if (r > ink.r) ink.r = r; if (t < ink.t) ink.t = t; if (b > ink.b) ink.b = b; };
     gemW *= trackWiden;
     rasW *= trackWiden;
     tosW *= trackWiden;
@@ -1373,8 +1453,6 @@
       gLeft = rRight + gutter; gRight = gLeft + gemW;
       tLeft = gRight + gutter; tRight = tLeft + tosW;
     }
-    const canvasW = designW + EDGE_INSET * 2;
-    const baseCanvasW = designW - grow + EDGE_INSET * 2;   // canvas width at LS 0
     const colHints = {
       gLeft: gLeft, gRight: gRight, gMedW: gemW / sx / Math.max(trackWiden, 1),
       rLeft: rLeft, rRight: rRight, rMedW: rasW / sx / Math.max(trackWiden, 1),
@@ -1383,17 +1461,10 @@
       pageLeft: blockLeft,
       pageRight: blockLeft + blockW,
     };
-    parts.push(
-      '<div class="vilna-body" style="position:relative;' +
-      'width:' + px(canvasW) + ';height:' + px(designH) + ';' +
-      'margin:0 auto;background:#fffef8;' +
-      'border:1px solid #cbbd9a;box-shadow:0 2px 8px rgba(0,0,0,.08);' +
-      'overflow:hidden">'
-    );
-
+    const lines = [];
     if (amud.gemara_box && cfg.debug) {
       const gb = amud.gemara_box;
-      parts.push(
+      lines.push(
         '<div class="vilna-gemara-box" style="position:absolute;left:' +
         px(scaleX(gb.x0, sx)) + ';top:' + px(scaleY(gb.y0, sy)) +
         ';width:' + px((gb.x1 - gb.x0) * sx) +
@@ -1404,16 +1475,26 @@
 
     // Streams in paint order (tosafos → rashi → gemara so gemara sits on top if overlap)
     (amud.tosafos || []).forEach((ln) => {
-      parts.push(renderLineAbs(ln, 'tosafos', scales, cfg, colHints));
+      lines.push(renderLineAbs(ln, 'tosafos', scales, cfg, colHints));
     });
     (amud.rashi || []).forEach((ln) => {
-      parts.push(renderLineAbs(ln, 'rashi', scales, cfg, colHints));
+      lines.push(renderLineAbs(ln, 'rashi', scales, cfg, colHints));
     });
     (amud.gemara || []).forEach((ln, li) => {
-      parts.push(renderLineAbs(ln, 'gemara', scales, cfg, colHints, nqOn ? nqAmud[li] : null));
+      lines.push(renderLineAbs(ln, 'gemara', scales, cfg, colHints, nqOn ? nqAmud[li] : null));
     });
 
-    parts.push('</div>'); // .vilna-body
+    // The page: as wide as the text (a page with little on it keeps about the usual width, so its letters
+    // are not bigger than its neighbours'), the text in the middle.
+    if (!(ink.r > ink.l)) { ink.l = 0; ink.r = designW; ink.t = 0; ink.b = designH; }
+    const M2 = PAGE_MARGIN * 2, minW = pageW * sx * 0.6;
+    const canvasW = Math.max(ink.r - ink.l, minW) + M2, canvasH = ink.b - ink.t + M2;
+    const baseCanvasW = lsEdges ? Math.max(baseBlockG, minW) + M2 : canvasW;   // the width at LS 0
+    parts.push(
+      '<div class="vilna-body" style="position:relative;width:' + px(canvasW) + ';height:' + px(canvasH) + ';margin:0 auto;overflow:hidden">' +
+      '<div class="vilna-sheet" style="position:absolute;width:0;height:0;left:' + px((canvasW - ink.r - ink.l) / 2) + ';top:' + px(PAGE_MARGIN - ink.t) + '">' +
+      lines.join('') + '</div></div>'
+    );
 
     // Catchword
     if (amud.catchwords) {
@@ -1453,7 +1534,7 @@
       source: 'shas_json',
       page: amud.page,
       designW: canvasW,
-      designH,
+      designH: canvasH,
       scale: sx,
       scaleY: sy,
       faceWiden: faceWiden,
@@ -1759,10 +1840,11 @@
     // Fit against the LS-0 width, so Letter Spacing makes the daf bigger instead of
     // being scaled away again.
     const base = parseFloat(el.getAttribute('data-base-w')) || design;
-    const s = Math.min(1, avail / base);
+    const s = Math.min(SCREEN_MAX, avail / base);
     const visW = design * s;
     el.style.transformOrigin = 'top left';
-    el.style.transform = s < 0.9995 ? 'scale(' + s.toFixed(4) + ')' : '';
+    const scaled = Math.abs(s - 1) > 0.0005;
+    el.style.transform = scaled ? 'scale(' + s.toFixed(4) + ')' : '';
     // Horizontal placement. In an RTL viewer the START margin is margin-RIGHT (margin-left
     // is the end margin and is ignored for a fixed-width box), so centering must go through
     // margin-right, otherwise the daf stays glued to the right edge and only grows leftward.
@@ -1783,7 +1865,7 @@
       parent.scrollLeft = over > 1 ? (rtl ? -over / 2 : over / 2) : 0;
     }
     const h = el.scrollHeight;
-    el.style.marginBottom = s < 0.9995 ? (((h * (s - 1)) + 24).toFixed(2) + 'px') : '';
+    el.style.marginBottom = scaled ? (((h * (s - 1)) + 24).toFixed(2) + 'px') : '';
   }
 
   // Font loading helper. Web fonts are split by unicode-range, and
@@ -1839,7 +1921,7 @@
    * printing, give each daf a --print-zoom that shrinks it to the printable width, and let
    * CSS `zoom` apply it. Unlike transform, zoom shrinks the LAYOUT box too, so
    * `margin: 0 auto` centers it exactly (equal left/right margins) on any paper size.
-   * Dafim that already fit are left at zoom 1 (no change to LS 0 printing).
+   * An amud smaller than the sheet is enlarged to fill it (up to PRINT_MAX).
    * Height counts too: one amud = one sheet. With Daf niqqud the lines are spread 1.4x, so a
    * width-only fit let every amud run onto a second page.
    * Orientation per amud: one that is wider than tall (big Letter Spacing) prints on a
@@ -1864,7 +1946,7 @@
         const wide = w > 0 && h > 0 && w > h;
         // landscape: the printable width and height swap
         const maxW = wide ? PRINT_H : PRINT_W, maxH = wide ? PRINT_W : PRINT_H;
-        const z = Math.min(1, w ? maxW / w : 1, h ? maxH / h : 1);
+        const z = Math.min(PRINT_MAX, w ? maxW / w : 1, h ? maxH / h : 1);
         el.style.setProperty('--print-zoom', z.toFixed(4));
         if (wide) el.setAttribute('data-print-wide', ''); else el.removeAttribute('data-print-wide');
       });
