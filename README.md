@@ -6,6 +6,7 @@ Otiyot Press is the publishing and educational-resources arm of the **Otiyot+ pr
 
 > **Relationship to Otiyot+: Otiyot Press is based on and extends the work of Otiyot+.** Otiyot+ is the underlying Hebrew-reading accessibility project; Otiyot Press applies that project's approach to publishing and educational materials. Press should be understood as a companion project in the Otiyot+ ecosystem, not as an unrelated project or an independent origin for the underlying work.
 
+- **Use the app:** https://pragerm26.github.io/Otiyot-Press
 - **Otiyot Press repository:** https://github.com/pragerm26/Otiyot-Press
 - **Otiyot+ project:** https://github.com/pragerm26/Otiyot-Plus
 
@@ -28,12 +29,16 @@ The exact functionality and availability of features may change as development c
 
 ## Getting started
 
-This repository is currently organized as a web project.
+The easiest way is the live app. There is nothing to install: https://pragerm26.github.io/Otiyot-Press
 
-1. Open the repository and select **Code → Download ZIP**, or clone it with Git.
-2. Extract the ZIP if you downloaded it.
-3. Open `index.html` in a modern browser.
-4. If a feature requires local-server behavior or browser permissions, serve the folder through a local development server rather than opening the file directly.
+To run it on your own computer:
+
+1. Select **Code → Download ZIP** and extract it, or clone the repository with Git.
+2. Install [Node.js](https://nodejs.org), if you do not have it.
+3. Open a terminal in the folder and run `npx serve`.
+4. Open the address it shows in Chrome or Edge.
+
+Double-clicking `index.html` is not enough. Browsers block a page opened that way from loading the texts and fonts.
 
 Because the project is evolving, some functionality may be experimental or incomplete. Do not assume every feature is production-ready.
 
@@ -46,7 +51,7 @@ git clone https://github.com/pragerm26/Otiyot-Press.git
 cd Otiyot-Press
 ```
 
-Open `index.html` in a browser or use a local static web server. No build command is documented here because the current repository does not define a confirmed build/test workflow. If you add a build system, document its prerequisites and commands in this section.
+Then run `npx serve` and open the address it shows. The app is plain HTML, CSS and JavaScript, with no build step.
 
 ## Relationship to Otiyot+
 
@@ -65,7 +70,7 @@ Please report accessibility barriers and rendering problems through the reposito
 
 ## Privacy
 
-The project should avoid collecting or exposing personal information unnecessarily. Do not submit private student records, identifying educational information, or other sensitive personal data in public issues. See [`PRIVACY.md`](PRIVACY.md) for the project's intended privacy principles and limitations.
+Student names, classes and settings stay in the teacher's own browser. The app does not send them anywhere. Do not submit private student records, identifying educational information, or other sensitive personal data in public issues. See [`PRIVACY.md`](PRIVACY.md) for what the app keeps and what it sends.
 
 ## Contributing and feedback
 

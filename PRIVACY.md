@@ -1,27 +1,47 @@
 # Privacy Notice
 
-**Status:** This document describes intended project principles, not a claim that every implementation detail has been independently audited. Review the current source code and network behavior before relying on any specific privacy guarantee.
+Otiyot Press is used by teachers, often for children. This page says what the app keeps, where it keeps it, and what it sends.
 
-## Purpose
+**In short:** the names of your students stay in your own browser. The app does not send them anywhere.
 
-Otiyot Press supports accessible Hebrew-language learning materials and publishing resources. Privacy is especially important when materials may be used by students, including minors or learners with disabilities.
+## What the app keeps
 
-## Data minimization
+The app saves these things in your browser, on your computer:
 
-The project should collect only the information necessary for its functions. Do not submit identifiable student information, educational records, private communications, or sensitive personal details in public issues, pull requests, screenshots, or sample files.
+- Student names, their classes, and their reading settings
+- The sheets you save
+- The last page and settings you used
+- Which folder you picked, if you loaded your own fonts or texts from a folder
 
-## Local processing and external services
+There is no account and no database. The people who make Otiyot Press cannot see any of it.
 
-Do not assume that all processing is local or that the project makes no network requests. Actual behavior depends on the current implementation, browser, and any external resources used. Before using the project with sensitive material, review the source code and inspect network activity as appropriate.
+## Good to know about student names
 
-## Third-party resources
+- Anyone who uses the same browser on the same computer can see the names. On a shared computer, use first names or initials.
+- A student's name is printed on their sheet, and it is part of the PDF file name.
+- "Save to a file" makes a file with the names in it. Keep that file as safe as any class list.
+- To remove a student, delete them in the Classes window. To remove everything, clear the site data for this site in your browser.
 
-The project may include fonts, text files, or other resources created by third parties. Their providers may have separate privacy practices and terms.
+## What the app sends
+
+The app has no analytics, no ads, and no cookies of its own. It does load some things from other services:
+
+| Service | What for | What it receives |
+|---|---|---|
+| GitHub Pages | Hosts the app, its texts and its fonts | Which files your browser asks for |
+| Google Fonts | Some of the fonts | A request for the fonts |
+| Sefaria | English translation, and some Gemara page lists | The name of the sefer and the perek or daf |
+
+Like any website, these services can see your internet address. They have their own privacy rules. Student names are never part of these requests.
+
+## Please do not post student information
+
+Do not put student names, school records, or other private details in public issues, pull requests, screenshots, or sample files.
 
 ## Reporting a privacy concern
 
-Report suspected privacy issues through the private reporting route described in [`SECURITY.md`](SECURITY.md). Avoid placing personal information in a public issue.
+Use the private way described in [`SECURITY.md`](SECURITY.md). Do not put personal information in a public issue.
 
-## Updates
+## About this page
 
-This notice should be updated when the project's data handling, external integrations, or use cases materially change.
+This page was checked against the app's code on 20 December 2026. It is not an outside audit. It should be updated whenever the app starts to keep or send something new.
