@@ -426,6 +426,7 @@
   const HEB_LETTERS = '\u05D0\u05D1\u05D2\u05D3\u05D4\u05D5\u05D6\u05D7\u05D8\u05D9\u05DB\u05DA\u05DC\u05DE\u05DD\u05E0\u05DF\u05E1\u05E2\u05E4\u05E3\u05E6\u05E5\u05E7\u05E8\u05E9\u05EA';
   const INK_EXTRA = '.:,;\'"()[]-\u2013\u05BE\u05F3\u05F4!?0123456789';
   const GAP_MIN_EM = 0.025, GAP_MAX_EM = 0.08, GAP_FLOOR_EM = 0.012;
+  const WORD_GAP_EM = 0.2;       // the narrowest gap between two words, while the line has room for it
   const PUNCT_SPACE_EM = 0.26;   // a word space kept between an added "." / "," and the next word
   const _inkCache = new Map();
   function inkMetrics(family, weight) {
@@ -480,14 +481,16 @@
 
   /**
    * Minimum-displacement collision solve (isotonic regression / PAV).
-   * t[j] = desired ink centres, ascending x. w[j] = ink widths. g = min gap.
-   * Returns centres p with p[j+1]-p[j] >= (w[j]+w[j+1])/2 + g, as close to t as possible.
+   * t[j] = desired ink centres, ascending x. w[j] = ink widths. g[j] = min gap between j-1 and j.
+   * Returns centres p with p[j]-p[j-1] >= (w[j-1]+w[j])/2 + g[j], as close to t as possible, all the
+   * ink inside [lo, hi] (the caller makes sure it fits): a crowded end pushes letters inward, into the
+   * line's own loose gaps, and nothing else in the line moves.
    */
-  function relaxInk(t, w, g) {
+  function relaxInk(t, w, g, lo, hi) {
     const n = t.length;
-    if (n < 2) return t.slice();
     const D = new Array(n); D[0] = 0;
-    for (let j = 1; j < n; j++) D[j] = D[j - 1] + (w[j - 1] + w[j]) / 2 + g;
+    for (let j = 1; j < n; j++) D[j] = D[j - 1] + (w[j - 1] + w[j]) / 2 + g[j];
+    const qLo = lo + w[0] / 2, qHi = Math.max(qLo, hi - w[n - 1] / 2 - D[n - 1]);
     const blocks = [];
     for (let j = 0; j < n; j++) {
       blocks.push({ sum: t[j] - D[j], cnt: 1 });
@@ -498,7 +501,7 @@
       }
     }
     const p = []; let j = 0;
-    blocks.forEach(function (b) { const q = b.sum / b.cnt; for (let k = 0; k < b.cnt; k++, j++) p.push(q + D[j]); });
+    blocks.forEach(function (b) { const q = clampN(b.sum / b.cnt, qLo, qHi); for (let k = 0; k < b.cnt; k++, j++) p.push(q + D[j]); });
     return p;
   }
 
@@ -594,7 +597,7 @@
   }
 
   /** Place one line's glyphs by ink; returns { items:[{c,left,width}], over }. */
-  function placeInk(chars, fontSize, M, mapX, role, boxL, boxR, freeL) {
+  function placeInk(chars, fontSize, M, mapX, role, boxL, boxR, freeL, sz) {
     const g0 = M.gap * fontSize;
     const gl = chars.map(function (ch, gi) {
       const c = fixNunPlaceholders(ch.c || '');
@@ -602,44 +605,47 @@
       // ('r' = opening quote: the space goes on its right, before the word it opens)
       const pad = (ch.punct === 'l' || ch.punct === 'r' || ch.punct === true) ? PUNCT_SPACE_EM * fontSize : 0;
       const padDir = ch.punct === 'r' ? -1 : 1;
-      return { c: c, gi: ch.punct ? -1 : gi, punct: !!ch.punct, pad: pad, padDir: padDir, ink: inkOf(M, c.charAt(0)), x0: mapX(ch.x0, role), x1: mapX(ch.x1, role) };
+      return { c: c, gi: ch.punct ? -1 : gi, punct: !!ch.punct, pad: pad, padDir: padDir, ink: inkOf(M, c.charAt(0)), x0: mapX(ch.x0, role), x1: mapX(ch.x1, role), sx0: ch.x0, sx1: ch.x1 };
     }).filter(function (o) { return o.c && !/\s/.test(o.c); });
     if (!gl.length) return null;
     gl.sort(function (a, b) { return (a.x0 + a.x1) - (b.x0 + b.x1); });
     const t = gl.map(function (o) { return (o.x0 + o.x1) / 2; });
     const w = gl.map(function (o) { return (o.ink.r - o.ink.l) * fontSize + o.pad; });
+    // The narrowest gap before each glyph: wider between two words (as in groupWords: a space in the
+    // source) than between two letters, so when a line is tight its words still stand apart.
+    const wordAt = Math.max(1, 0.1 * (sz || 0));
+    let inkSum = w[0], gapSum = 0;
+    const g = gl.map(function (o, j) {
+      if (!j) return 0;
+      const before = gl[j - 1], word = !o.punct && !before.punct && o.sx0 - before.sx1 > wordAt;
+      const need = word ? WORD_GAP_EM * fontSize : g0;
+      inkSum += w[j]; gapSum += need;
+      return need;
+    });
     // Hard clamp: a line may NEVER leave its own box (abutting zones in the lower daf have ~0 gap).
-    const allowed = (boxR - boxL) + 0.02 * fontSize;
-    let p = null, span = 0, over = false;
-    const tries = [1, 0.6, 0.3, GAP_FLOOR_EM / M.gap];
-    for (let i = 0; i < tries.length; i++) {
-      p = relaxInk(t, w, g0 * tries[i]);
-      span = (p[p.length - 1] + w[w.length - 1] / 2) - (p[0] - w[0] / 2);
-      if (span <= allowed) break;
-      if (i === tries.length - 1) over = true;
+    // Too tight for these gaps: all of them narrow together, down to the floor.
+    const floor = GAP_FLOOR_EM / M.gap;
+    const fit = function (room) { return gapSum > 0 ? Math.min(1, (room - inkSum) / gapSum) : (room >= inkSum ? 1 : -1); };
+    let lo = boxL, hi = boxR, k = fit(hi - lo), p, over = false;
+    if (k < floor && freeL != null && freeL < boxL) {
+      // Not even at the gap floor: borrow FREE space to the left on this row (RTL: the line stays
+      // anchored at its right edge), no more than it needs.
+      lo = Math.max(freeL, hi - inkSum - gapSum * floor);
+      k = fit(hi - lo);
     }
-    const left = p[0] - w[0] / 2, right = p[p.length - 1] + w[w.length - 1] / 2;
-    let shift = 0;
-    if (over) {
-      // Cannot fit its own box even at the gap floor. First borrow FREE space to the left
-      // on this row (RTL: the line stays anchored at its right edge); only if that is not
-      // enough, squeeze the spacing (never the glyphs) inside the room available.
-      const lo = (freeL != null && freeL < boxL) ? Math.max(freeL, boxL - 0.0) : boxL;
-      const room = boxR - lo;
-      if (span <= room) {
-        over = false;
-        shift = boxR - right;                       // right-anchored, grows leftward into free space
-      } else {
-        const mid = (left + right) / 2, f = room / span, bm = (lo + boxR) / 2;
-        p = p.map(function (x) { return bm + (x - mid) * f; });
-      }
-    } else {
-      shift = Math.max(0, boxL - left) - Math.max(0, right - boxR);   // translate only
+    if (k >= floor) p = relaxInk(t, w, g.map(function (x) { return x * k; }), lo, hi);
+    else {
+      // Still too long: squeeze the spacing (never the glyphs) inside the room available.
+      over = true;
+      const tight = relaxInk(t, w, g.map(function (x) { return x * floor; }), -Infinity, Infinity);
+      const left = tight[0] - w[0] / 2, right = tight[tight.length - 1] + w[w.length - 1] / 2;
+      const mid = (left + right) / 2, f = (hi - lo) / (right - left), bm = (lo + hi) / 2;
+      p = tight.map(function (x) { return bm + (x - mid) * f; });
     }
     return {
       over: over,
       items: gl.map(function (o, j) {
-        const cx = p[j] + shift;
+        const cx = p[j];
         return { c: o.c, gi: o.gi, punct: o.punct, ink: o.ink, left: cx + o.padDir * o.pad / 2 - ((o.ink.l + o.ink.r) / 2) * fontSize, width: o.ink.adv * fontSize };
       })
     };
@@ -875,7 +881,7 @@
     const wgt = (cfg.fonts.gemara && cfg.fonts.gemara.weight) || 400;
     const M = inkMetrics(fam, wgt);
     if (!M.ok) return estimateFaceWidenLegacy(amud, cfg, baseScale);
-    const ratios = [];
+    const ratios = [], withGaps = [];   // each line's width over its box: letters only, and with room between its words
     [['gemara', amud.gemara], ['rashi', amud.rashi], ['tosafos', amud.tosafos]].forEach(function (pr) {
       (pr[1] || []).forEach(function (ln) {
         const ch = Array.isArray(ln.chars) ? ln.chars : null;
@@ -890,13 +896,17 @@
           const k = inkOf(M, t); inkSum += (k.r - k.l) * fs; n++;
         });
         if (n < 8) return;
-        ratios.push((inkSum + (n - 1) * M.gap * fs) / boxW);
+        const tight = inkSum + (n - 1) * M.gap * fs;
+        ratios.push(tight / boxW);
+        withGaps.push((tight + (groupWords(ch).length - 1) * (WORD_GAP_EM - M.gap) * fs) / boxW);
       });
     });
     if (ratios.length < 5) return estimateFaceWidenLegacy(amud, cfg, baseScale);
     ratios.sort(function (a, b) { return a - b; });
-    const q = ratios[Math.min(ratios.length - 1, Math.floor(ratios.length * 0.985))];
-    return clampN(q, 0.94, 1.6);
+    withGaps.sort(function (a, b) { return a - b; });
+    const at = function (a, f) { return a[Math.min(a.length - 1, Math.floor(a.length * f))]; };
+    // wide enough for the letters of nearly every line, and for the word gaps of 97 in 100
+    return clampN(Math.max(at(ratios, 0.985), at(withGaps, 0.97)), 0.94, 1.6);
   }
 
   /**
@@ -1051,7 +1061,7 @@
       }
       const placed = placeInk(chars, fontSize, M, mapX, role,
         lm ? lm.a : mapX(item.x0, role), lm ? lm.b : mapX(item.x1, role),
-        lm ? lm.freeL : (item.freeL != null ? mapX(item.freeL, role) : null));
+        lm ? lm.freeL : (item.freeL != null ? mapX(item.freeL, role) : null), item.sz);
       if (placed) {
         // Coloured niqqud: same per-letter spans/classes as the text view (app.js clusterSpans)
         const spanHtml = (nq && typeof cfg.clusterSpans === 'function') ? niqqudSpans(chars, item.sz, cfg.clusterSpans) : null;
