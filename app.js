@@ -412,8 +412,10 @@ function heurMatch(cons, t, segs = null, own = true) {
         if (vavAfter1 && yodAfter2) return;   // CōCīC is no form of a whole shoresh (מוֹלִיכִין is הלך, not מלך)
         // two yods after the shoresh only in ־יְיהוּ (בָּתַּיְיהוּ), not דְּבָרַיְיתָא for דבר
         if (stem.slice(last + 1).concat(cons.slice(n - s)).startsWith('יי') && cons.slice(n - s) !== 'ייהו') return;
-        // No affix (p=0,s=0): one plene ו / י only (שׁוֹמֵר, קִידֵּשׁ, כְּתִיב). בִּינָה (בין, not בנה) is in the index.
-        if (p === 0 && s === 0 && !(extras.length === 1 && (extras[0] === 'ו' || extras[0] === 'י'))) return;
+        // No affix (p=0,s=0): one plene ו / י only (שׁוֹמֵר, קִידֵּשׁ, כְּתִיב), or the later noun's two (קִידּוּשׁ, עֵירוּב,
+        // שִׁיעוּר). בִּינָה (בין, not בנה) is in the index.
+        const noun = KITTUL && L === 3 && extra === 2 && stem[1] === 'י' && stem[3] === 'ו' && idx[2] === 4;
+        if (p === 0 && s === 0 && !noun && !(extras.length === 1 && (extras[0] === 'ו' || extras[0] === 'י'))) return;
         const sc = extra * 3 + p + s;
         if (sc < bs) { bs = sc; best = idx.map(i => i + p); }
       });
@@ -422,6 +424,7 @@ function heurMatch(cons, t, segs = null, own = true) {
   return best && bs <= MAX_SCORE ? { idx: best, sc: bs } : null;
 }
 
+let KITTUL = true, HIFIL_PN = true;
 /** Shorashim with a later shafel form (a ש before the shoresh: שִׁעְבֵּד, שִׁכְלֵל). */
 const SHAFEL = new Set(['עבד', 'כלל']);
 /** Weak roots spelled with the weak letter CHANGED rather than dropped: פ"י with ו (הוֹלִיד,
@@ -432,6 +435,10 @@ function weakSpellings(t) {
   const [a, b, c] = t, out = [];
   // the ו of פ"י comes right after a preformative (הוֹלִיד, מוֹשָׁב, תּוֹלָדָה) — not after ב (בּוֹרֵא)
   if (a === 'י') out.push({ v: 'ו' + b + c, keep: [0, 1, 2], ok: (cons, idx) => idx[0] > 0 && 'המתניא'.includes(cons[idx[0] - 1]) });
+  // the causative of a פ"נ shoresh, which drops its נ (הִצִּיל, מַצִּילִין, תַּפִּיל) — a patach or hiriq before it, not the
+  // kamatz or tsere of a ע"ו one (הֵקִים, לְהָבִיא); unpointed, they can't be told apart
+  if (a === 'נ' && HIFIL_PN && !'הוי'.includes(b + c)) out.push({ v: b + 'י' + c, keep: [0, 2], ok: (cons, idx, segs) => idx[0] > 0
+    && 'המתניא'.includes(cons[idx[0] - 1]) && !!segs && /[\u05B4\u05B7]/.test(segs[idx[0] - 1] || '') });
   if (b === 'ו' && c !== 'ה') out.push({ v: a + 'י' + c, keep: [0, 2] });
   if (b === 'י' && c !== 'ה') out.push({ v: a + 'ו' + c, keep: [0, 2] });
   // הלך makes its causative like a פ"י root (הוֹלִיךְ, מוֹלִיכִין)
@@ -467,7 +474,7 @@ function rootHitsHeuristic(cons, t, allowWeak = true, segs = null) {
   let best = heurMatch(cons, t, segs);
   if (allowWeak) for (const w of weakSpellings(t)) {
     const m = heurMatch(cons, w.v, segs, false);
-    if (m && (!w.ok || w.ok(cons, m.idx)) && (!best || m.sc + 1 < best.sc)) best = { idx: w.keep.map(k => m.idx[k]), sc: m.sc + 1 };
+    if (m && (!w.ok || w.ok(cons, m.idx, segs)) && (!best || m.sc + 1 < best.sc)) best = { idx: w.keep.map(k => m.idx[k]), sc: m.sc + 1 };
   }
   if (best) return best.idx;
   return allowWeak ? weakRootHits(cons, t, segs) : null;
@@ -533,7 +540,7 @@ const _formEntry = new Map();
  *  unpointed, as in Rashi and Tosafot); a spelling seen FORM_SEEN+ times never gets a guess. */
 let FORM_SHARE = 0.2, FORM_SHARE_BARE = 0.4, FORM_SEEN = 1;
 let _formTotals = null;
-function setFormRoots(json) { formRoots = json && json.f ? json : null; _formEntry.clear(); _rootCache.clear(); _formTotals = null; }
+function setFormRoots(json) { formRoots = json && json.f ? json : null; _formEntry.clear(); _rootCache.clear(); _wholeRoot.clear(); _formTotals = null; }
 /** How many Tanach words have shoresh t (the answer key's count, names excluded), or null without the index. */
 function formRootTotal(t) {
   if (!formRoots || !formRoots.total) return null;
@@ -602,8 +609,47 @@ function stemEntry(cons, segs = null) {
   }
   return null;
 }
-/** The letter-pattern guess, with the word's own vowels when it is pointed. */
-const guess = (cons, t, vk) => rootHitsHeuristic(cons, t, true, segsOf(vk));
+/** The letter-pattern guess, with the word's own vowels when it is pointed. A shoresh read only from worn-down or
+ *  changed letters yields to a common one that stands whole in the word (אוֹמְרִים is אמר, not רום or ימר), and a
+ *  whole one to a common one that fits much better. */
+function guess(cons, t, vk) {
+  const segs = segsOf(vk), r = rootHitsHeuristic(cons, t, true, segs);
+  const seen = formRootTotal(t);
+  if (!r || !r.length || seen === null) return r;
+  const whole = r.length === t.length && r.every((p, i) => cons[p] === t[i]);
+  if (!whole && seen < WORN_SEEN && !LATER_COMMON.has(t)) return null;   // a rare shoresh needs all its letters (דְּאִי is not דאה)
+  const best = wholeRoot(cons, vk, segs);
+  if (!best || best.t === t) return r;
+  // (a פ"י shoresh keeps its place as a ו: מוֹצָאֵי is יצא, however whole מצא looks there)
+  if (!whole) return best.sc <= WHOLE_MAX && !(r.length === t.length && t[0] === 'י' && seen >= best.seen) ? null : r;
+  const own = heurMatch(cons, t, segs);
+  return own && own.sc >= best.sc + WHOLE_GAP ? null : r;
+}
+/** The common shoresh that stands whole in a word and fits it best (fewest prefixes, endings and extra letters):
+ *  { t, sc }, or null. Tuned on Tanach words (tools/eval-shoresh.js). */
+let WHOLE_SEEN = 100, WHOLE_MAX = 6, WHOLE_GAP = 3, WORN_SEEN = 60;
+/** …but not these: rare in Tanach, common in the Mishnah and Gemara. */
+const LATER_COMMON = new Set('חוב בעה תנה זכה טעה שהה דחה קנה לוה תלה כפה מחה פדה שוה דמה ינק נטל נפק נזק נדר נסכ נשכ דינ לוש דוש צוד סוכ מדד קצצ פרר חגג אתה כשר הוה מול חוש'.split(' '));
+const _wholeRoot = new Map();
+function wholeRoot(cons, vk, segs) {
+  const n = cons.length;
+  if (n < 3 || n > 9) return null;
+  const k = cons + '|' + (vk || '');
+  let best = _wholeRoot.get(k);
+  if (best !== undefined) return best;
+  best = null;
+  const tried = new Set();
+  for (let a = 0; a < n - 2; a++) for (let b = a + 1; b < n - 1 && b < a + 4; b++) for (let c = b + 1; c < n && c < b + 4; c++) {
+    const t = cons[a] + cons[b] + cons[c];
+    if (tried.has(t)) continue; tried.add(t);
+    const seen = _formTotals.get(t) || 0; if (seen < WHOLE_SEEN) continue;
+    const m = heurMatch(cons, t, segs);
+    if (m && (!best || m.sc < best.sc || (m.sc === best.sc && seen > best.seen))) best = { t, sc: m.sc, seen };
+  }
+  if (_wholeRoot.size >= ROOT_CACHE_MAX) _wholeRoot.clear();
+  _wholeRoot.set(k, best);
+  return best;
+}
 /** Can the letters a Tanach stem has before its shoresh follow the prefixes taken off the word? Not a ו
  *  (מוֹשָׁבָה is not מִ + וְשָׁבָה), nor a future-tense י / א after a preposition or ה (לִישָּׁנָא is not
  *  לְ + יִשְׁנָא) — but the Mishnah's infinitive is (לִיתֵּן, לִישָּׂא, לֵילֵךְ: the shoresh lost its first letter). */
@@ -621,9 +667,9 @@ function stemJoinOk(pref, pre, lostFirst, segs = null) {
 }
 /** Later words left unlit, which the Tanach index or the letter rules would misread: הִלְכָּךְ "therefore"
  *  (not הלך), שֶׁלּוֹ "his" (not the Tanach's שָׁלֵו, שלה), the abbreviation מַתְנִי׳ "Mishnah" (not מָתְנֵי, מתן),
- *  הֲדָדֵי "each other", וְאִילּוּ "whereas". */
+ *  הֲדָדֵי "each other", וְאִילּוּ "whereas", שֶׁל "of" (not נשל), אֵלּוּ "these". */
 const LATER_NO_ROOT = new Set(['הלככ', 'הילככ', 'והלככ', 'והילככ', 'דהלככ', 'שלו', 'ושלו', 'משלו', 'מתני',
-  'הדדי', 'להדדי', 'מהדדי', 'בהדדי', 'אהדדי', 'ואילו']);
+  'הדדי', 'להדדי', 'מהדדי', 'בהדדי', 'אהדדי', 'ואילו', 'של', 'אלו', 'ואלו']);
 /** Later words that Tanach spells alike but means otherwise: their own shoresh and letters, when `is` says the
  *  word is the later one (from its letters' marks, null when unpointed). Aramaic שְׁנָא "differs" (מַאי שְׁנָא) is
  *  שׁנה, as the dictionary lists Aramaic שָׁנָא — not שָׂנֵא "hated" (sin dot) or שֵׁנָא "sleep"; the Mishnah's
@@ -641,7 +687,73 @@ const LATER_ROOT = new Map([
   ['גבה', { root: 'גבב', idx: [0, 1], is: segs => !!segs && (segs[0] || '').includes('\u05B7') && /[\u05B7\u05B8]/.test(segs[1] || '') }],
   // Aramaic כַּלְבָּא "dog" (unpointed too: not כְּ + לָבֹא)
   ['כלבא', { root: 'כלב', idx: [0, 1, 2], is: () => true }],
+  // צָרִיךְ "needs" (not צָרֶיךָ "your enemies"), תָּנוּ רַבָּנַן (not תְּנוּ "give"), Aramaic שְׁרֵי "permitted" (not שָׂרֵי "officers of"),
+  // אָתֵי / אָתוּ "come", מָצֵית "you can", רִבִּי, שֶׁמֵּת "who died"
+  ['צריכ', { root: 'צרכ', idx: [0, 1, 3], is: segs => !segs || segs[1].includes('\u05B4') }],
+  ['תנו', { root: 'תנה', idx: [0, 1], is: segs => !!segs && segs[0].includes('\u05B8') }],
+  ['שרי', { root: 'שרה', idx: [0, 1], is: segs => !!segs && segs[0].includes('\u05C1') && segs[1].includes('\u05B5') }],
+  ['אתי', { root: 'אתה', idx: [0, 1], is: segs => !!segs && segs[0].includes('\u05B8') }],
+  ['אתו', { root: 'אתה', idx: [0, 1], is: segs => !!segs && segs[0].includes('\u05B8') && (segs[2] || '').includes('\u05BC') }],
+  ['מצית', { root: 'מצא', idx: [0, 1], is: segs => !!segs && segs[0].includes('\u05B8') && segs[1].includes('\u05B5') }],
+  ['רבי', { root: 'רבב', idx: [0, 1], is: () => true }],
+  ['שמת', { root: 'מות', idx: [1, 2], is: segs => !!segs && segs[0].includes('\u05B6') }],
+  // …and small words and names with no shoresh: מִשֶּׁל (not מָשָׁל), שֶׁבּוֹ, שֶׁבָּהּ, שֶׁיֵּשׁ, שֶׁבַּיָּם, מְנָא "from where", קַמֵּי "before", אַמֵּי, מָרִי
+  ...[['משל', 1, '\u05B6'], ['שבו', 0, '\u05B6'], ['שבה', 0, '\u05B6'], ['שיש', 0, '\u05B6'], ['שבימ', 0, '\u05B6'], ['מנא', 1, '\u05B8'],
+    ['קמי', 1, '\u05B5'], ['אמי', 1, '\u05B5'], ['מרי', 0, '\u05B8']].map(([w, i, v]) => [w, { root: '', idx: [], is: segs => !!segs && (segs[i] || '').includes(v) }]),
 ]);
+
+/** Common words of the Mishnah, Gemara and Siddur that Tanach doesn't spell this way and whose letters would mislead
+ *  the guess: their shoresh, with its letters in the word ('' = no shoresh: small words and names). Small words follow
+ *  the Tanach dictionary (כּוּלָּן is כלל, מִינֵּיהּ is מננ, as כֹּל and מִן are). They are found under later prefixes too:
+ *  a word of up to three letters only under ו ד ש ה, unless marked +; "/" = the first letter's vowel, if pointed. */
+const LATER_WORDS = new Map(Object.entries({
+  '': `של/ֶ מאי+ מאן+/ַ הא+ לא לאו להו קא אי איהו איהי נינהו ניהו ניהי אפילו אפלו השתא שמא מהו מיהא מיהת מיהו אית איתא איתיה
+    איתנהו לית ליתא ליתיה אילו אילך אידך אידי איידי הנהו הריני זהו להלן אטו ודאי מניין מר תיקו טפי הנאה חבית כוותיה כוותי כוותייהו
+    דידי דידיה דידן דידהו דידך דידה דידכו עקיבא הונא נחמן חסדא חנינא אביי זירא שמאי עולא רבינא רבין רבא+ אסי ינאי המנונא
+    אחא אושעיא הושעיא משרשיא שימי שילא אבהו טרפון בתירא מתנא אדמון תנחום תוכה תוכו תוכן מחיצה מחיצות`,
+  'אמר': `אמינא:01 קאמינא:12 אימא:02/ֵ לימא:2 נימא:2 תימא:2 אילימא:4 איתימא:4 מימר:23 מימרא:23 אתמר:23 אימר:023 יימר:23
+    אימור:024
+    אמורה:013 אמורים:013 אמורין:013 אמורות:013 נאמרה:123 נאמרו:123`,
+  'תנה': 'תנן:01 תנא:012 תניא:01 תני:01/ָ תנו:01/ָ תנאי:01 תנינא:01 קתני:12 מתניתין:12 מתניתא:12 מיתני:23 ליתני:23',
+  'כלל': 'כולי:02 כולא:02 כולה:02 כולן:02 כולם:02 כולו:02 כוליה:02 כולהו:02 כולנו:02 כולכם:02',
+  'מננ': 'הימנו:23 הימנה:23 מינה:02 מיניה:02 מינייהו:02 מינך:02 מינאי:02 מינן:02',
+  'אינ': 'אינו:012 אינה:012 אינן:012 איני:012 אינם:012 אינהו:012',
+  'בעה': `בעינן:01 בעית:01 בעיא:01 איבעי:23 איבעיא:23 איבעית:23 מיבעי:23 מיבעיא:23 תיבעי:23 ליבעי:23 קמיבעיא:34 מבעיא:12`,
+  'אתה': 'אתא:01 אתי:01/ָ קאתי:12 ניתי:2 ליתי:2 מייתי:3 אייתי:3 לייתי:3 אתויי:01 איתויי:02 איתי:2/ַ',
+  'תוב': 'מיתיבי:24 איתיביה:24 תיובתא:023 מתיב:13 מותיב:24',
+  'היה': 'יהא:1 תהא:1', 'אחד': 'חד+:01 חדא+:01', 'מלל': 'מילי:02 מילתא:02/ִ', 'סופ': 'סיפא:02',
+  'ראש': 'רישא:02 רישיה:02', 'רשה': 'רשות:01', 'רבב': 'רבי+:01 רבנן:01 רבן+:01 רבינו:01 רב+:01 רוב+:02 רובא:02 רובו:02 רובה:02 רובן:02 רובם:02',
+  'עלמ': 'עלמא:012 עולם:023 עולמים:023', 'שלמ': 'בשלמא:123', 'נוח': 'ניחא:02 מניח:13 מניחין:13 מניחים:13', 'כונ': 'כיון:023',
+  'אנש': 'איניש:024 אינש:023 אינשי:023', 'לשנ': 'לישנא:023', 'נפש': 'נפשיה:012 נפשיהו:012 נפשייהו:012', 'תקפ': 'מתקיף:124',
+  'קרא': 'קורין:02 איקרי:23 מיקרי:23', 'מצא': 'מצי:01/ָ מצינו:01', 'אזל': 'זיל:02 אזיל:013', 'ארח': 'אורחיה:023 אורחא:023',
+  'ענה': 'עונין:02 עונים:02 עונה:02', 'עלה': 'עולין:02 מעליא:12', 'ידה': 'מודה:12 מודים:12 מודין:12 מודי:12 הודה:12',
+  'עשה': 'עושה:023 עושין:02 עושים:02 נעשית:12', 'יצא': 'יוצאין:023 מוציא:124 מוציאין:124 מוציאים:124', 'ירה': 'תורה:123',
+  'נתנ': 'נותנין:023 ניתן:023 ניתנה:023 ניתנו:023 נתינה:013 נתינת:013', 'נפק': 'נפק:012 נפקא:012 נפיק:013 מפיק:13 אפוקי:13',
+  'נתר': 'מותר:23 מותרת:23 מותרין:23 מותרים:23 מותרות:23 היתר:23 התיר:13 התירו:13 מתיר:13 מתירין:13 מתירים:13',
+  'שעה': 'שעה+:012 שעת+:01', 'קשה': 'קשיא:01', 'יכל': 'יכול:013 יכולה:013 יכולין:013 יכולים:013', 'ינק': 'תינוק:124 תינוקות:124',
+  'דינ': 'דנין:01 דיין:013 דיינין:013 דייני:013', 'דבר': 'דיבור:024', 'שנה': 'שינוי:02', 'מעט': 'מיעוט:024 מיעט:023', 'נזר': 'נזיר:013 נזירות:013',
+  'זונ': 'מזונות:123', 'שטה': 'שוטה:023', 'אמנ': 'נאמנין:123', 'כשר': 'כשרה:012 כשירה:023 כשרות:012', 'אבר': 'אברים:012', 'חוב': 'חובתו:012 חובת:012',
+  'חלל': 'חולין:02 חלין:01', 'חרר': 'חורין:02', 'גלל': 'מגילה:13 מגילת:13', 'יחד': 'יחוד:013 ייחוד:124', 'תלה': 'תולין:02 תליא:01', 'דחה': 'דוחין:02',
+  'גבה': 'גובה:023 גובין:02', 'כפר': 'כפורים:013 כיפורים:024', 'רפא': 'רופא:023', 'אבה': 'אבא:01', 'מעל': 'מועלין:023 מעילה:013', 'חצה': 'מחצה:123',
+  'זמנ': 'זמנו:012', 'בוא': 'מבוי:12 ביאה:02 ביאת:02',
+  'פרה': 'פירות:02 פירי:02', 'אסר': `אסור:013 אסורה:013 אסורין:013 אסורים:013 אסורות:013 איסור:024 איסורא:024`,
+  'שוב': 'תשובה:123 תשובת:123', 'מור': 'תמורה:123 תמורת:123', 'ינה': 'אונאה:12', 'פלל': 'תפילין:13', 'רומ': 'תרומה:123 תרומות:123 תרומת:123',
+  'כהנ': 'כהונה:013', 'שחר': 'שחרית:012', 'שבע': 'שבועות:013', 'אות': 'אותן:012', 'צרכ': 'איצטריך:246 אצטריך:135 צורך:023',
+}).flatMap(([root, list]) => list.split(/\s+/).map(x => {
+  const [, word, wide, idx, vowel] = x.match(/^([א-ת]+)(\+?)(?::(\d+))?(?:\/(.))?$/);
+  return [formToCons(word), { root, idx: [...idx || ''].map(Number), wide: !!wide || word.length > 3, vowel }];
+})));
+const LATER_PREFIX = /^ו?(?:כש|מש|ש|[אבכמ]?ד)?[אהבכלמ]?$/, LATER_PREFIX_SMALL = /^ו?(?:כש|מש|ש|[בכמ]?ד)?ה?$/;
+/** The entry of LATER_WORDS a word belongs to, as { root, idx } (idx in this word), or null. */
+function laterWord(cons, segs) {
+  for (let p = 0; p <= 4 && p < cons.length - 1; p++) {
+    const e = LATER_WORDS.get(cons.slice(p));
+    if (!e || !(e.wide ? LATER_PREFIX : LATER_PREFIX_SMALL).test(cons.slice(0, p)) || !prefixMarksOk(cons, p, segs)) continue;
+    if (e.vowel && segs && !(segs[p] || '').includes(e.vowel)) continue;
+    return { root: e.root, idx: e.idx.map(i => i + p) };
+  }
+  return null;
+}
 
 /**
  * Primary entry point. Returns letter indexes into `cons` for highlighting, or null.
@@ -713,7 +825,9 @@ function rootHitsCore(cons, t, vk) {
   if (formRoots) {
     const e = formEntry(cons);
     if (e) { const r = entryHit(e, vk, cons, t, 0); if (r !== undefined) return r; }
-    else if (STEM_LOOKUP) {
+    const word = e ? null : laterWord(cons, segsOf(vk));
+    if (word) return word.root === t ? word.idx : null;
+    if (!e && STEM_LOOKUP) {
       // Not a Tanach spelling — but maybe one under later prefixes (שֶׁנֶּאֱמַר, מִשֶּׁיָּצָא, דְּקָאָמַר) or with
       // the later plural ־ין for ־ים (אוֹמְרִין)
       const st = stemEntry(cons, segsOf(vk));   // (its prefixes judged by their vowels too)
@@ -749,6 +863,7 @@ function rootHitsCore(cons, t, vk) {
         const g = guess(cons, t, vk);
         // (a word pointed like the Tanach one is that word, however rare: וּבְשַׁבָּת is not ישב)
         const veto = entryFor(st.e, svk).voweled ? STEM_MIN : STEM_VETO;
+        if (g && r === null && st.e.n >= veto && formRootTotal(t) !== null && formRootTotal(t) < WORN_SEEN && !LATER_COMMON.has(t)) return null;   // nor over a rare one (שֶׁבַּתּוֹרָה is not בתר)
         return g && !(r === null && (st.e.n >= veto && g[0] >= st.p || st.e.n >= STEM_VETO_WEAK && g.length < t.length)) ? g : null;
       }
     }
@@ -1541,7 +1656,7 @@ const PDF_PAGE_H = 980;
 const SAMPLE = ['בָּרוּךְ אַתָּה יְהֹוָה אֱלֹהֵינוּ מֶלֶךְ הָעוֹלָם אֲשֶׁר קִדְּשָׁנוּ בְּמִצְוֹתָיו וְצִוָּנוּ עַל נְטִילַת יָדָיִם׃',
   'בְּרֵאשִׁית בָּרָא אֱלֹהִים אֵת הַשָּׁמַיִם וְאֵת הָאָרֶץ׃'];
 
-let _renderToken = 0, _pendingFlush = null, _restorePreviewAfterPrint = false;
+let _renderToken = 0, _pendingFlush = null, _restorePreviewAfterPrint = false, _shownPart = 1;
 const _bookJsonCache = new Map();   // url -> parsed JSON (books stay parsed between visits)
 const _rashiJsonCache = new Map();  // url -> parsed commentary chapters
 const _missingUrls = new Set();     // commentary urls known to 404
@@ -3101,6 +3216,7 @@ function render() {
     requestAnimationFrame(() => { if (token === _renderToken) markPdfPageBreaks(); });
   };
   const more = sliceInto(FIRST_BUDGET);
+  _shownPart = jobs[0].pos / Math.max(1, jobs[0].pieces.length);   // how much of it is on the screen (printPages)
   applyStyles();
   if (more) {
     // Stay locked on the first chunk. Print expands only for the print job, then restores.
@@ -3119,6 +3235,36 @@ function render() {
     finish();
   }
 }
+
+/** For paper only: each perek that runs on (no new line per pasuk) goes in a block of its own. It looks the
+ *  same, and Chrome prints all of Bereishis in seconds; without it the time grows with the square of the length. */
+function flowBlocks(root) {
+  root.querySelectorAll('.pane > .ch').forEach(h => {
+    if (!h.nextSibling || h.nextSibling.nodeName !== 'SPAN') return;
+    const d = document.createElement('div'); d.className = 'flow';
+    while (h.nextSibling && !(h.nextSibling.classList && h.nextSibling.classList.contains('ch'))) d.append(h.nextSibling);
+    h.after(d);
+  });
+}
+const flowBlocksOff = root => root.querySelectorAll('.pane > .flow').forEach(d => d.replaceWith(...d.childNodes));
+
+/** About how many sheets of paper: the height on the screen, for the part that is not shown too, at the
+ *  paper's width. forms: the students who each get their own copy. */
+const PAPER_W = 760;
+function printPages(forms) {
+  const v = $('text-viewer'), daf = v.querySelectorAll('.vilna-daf').length, pane = $('pane-R');
+  if (daf || !pane) return daf * (forms ? forms.length : 1);
+  const own = .9 * v.clientWidth / PAPER_W * pane.scrollHeight / _shownPart / PDF_PAGE_H;   // .9: as measured on real prints
+  const size = (p, two) => p.fs * p.fs * (1 + p.lh / 100) * (two ? 2 : 1);
+  return forms ? forms.reduce((n, f) => n + Math.max(1, own * size(f.R, f.tikkun) / size(profiles.R, tikkun)), 0) : own;
+}
+/** Asks first when the print would be very long (the Print buttons; nothing can ask before Ctrl+P). */
+function printBigOk(forms) {
+  const n = Math.round(printPages(forms)); if (n <= 20) return true;
+  const some = forms ? 'fewer students, or less text' : corpus === 'tanach' ? 'a parsha, an aliyah or one perek' : corpus === 'siddur' ? 'fewer pieces' : 'a smaller part';
+  return confirm(`This is long: about ${n > 60 ? Math.round(n / 10) * 10 : n} pages.${n > 60 ? ' It can take a minute to get ready.' : ''}\n\nOK prints it all.\nCancel lets you pick ${some} first.`);
+}
+const printPage = () => { if (printBigOk()) window.print(); };
 
 /** "Genesis · Chapter 1–3", "Berakhot 2b" … for the print title and the PDF file name. */
 function printLabel() {
@@ -4902,6 +5048,7 @@ async function clsBuild(list, step) {
       if (p.sh.on && p.sh.root) applyRoot(id);
     }
     verifyOverlays(page);
+    flowBlocks(page);
   }
   if (daf) { await frame(); await document.fonts.ready; await frame(); }   // the daf engine settles its lines a moment after they are placed
 }
@@ -4909,7 +5056,7 @@ const clsPrint = guard(async () => {
   const ids = new Set([...$('cls-list').querySelectorAll('input')].filter(b => b.checked).map(b => b.value));
   const list = students.filter(s => ids.has(s.id)).map(clsForm); if (!list.length) return;
   const go = $('cls-go'), text = $('cls-overlay').querySelectorAll('button, input');
-  if (!printBigOk(list.length)) return;
+  if (!printBigOk(list)) return;
   text.forEach(b => { b.disabled = true; });
   try {
     clsEnd();
@@ -4920,8 +5067,6 @@ const clsPrint = guard(async () => {
     window.print();
   } catch (e) { clsEnd(); throw e; } finally { text.forEach(b => { b.disabled = false; }); clsSync(); }
 });
-/** Asks first when the print would be very long. */
-function printBigOk() { return true; }
 function initClassPrint() {
   if (!$('cls-overlay')) return;
   $('stu-class').onclick = $('btn-print-class').onclick = clsOpen;
@@ -5263,7 +5408,7 @@ function init() {
     if (btn) btn.onclick = guard(() => openFolder(k));
     if (chg) chg.onclick = guard(() => openFolder(k, true));
   });
-  window.addEventListener('beforeprint', () => { if (_pendingFlush && !clsOn) _pendingFlush(); });
+  window.addEventListener('beforeprint', () => { if (clsOn) return; if (_pendingFlush) _pendingFlush(); flowBlocks($('text-viewer')); });
   // Copy: a stacked letter (Niqqud only, Trope marks only, a Niqqud font) is a small grid, which
   // the browser copies as a line of its own; copy the selected text as plain letters instead.
   const stacked = p => p.content === 'full' &&
@@ -5313,7 +5458,7 @@ function init() {
       _restorePreviewAfterPrint = false;
       _pendingFlush = null;
       render();
-    }
+    } else flowBlocksOff($('text-viewer'));
   });
   // Re-fit Vilna dafim when the window is resized
   let _vilnaResizeTimer = null;
@@ -5327,10 +5472,10 @@ function init() {
       }
     }, 120);
   });
-  $('btn-print').onclick = () => window.print();
+  $('btn-print').onclick = printPage;
   // Load Full Preview = same as Print / Ctrl+P (no separate "load into preview" step)
   const fullPrev = $('btn-full-preview');
-  if (fullPrev) fullPrev.onclick = () => window.print();
+  if (fullPrev) fullPrev.onclick = printPage;
   // Word & root search slides in only when needed — page stays full width
   const util = $('utility');
   const toggleTools = open => {
