@@ -3588,7 +3588,7 @@ function finishLibraryLoad(label) {
     const first = ['tanach', 'mishna', 'gemara', 'siddur'].find(c => n(c));
     if (first) {
       corpus = first;
-      document.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x.dataset.c === first));
+      markTab(first);
     }
   }
   updateTanachToolsVisibility(); updateChapterUI();
@@ -5192,10 +5192,14 @@ function tsPick(kind) {
   setTikkun(true);
 }
 
+/** Show which tab is open, to the eye and to a screen reader. */
+function markTab(c) {
+  document.querySelectorAll('.tab').forEach(x => { const on = x.dataset.c === c; x.classList.toggle('active', on); x.setAttribute('aria-pressed', on); });
+}
 /** Go to a tab (Tanach, Mishna, Gemara, Siddur): nothing chosen there yet. */
 function showTab(c) {
   corpus = c;
-  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x.dataset.c === c));
+  markTab(c);
   chapters = [];
   rashiChapters = null;
   translationChapters = null;
