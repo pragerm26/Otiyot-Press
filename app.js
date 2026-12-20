@@ -16,7 +16,7 @@ const NIKUD_BASE = [
 ];
 // Advanced distinctions — only appear in the Advanced dropdown
 const NIKUD_ADV = [
-  { k: 'kamatz_katan', n: 'Kamatz Katan', c: '#1a5276', m: '\u05B8' }, // same mark; split by heuristic
+  { k: 'kamatz_katan', n: 'Kamatz Katan', c: '#1a5276', m: '\u05B8' }, // told apart by katanLetters()
   { k: 'hataf_patach', n: 'Ḥataf Patach', c: '#4caf50', m: '\u05B2' },
   { k: 'hataf_segol',  n: 'Ḥataf Segol',  c: '#8bc34a', m: '\u05B1' },
   { k: 'hataf_kamatz', n: 'Ḥataf Kamatz', c: '#009688', m: '\u05B3' }
@@ -61,9 +61,8 @@ const MARK_KEY = {
   '\u05B9': 'holam', '\u05BA': 'holam', '\u05BB': 'kubutz', '\u05BC': 'dagesh'
 };
 const TROPE_KEY = Object.fromEntries(TROPES.map(t => [t.m, t.k]));
-const LONG = new Set(['tsere', 'kamatz', 'holam']); // kamatz_katan is short, so deliberately excluded
 const FINAL = { 'ך': 'כ', 'ם': 'מ', 'ן': 'נ', 'ף': 'פ', 'ץ': 'צ' };
-/** When true, clusterKeys splits kamatz → kamatz / kamatz_katan via the closed-syllable heuristic. */
+/** When true, clusterKeys gives kamatz katan and the ḥatafim keys of their own. */
 let useAdvancedNikud = false;
 /** When true, clusterSpans adds the layers for a column whose vowels come from a second font
  *  (the Niqqud font): its vowels and dagesh drawn on their own, and a name for the kind of letter. */
@@ -90,76 +89,130 @@ const stripMarks = s => s.replace(/[\u0591-\u05C7]/g, '');
 
 function clusters(word) { return [...word.matchAll(CL_RE)].map(m => ({ b: m[1], marks: [...m[2]] })); }
 
-/**
- * Classic 5 rules for sheva na (mobile), plus one high-frequency Tanakh special case.
- * 1. Beginning of the word.
- * 2. First of two consecutive shevas → nach; second of two consecutive shevas → na.
- * 3. Under the first of two consecutive identical letters (e.g. הִלְּלוּ).
- * 4. After a long vowel (tsere / kamatz gadol / holam) or shuruk.
- * 5. (covered by 2) + the special וַיְ / וַיְ pattern which is extremely common.
- * Final sheva is always nach.
- */
-function shvaKey(cl, i) {
-  const sv = j => cl[j] && cl[j].marks.includes('\u05B0');
-  // Rule 1: beginning of word
-  if (i === 0) return 'shva_na';
-  // Final sheva, or first of two consecutive shevas → nach
-  if (i === cl.length - 1 || sv(i + 1)) return 'shva_nach';
-  // Rule 3: two consecutive identical letters → sheva under the first is na
-  if (cl[i + 1] && cl[i].b === cl[i + 1].b) return 'shva_na';
-  // Rule 2 (second half): previous letter also has sheva → this one is na
-  if (sv(i - 1)) return 'shva_na';
-  const p = cl[i - 1];
-  const pk = p.marks.map(m => MARK_KEY[m]).find(k => k && k !== 'dagesh' && k !== 'kamatz_katan');
-  // Special high-frequency case: וַיְהִי / וַיְדַבֵּר etc. — the yod sheva is na
-  if (p.b === 'ו' && (p.marks.includes('\u05B7') || p.marks.includes('\u05B8')) &&
-      cl[i].b === 'י') return 'shva_na';
-  // Rule 4: after long vowel or shuruk → na
-  const shuruk = !pk && p.b === 'ו' && p.marks.includes('\u05BC');
-  return (LONG.has(pk) || shuruk) ? 'shva_na' : 'shva_nach';
+// ── Kamatz katan and shva na (check with tools/eval-niqqud.js after any change) ──
+/** The word is from Tanach. Its text marks every kamatz katan itself (ׇ), and a meteg before a shva opens the syllable
+ *  (a ga'ya). Elsewhere the word list and the rule find a kamatz katan that isn't marked, and a meteg only shows the stress. */
+let tanachMarks = false;
+/** Words the rule gets wrong (rootcvs/kamatz-katan.json, built by tools/build-kamatz.js): spelling → its kamatz katan letters. */
+let KATAN_WORDS = new Map();
+const SHVA = '\u05B0', KAMATZ = '\u05B8', KATAN = '\u05C7', DAGESH = '\u05BC', METEG = '\u05BD';
+const BGDKFT = 'בגדכפת';
+const hasMark = (c, m) => !!c && c.marks.includes(m);
+/** A letter with no vowel and no shva: a vowel letter, or the silent end of a word. */
+const noVowel = c => !c.marks.some(m => (m >= '\u05B0' && m <= '\u05BC') || m === KATAN);
+const allKamatz = w => w.replace(/\u05C7/g, KAMATZ);
+/** A word's letters, vowels and dagesh in a fixed order; not its first letter's dagesh, which a prefix changes. */
+const pointed = cl => cl.map((c, i) => c.b + c.marks.filter(m => ((m >= '\u05B0' && m <= DAGESH) || m === KATAN || m === '\u05C1' || m === '\u05C2') && (i || c.b === 'ו' || m !== DAGESH))
+  .map(m => m === '\u05BA' ? '\u05B9' : m).sort((a, b) => (allKamatz(a) < allKamatz(b) ? -1 : 1)).join('')).join('');
+const pointedWord = w => pointed(clusters(w));
+function setKatanWords(list) {
+  KATAN_WORDS = new Map(list.map(w => [allKamatz(w), clusters(w).flatMap((c, i) => hasMark(c, KATAN) ? [i] : [])]));
+}
+/** כָּל with any prefixes: always kamatz katan. */
+const isKol = cl => { const n = cl.length; return n > 1 && cl[n - 1].b === 'ל' && cl[n - 2].b === 'כ' && noVowel(cl[n - 1]) && cl.slice(0, -2).every(c => 'ושהבלמד'.includes(c.b) && !noVowel(c)); };
+/** The rule: a kamatz before a ḥataf kamatz (צָהֳרַיִם; not the article's: הָעֳנִי), before a shva that a dagesh kal follows
+ *  (קָרְבָּן), or in a noun or infinitive with an ending: לְשָׁמְרוֹ, גָּדְלָם, זָכְרֵנוּ (not with ר, where it may be בָּרְכֵנוּ). */
+const OWN_ENDING = /^[\u05D0-\u05EA](?:ו\u05B9|\u05B9ו|\u05B8ה\u05BC|\u05B8[םן]|\u05B5(?:נו\u05BC|נ\u05B4י|הו\u05BC|ם)|\u05B6ך\u05B8)$/;
+function katanByRule(cl, i) {
+  const n = cl[i + 1], a = cl[i + 2];
+  if (hasMark(n, '\u05B3')) return !(i === 0 && cl[i].b === 'ה');
+  if (!hasMark(n, SHVA) || !a) return false;
+  return (hasMark(a, DAGESH) && 'בגדכפ'.includes(a.b)) ||   // not ת: שָׁמָרְתָּ
+    (hasMark(a, SHVA) && cl.length > i + 3) ||              // קָדְשְׁךָ
+    (n.b !== 'ר' && cl.length > i + 3 && OWN_ENDING.test(pointed([{ b: 'א', marks: [] }, ...cl.slice(i + 2)]).slice(1).replace(/[\u05C1\u05C2]/g, '')));
+}
+/** Which of a word's letters have a kamatz katan. */
+function katanLetters(cl) {
+  const out = new Set();
+  cl.forEach((c, i) => { if (hasMark(c, KATAN)) out.add(i); });
+  if (isKol(cl) && hasMark(cl[cl.length - 2], KAMATZ)) out.add(cl.length - 2);
+  if (tanachMarks || out.size || !cl.some(c => hasMark(c, KAMATZ))) return out;
+  for (let p = 0; p <= 3 && cl.length - p >= 2; p++) {   // the word, then the word without its prefixes
+    if (p && !'ושהבכלמד'.includes(cl[p - 1].b)) break;
+    const hit = KATAN_WORDS.get(pointed(cl.slice(p)));
+    // a short last syllable (אֱמׇר־נָא) is no guide to a longer word (מַאֲמָר)
+    if (hit && !(p && hit.includes(cl.length - p - 2) && noVowel(cl[cl.length - 1]))) { hit.forEach(i => out.add(i + p)); return out; }
+  }
+  cl.forEach((c, i) => { if (hasMark(c, KAMATZ) && katanByRule(cl, i)) out.add(i); });
+  return out;
 }
 
+// Words whose shva the rules below can't tell, by their vowels (no dagesh)
+const shvaWords = list => new RegExp('(?:' + list.map(w => pointedWord(w).replace(/\u05BC/g, '')).join('|') + ')');
+/** A long vowel that is stressed and closed: לָ֫יְלָה, אָ֫רְצָה. The shva is nach. */
+const SHUT_LONG = shvaWords(['לָיְלָה', 'בָיְתָה', 'מָוְתָה', 'מִצְרָיְמָה', 'אָרְצָה', 'קֵדְמָה', 'הָלְאָה']);
+/** After a prefix's patach, but the מ or י is not a word's own beginning: לַיְלָה, הַמְצָאָה. Nach. */
+const SHUT_PREFIX = shvaWords(['לַיְל', 'בַיְת', 'הַיְתִי', 'הַמְלָכָה', 'הַמְצָא', 'הַמְחָאָ', 'הַמְשָׁכָ', 'הַמְטָרָ', 'הַמְלָטָ']);
+/** A dagesh chazak that dropped out before a shva: וַיִּסְעוּ, מְבַקְשִׁים, כִּסְאוֹ, הַלְוִיִּם. Na. The | stands after the shva. */
+const LOST_DAGESH = new RegExp([...'יתנא'].flatMap(p => [p + 'ִסְ|ע', p + 'ִקְ|ח', p + 'ִשְׂ|א']).concat('בַקְ|ש', 'כִסְ|א', 'מִלְ|מַעְ', 'מִקְ|צֵ', 'מִקְ|צָת', 'הַלְ|וִ')
+  .map(w => w.split('|').map(pointedWord).join('\\|')).join('|'));
+/** The Mishna and the Gemara write a short vowel full as well (טוּמְאָה, שׁוּלְחָן, דִילְמָא: nach). There a full one is long
+ *  only before a soft בגדכפת (טוּבְךָ, מַלְכוּתְךָ), which shows the shva is na, and in these words. */
+const LONG_FULL = /[יתנא]י(?:רא|רש|שנ|גע)[ויה]|[הי]ו(?:רמ|זל|קר|דח)[וה]$|[יתנ]וכלו$|פינחס$|סיסרא$|נינוה$/;
+/** יִֽרְאוּ (they fear), יִֽישְׁנוּ: a ga'ya stands for the missing י of a long ḥirik. */
+const GAYA_HIRIK = /^ו?[יתנא](?:רא|רש|שנ)ו/;
 /**
- * Approximate kamatz-katan detection (closed syllable heuristic).
- * A kamatz is treated as katan when the syllable is closed (next letter has no
- * full vowel of its own). This is the main pedagogical rule; stress is ignored
- * because reliable stress detection needs full trope analysis. When advanced
- * mode is off the distinction is never made.
+ * Shva na or nach, as it is taught (א ב ג ד ה), with the cases where the rule of thumb goes wrong:
+ *   א  the first letter of a word: na.            The last letter, or the two last ones: nach.
+ *   ב  the second of two in a row: na (the first: nach).
+ *   ג  after a long vowel (kamatz gadol, tzere, cholam, shuruk, ḥirik with י): na. Not after the shuruk of
+ *      "and" (וּבְנֵי), a kamatz katan (חָכְמָה), or a long vowel that is stressed and closed (לָ֫יְלָה, תִּשְׁמֹ֫רְנָה).
+ *   ד  a letter with a dagesh: na.                Before a letter with a dagesh kal: nach (קָרְבָּן, שָׁמָרְתִּי).
+ *   ה  the first of two like letters: na.         Under א ה ח ע: nach (יִהְיֶה, יָדַעְנוּ).
+ *   and where a dagesh dropped out: na (וַיְהִי, הַמְדַבֵּר, מְבַקְשִׁים).
  */
-function kamatzKey(cl, i) {
-  if (i >= cl.length - 1) return 'kamatz'; // final kamatz stays gadol in this approximation
-  const next = cl[i + 1];
-  // If the next cluster has a full vowel (not just sheva/dagesh), this syllable is open → gadol.
-  // If next has only sheva / dagesh / nothing, the syllable is closed → katan.
-  const nextFull = next.marks.some(m => {
-    const k = MARK_KEY[m];
-    return k && k !== 'dagesh' && k !== 'shva_na' && k !== 'shva_nach';
-  });
-  return nextFull ? 'kamatz' : 'kamatz_katan';
+function shvaKey(cl, i, katan = katanLetters(cl)) {
+  const NA = 'shva_na', NACH = 'shva_nach', c = cl[i], n = cl[i + 1], end = cl[cl.length - 1];
+  if (i === 0) return NA;
+  // a bare א at the end is silent: וַיַּרְא, שָׁוְא
+  if (i >= cl.length - 1 - (end.b === 'א' && noVowel(end) ? 1 : 0) || hasMark(n, SHVA)) return NACH;
+  if (hasMark(c, DAGESH) || hasMark(cl[i - 1], SHVA)) return NA;
+  if (hasMark(n, DAGESH) && BGDKFT.includes(n.b)) return NACH;
+  if ((FINAL[c.b] || c.b) === (FINAL[n.b] || n.b)) return NA;
+  if ('אהחע'.includes(c.b)) return NACH;
+  // the vowel before it, past a vowel letter: בֵּיתְךָ, יְדִידְךָ, רֹאשְׁךָ
+  let j = i - 1;
+  const helper = j > 0 && 'איוה'.includes(cl[j].b) && noVowel(cl[j]) ? cl[j--].b : '';
+  const v = cl[j], gaya = tanachMarks && hasMark(v, METEG);
+  const shuruk = v.b === 'ו' && hasMark(v, DAGESH) && !v.marks.some(m => m >= '\u05B0' && m <= '\u05BB');
+  if (shuruk && j === 0) return gaya ? NA : NACH;
+  const kamatz = hasMark(v, KAMATZ) && !katan.has(j), tzCh = hasMark(v, '\u05B5') || hasMark(v, '\u05B9') || hasMark(v, '\u05BA');
+  const word = pointed(cl).replace(/\u05BC/g, ''), bare = cl.map(x => FINAL[x.b] || x.b).join('');
+  const full = shuruk || (hasMark(v, '\u05B4') && helper === 'י');
+  if (full && !tanachMarks && !BGDKFT.includes(FINAL[n.b] || n.b) && !LONG_FULL.test(bare)) return NACH;
+  if (full || kamatz || tzCh) {
+    const left = cl.length - 1 - i, own = n.b === 'נ' && left === 2;
+    if (own && tzCh && cl[i + 2].b === 'ה') return NACH;                                         // תִּשְׁמֹרְנָה, לֵכְנָה
+    if (own && kamatz && cl[i + 2].b === 'ו' && hasMark(cl[j - 1], KAMATZ)) return NACH;         // שָׁמָרְנוּ (but נָתְנוּ is na)
+    return SHUT_LONG.test(word) ? NACH : NA;
+  }
+  if (hasMark(v, '\u05B7')) {
+    if (gaya) return n.b === 'נ' && i + 3 === cl.length && cl[i + 2].b === 'ה' ? NACH : NA;       // not תִּשָּׁאַֽרְנָה
+    if (j === 0 && v.b === 'ו' && c.b === 'י') return NA;                                        // וַיְהִי
+    const before = cl.slice(0, j), pre = 'הלבכ'.includes(v.b) && before.every(x => 'ושכ'.includes(x.b) || (x.b === 'מ' && hasMark(x, '\u05B5')));
+    if (pre && (c.b === 'מ' || c.b === 'י') && !SHUT_PREFIX.test(word)) return NA;               // הַמְדַבֵּר, לַמְנַצֵּחַ, הַיְאֹר
+  } else if (gaya && hasMark(v, '\u05B4') && GAYA_HIRIK.test(bare)) return NA;
+  return LOST_DAGESH.test((pointed(cl.slice(0, i + 1)) + '|' + pointed(cl.slice(i + 1))).replace(/\u05BC/g, '')) ? NA : NACH;
 }
 
 function clusterKeys(cl) {
+  const katan = katanLetters(cl);
   cl.forEach((c, i) => {
     let key = null;
     for (const m of c.marks) {
       const k = MARK_KEY[m];
       if (k && k !== 'dagesh') { key = k; break; }
     }
-    if (!key && c.marks.includes('\u05B0')) key = shvaKey(cl, i);
+    if (!key && c.marks.includes(SHVA)) key = shvaKey(cl, i, katan);
     // Shuruk: וּ (vav + dagesh, no other vowel) → kubutz color, not dagesh
-    if (!key && c.marks.includes('\u05BC')) {
-      key = (c.b === 'ו') ? 'kubutz' : 'dagesh';
-    }
+    if (!key && c.marks.includes(DAGESH)) key = (c.b === 'ו') ? 'kubutz' : 'dagesh';
     if (useAdvancedNikud) {
-      // Advanced: split kamatz → kamatz / kamatz_katan
-      if (key === 'kamatz') key = kamatzKey(cl, i);
-      // ḥatafim keep their own keys (already set via MARK_KEY)
+      if (key === 'kamatz' && katan.has(i)) key = 'kamatz_katan';
     } else {
-      // Advanced off: collapse ḥatafim back to their parent vowels
+      // Advanced off: ḥatafim take the colour of their parent vowel, and kamatz katan of kamatz
       if (key === 'hataf_patach') key = 'patach';
       else if (key === 'hataf_segol') key = 'segol';
       else if (key === 'hataf_kamatz') key = 'kamatz';
-      // kamatz_katan is never emitted when advanced is off
     }
     c.key = key;
   });
@@ -907,7 +960,7 @@ function highlightIndexesLoose(cons, t) {
 const _wordCache = new Map();
 const WORD_CACHE_MAX = 80000;
 function wordHTML(word) {
-  const cacheKey = (useAdvancedNikud ? '1' : '0') + (useNkFont ? 'f|' : '|') + word;
+  const cacheKey = (useAdvancedNikud ? '1' : '0') + (tanachMarks ? 't' : '') + (useNkFont ? 'f|' : '|') + word;
   let h = _wordCache.get(cacheKey);
   if (h !== undefined) return h;
   h = wordHTMLRaw(word);
@@ -982,7 +1035,7 @@ function clusterSpans(word) {
 const _textHtmlCache = new Map();
 const TEXT_HTML_CACHE_MAX = 4000;
 function textHTML(t) {
-  const key = (useAdvancedNikud ? '1' : '0') + (useNkFont ? 'f|' : '|') + t;
+  const key = (useAdvancedNikud ? '1' : '0') + (tanachMarks ? 't' : '') + (useNkFont ? 'f|' : '|') + t;
   let hit = _textHtmlCache.get(key);
   if (hit !== undefined) return hit;
   let out = '', last = 0;
@@ -1514,6 +1567,7 @@ function splitDibbur(plain) {
  * Works in stacked (non-Vilna) mode; Vilna uses its own token path.
  */
 function commentaryHTML(raw, opts = {}) {
+  tanachMarks = false;
   const pieces = Array.isArray(raw) ? raw.filter(Boolean) : [raw];
   return pieces.map(p => {
     const src = String(p || '');
@@ -1587,7 +1641,8 @@ const corpusOf = item => {
   return 'tanach';
 };
 
-if (typeof module !== 'undefined') module.exports = { rootHits, wordHTML, textHTML, toChapters, clusters, clusterKeys, normRoot, setFormRoots, rootKeyOf, vowelKey };
+if (typeof module !== 'undefined') module.exports = { pointedWord, katanLetters, katanByRule, shvaKey, setKatanWords, allKamatz, isKol, WORD_RE,
+  setTanachMarks: on => { tanachMarks = on; }, rootHits, wordHTML, textHTML, toChapters, clusters, clusterKeys, normRoot, setFormRoots, rootKeyOf, vowelKey };
 
 /* ───────── Helpers ───────── */
 /** Collapse many calls inside one frame into a single call on the next animation frame. */
@@ -1608,9 +1663,11 @@ const $ = id => document.getElementById(id);
 const DYSLEX_FONT = 'UserFont_Dyslex_Kriyah';
 const newProfile = () => ({
   content: 'full', font: DYSLEX_FONT, ls: 0, fs: 12,
+  wa: true,       // the gaps between words grow along with the letter spacing (wordGap)
   ws: 0, lh: 0,   // extra room between words (px) and between lines (percent)
+  // Each highlight starts as a block: the letter (niqqud) or the whole word (shoresh, trope: 'char').
   // Opacity is per mode everywhere:
-  //   block / whole-word / underline  → op    (default 50%)
+  //   block / whole-word / the trope's letter / underline  → op    (default 50%)
   //   marks-only / letters            → *Op   (default 100%)
   // font: the Niqqud font ('' = the vowels come from the Hebrew font, like the letters)
   nk: { on: true, mode: 'block', op: 50, charOp: 100, advanced: false, font: '',
@@ -1619,9 +1676,12 @@ const newProfile = () => ({
   sh: { on: false, mode: 'word', op: 50, barOp: 100, charOp: 100, color: '#e8b840', root: '' },
   tp: { on: false, mode: 'char', op: 50, markOp: 100, keys: Object.fromEntries(TROPES.map(t => [t.k, { on: true, color: t.c }])) }
 });
+/** The word-spacing of a column. As in Otiyot+, a gap is (0.35 + 0.55 × letter spacing)em once the letters are spread;
+ *  a plain space is about 0.25em, and gets the letter spacing too. */
+const wordGap = p => p.wa && p.ls > 0 ? `calc(${(0.1 + 0.55 * p.ls).toFixed(3)}em + ${p.ws - p.ls}px)` : p.ws + 'px';
 const profiles = { R: newProfile(), L: newProfile() };
 let side = 'R', tikkun = false, bothSides = false;
-/** Two sides, "Both": the shown side, where each change is made on the other side too. */
+/** Tikkun mode, "Change both sides together": the shown side, where each change is made on the other side too. */
 function bothView(a, b) {
   return new Proxy(a, {
     get: (t, k) => { const x = t[k], y = b[k]; return x && typeof x === 'object' && y && typeof y === 'object' ? bothView(x, y) : x; },
@@ -1730,6 +1790,7 @@ function fontMetrics(fam) {
   let m = _fontMetrics.get(fam);
   if (m) return m;
   const spec = `100px "${fam}"`;
+  if (/^UserFont_/.test(fam) && !fonts.some(f => f.name === fam)) return null;   // not here yet: check() would say it is (tryAutoFonts draws again)
   if (!document.fonts.check(spec, NK_LETTERS)) {
     document.fonts.load(spec, NK_LETTERS).then(() => applyStylesSoon(), () => {});
     return null;
@@ -1905,6 +1966,10 @@ function sideCSS(id, p, prefix) {
   const ctxL = !prefix && lays ? contextLetters(p.font) : null;
   const ctxIs = ctxL && ctxL.length ? `:is(${ctxL.map(i => '.l' + i).join(',')}):not(:last-child)` : '';
   const ctxSel = [];
+  if (prefix) {   // on the daf every letter is in its own box
+    const l = contextLetters(p.font);
+    if (l && l.length) ctxSel.push(...['.nk-full', '.top-nv'].map(x => `${pre}.vl-ch[data-in]>.c:is(${l.map(i => '.l' + i).join(',')})>${x}::after`));
+  }
   // Niqqud font (never on the daf): each pointed letter stacks this column's letter + tropes + shin/sin
   // dot (.top-nv, ink) and that font's vowels (.nk-v) and dagesh (.nk-d), drawn on their own and moved
   // (nkSpotCSS) to where this column's font puts its own; .nk-full stays for its width and for selecting.
@@ -1988,6 +2053,9 @@ function sideCSS(id, p, prefix) {
         css += `${pre}.c.tp-${t.k}.ob-bad>.top{display:none!important}`;
         css += `${pre}.c.tp-${t.k}.ob-bad>.nk-full{display:inline;color:${rgba}}`;
         if (ctxIs) ctxSel.push(`${pre}.w>.c.tp-${t.k}.ob:not(.ob-bad)${ctxIs}>.nk-full::after`, `${pre}.w>.c.tp-${t.k}.ob:not(.ob-bad)${ctxIs}>.top-nt::after`);
+      } else if (p.tp.mode === 'letter') {
+        // The letter that carries the trope: a tint behind it, like the niqqud block
+        css += `${pre}.c.tp-${t.k}{background-color:${rgba}}${pre}.c.tp-${t.k}.ob{display:inline}${pre}.c.tp-${t.k}.ob>.top{display:none!important}${pre}.c.tp-${t.k}.ob>.nk-full{display:inline;color:inherit;background:transparent}`;
       } else {
         // Whole word
         css += `${pre}.w.tp-${t.k}{background-color:${rgba};border-radius:4px}`;
@@ -2008,7 +2076,7 @@ function applyStyles() {
   ['R', 'L'].forEach(id => {
     const pane = $('pane-' + id), p = profiles[id]; if (!pane) return;
     pane.style.setProperty('--fs', p.fs + 'pt'); pane.style.setProperty('--ls', p.ls + 'px'); pane.style.setProperty('--hf', p.font);
-    pane.style.setProperty('--ws', p.ws + 'px'); pane.style.setProperty('--lh', p.lh);
+    pane.style.setProperty('--ws', wordGap(p)); pane.style.setProperty('--lh', p.lh);
   });
   const p = P();
   [...$('nk-dots').children].forEach((d, i) => {
@@ -2447,7 +2515,7 @@ function updateTanachToolsVisibility() {
   const item = (library[corpus] || [])[titleSel && titleSel.value !== '' ? +titleSel.value : -1];
   const bookTitle = item ? item.title : '';
   const noRashiBooks = /^(Tamid|Middot|Kinnim)$/i;
-  // The commentary's name (Rashi, or Tamid's Mefaresh). Not called "side": that is the Two sides
+  // The commentary's name (Rashi, or Tamid's Mefaresh). Not called "side": that is Tikkun mode's
   // side, which the Vilna daf resets below (the same name here made that line throw).
   const cmt = sideName(isGemara ? bookTitle : '');
   const hasRashi = (isTanach || isGemara) && (!noRashiBooks.test(bookTitle) || cmt.en !== 'Rashi');
@@ -2465,7 +2533,7 @@ function updateTanachToolsVisibility() {
   setToolAvail($('lab-vilna'), isGemara, '', true);
   setToolAvail($('lab-vilna-nk'), vilnaOn, '', true);
   // The Vilna daf keeps the page's own letter sizes and is one page: no font size, word or line spacing, no Tikkun columns
-  ['ws', 'lh'].forEach(id => { const e = $(id); if (e) { e.disabled = vilnaOn; e.title = vilnaOn ? 'The Vilna daf keeps the page\'s own lines' : ''; } });
+  ['wa', 'ws', 'lh'].forEach(id => { const e = $(id); if (e) { e.disabled = vilnaOn; e.title = vilnaOn ? 'The Vilna daf keeps the page\'s own lines' : ''; } });
   ['fs', 'fs-minus', 'fs-plus'].forEach(id => {
     const e = $(id); if (!e) return;
     e.disabled = vilnaOn; e.title = vilnaOn ? 'The Vilna daf keeps the page\'s own letter sizes' : '';
@@ -2475,7 +2543,7 @@ function updateTanachToolsVisibility() {
     if (vilnaOn && tikkun) { tikkun = false; side = 'R'; bothSides = false; if ($('side-card')) $('side-card').style.display = 'none'; syncSideUI(); }
     tk.setAttribute('aria-pressed', String(tikkun));
     tk.disabled = vilnaOn;
-    tk.title = vilnaOn ? 'Two sides is not available on the Vilna daf' : 'Two sides: the text twice, side by side, each side with its own settings (like a Tikkun)';
+    tk.title = vilnaOn ? 'Tikkun mode is not available on the Vilna daf' : 'Tikkun mode: the text twice, side by side. Right: with niqqud. Left: only the letters, as in a Sefer Torah';
   }
   setToolAvail($('lab-pdf-breaks') || ($('opt-pdf-breaks') && $('opt-pdf-breaks').closest('label')), true);
   setToolAvail($('lab-line-break') || ($('opt-line-break') && $('opt-line-break').closest('label')), (isText || isSiddur) && !vilnaOn, 'The Vilna daf keeps the page\'s own lines');
@@ -2944,7 +3012,7 @@ async function vilnaOptsFor(p) {
     niqqud: showVilnaNiqqud,   // Sefaria niqqud + . , on the Gemara (shas_niqqud/)
     // Colour the daf's niqqud with the same rules/classes as the text view (in one font: the
     // daf is built after awaits, so the flag is set again here)
-    clusterSpans: word => { useNkFont = false; return clusterSpans(word).spans; },
+    clusterSpans: word => { useNkFont = tanachMarks = false; return clusterSpans(word).spans; },
   };
   // Ensure the chosen face is ready before measuring lines
   try {
@@ -2961,7 +3029,7 @@ async function vilnaOptsFor(p) {
 async function renderVilnaGemara() {
   const v = $('text-viewer');
   if (!v) return;
-  useNkFont = false;   // the daf keeps one font: no Niqqud font layers in its glyphs
+  useNkFont = tanachMarks = false;   // the daf keeps one font: no Niqqud font layers in its glyphs
   if (typeof VilnaGemara === 'undefined') {
     toast('Vilna engine not loaded', 'warn');
     return;
@@ -3027,6 +3095,7 @@ function pageJobs(ids, src, profs) {
     // Honour this column's advanced-niqqud and Niqqud font settings while generating its HTML
     useAdvancedNikud = !!(profs[id].nk && profs[id].nk.advanced);
     useNkFont = !!nkFontOf(profs[id]);
+    tanachMarks = corpus === 'tanach';
     const pieces = [];
     src.forEach((c, ci) => {
       if (c.where) pieces.push(() => `<div class="ch sid-where" dir="ltr">${esc(c.where)}</div>`);
@@ -3037,6 +3106,7 @@ function pageJobs(ids, src, profs) {
         // Re-assert in case another column's job ran in between (chunked)
         useAdvancedNikud = !!(profs[id].nk && profs[id].nk.advanced);
         useNkFont = !!nkFontOf(profs[id]);
+        tanachMarks = corpus === 'tanach';
         if (corpus === 'siddur') return siddurLineHTML(txt, c, stam);
         const vnRaw = verseNums ? verseNums[i] : (i + 1);
         const vn = (corpus === 'tanach' || corpus === 'mishna') ? toGimatria(vnRaw) : vnRaw;
@@ -3185,7 +3255,7 @@ function render() {
   // Chunked render: build the first screenful right away, stream the rest in idle slices.
   const jobs = pageJobs(ids, src, profiles);
 
-  // Two sides: each side starts with its name tag (syncSideUI writes it; a click on it picks that side)
+  // Tikkun mode: each side starts with its name tag (syncSideUI writes it; a click on it picks that side)
   const tag = id => tikkun ? `<button type="button" class="side-tag" data-side="${id}"></button>` : '';
   v.innerHTML = jobs.map(j => `<div class="pane" id="pane-${j.id}">${tag(j.id)}${j.id === ids[0] ? banner : ''}</div>`).join('');
   // characters of HTML for the initial locked preview: about 50 pesukim, so nearly every aliyah and perek shows
@@ -3275,7 +3345,9 @@ function printPages(forms) {
   const v = $('text-viewer'), daf = v.querySelectorAll('.vilna-daf').length, pane = $('pane-R');
   if (daf || !pane) return daf * (forms ? forms.length : 1);
   const own = .9 * v.clientWidth / PAPER_W * pane.scrollHeight / _shownPart / PDF_PAGE_H;   // .9: as measured on real prints
-  const size = (p, two) => p.fs * p.fs * (1 + p.lh / 100) * (two ? 2 : 1);
+  // Letter spacing makes each letter (about 0.73 × the size in px) and each gap (one for about 5 letters) wider
+  const wide = p => 1 + (p.ls + p.ws / 5) / (0.73 * p.fs) + (p.wa ? 0.2 * p.ls : 0);
+  const size = (p, two) => p.fs * p.fs * (1 + p.lh / 100) * wide(p) * (two ? 2 : 1);
   return forms ? forms.reduce((n, f) => n + Math.max(1, own * size(f.R, f.tikkun) / size(profiles.R, tikkun)), 0) : own;
 }
 /** Asks first when the print would be very long (the Print buttons; nothing can ask before Ctrl+P). */
@@ -3440,11 +3512,17 @@ function loadControls() {
   { const op = tpOp(p); $('tp-op').value = op; $('tp-op-val').textContent = op + '%'; }
   buildTropes();
   profiles[side].ls = Math.round(+profiles[side].ls) || 0;   // the shown side only, also under "Both"
-  $('font-picker').value = p.font; $('ls').value = p.ls; $('ls-val').textContent = p.ls + 'px'; $('fs').value = p.fs;
-  $('ws').value = p.ws; $('ws-val').textContent = p.ws + 'px'; $('lh').value = p.lh; $('lh-val').textContent = '+' + p.lh + '%';
-  setSeg('side-seg', bothSides ? 'B' : side); setSeg('content-seg', p.content);
+  $('font-picker').value = p.font; $('ls').value = p.ls; $('fs').value = p.fs;
+  $('wa').checked = p.wa; $('ws').value = p.ws; $('lh').value = p.lh; syncSpacing();
+  setSeg('side-seg', bothSides ? '' : side); $('side-both').checked = bothSides; setSeg('content-seg', p.content);
   syncNkFontUI();
   applyStyles(); updateCount();
+}
+/** The numbers beside the spacing sliders, and what Advanced holds while it is closed. */
+function syncSpacing() {
+  const p = P();
+  $('ls-val').textContent = p.ls + 'px'; $('ws-val').textContent = p.ws + 'px'; $('lh-val').textContent = '+' + p.lh + '%';
+  $('sp-now').textContent = [p.ws && `Words +${p.ws}px`, p.lh && `Lines +${p.lh}%`].filter(Boolean).join(' · ');
 }
 /** The Niqqud font list (the Hebrew Font list, plus "Same as letters") for the active column;
  *  greyed out where it can't apply: Letters only, and the Vilna daf. */
@@ -4506,6 +4584,10 @@ async function tryAutoFonts() {
       sel.value = P().font;
       syncNkFontUI();
     }
+    if (loaded) {   // a page put back before its fonts were here was measured without them
+      applyStylesSoon();
+      if (corpus === 'gemara' && showVilna && chapters.length) render();
+    }
     setStatus('status-fonts', fonts.length ? `${fonts.length} fonts loaded` : 'The bundled fonts could not load', fonts.length > 0);
   }
   return loaded > 0;
@@ -4555,7 +4637,16 @@ async function tryAutoRoots() {
   return false;
 }
 
+/** The kamatz katan word list. Without it the rule alone decides. */
+async function loadKatanWords() {
+  try {
+    const res = await fetch('./rootcvs/kamatz-katan.json');
+    if (res.ok) setKatanWords((await res.json()).words.split(' '));
+  } catch (e) { /* the rule alone */ }
+}
+
 async function autoReconnect() {
+  await loadKatanWords();   // before the first text is coloured
   // Prefer auto-load from bundled folders (no upload needed when served locally)
   const ok = await tryAutoLoad();
   await tryAutoFonts();
@@ -4629,9 +4720,11 @@ function rootSearch() {
 // to the lesson: it is never saved, and it stays put when you switch students. The settings on screen
 // are also remembered after a reload. Nothing leaves the computer except a file the teacher saves.
 const STU_KEY = 'otiyot-press.students', LAST_KEY = 'otiyot-press.settings';
-const STU_MODES = { content: ['full', 'stam'], 'nk.mode': ['block', 'char'], 'sh.mode': ['word', 'bar', 'char'], 'tp.mode': ['char', 'mark'] };
-let students = [], stuCur = '', stuStore = true, stuReady = false, stuAsking = '';
-let stuTimer = 0, stuNoteText = '', stuNoteOk = true, stuNoteTimer = 0;
+const STU_MODES = { content: ['full', 'stam'], 'nk.mode': ['block', 'char'], 'sh.mode': ['word', 'bar', 'char'], 'tp.mode': ['char', 'letter', 'mark'] };
+let students = [], stuCur = '', stuStore = true, stuReady = false;
+let classes = [], clsView = '';                    // [{ id, name, ids: its students }]; the class the window shows ('' = all students)
+let stuAsking = { kind: 'new' };                   // what the name box is for: new | rename (a student) | class | class-rename
+let stuTimer = 0, stuNoteTimer = 0;
 /** Saved settings laid over today's defaults: a missing, unknown or broken value keeps the default, so
  *  settings from an older version, or a file from another computer, load safely. */
 function fillProfile(def, val, path) {
@@ -4652,7 +4745,7 @@ function fillProfile(def, val, path) {
   if (path === 'font' || path === 'nk.font') return /^[\w .()-]{1,80}$/.test(val) || (path === 'nk.font' && !val) ? val : def;
   return def;                                                                 // sh.root: never kept
 }
-const mergeProfile = saved => fillProfile(newProfile(), saved, '');
+const mergeProfile = saved => fillProfile(newProfile(), saved && saved.ws > 0 && !('wa' in saved) ? { ...saved, wa: false } : saved, '');
 /** The start-up placeholder and the loaded Dyslex-Kriyah face are the same font. */
 const realFont = f => f === DYSLEX_FONT ? ((fonts.find(x => /dyslex/i.test(x.file)) || {}).name || f) : f;
 /** A student's (or the screen's) settings in one tidy form, so two can be compared. */
@@ -4670,12 +4763,15 @@ const stuDot = t => /[.!?]$/.test(t) ? t : t + '.';
 const stuCleanName = n => typeof n === 'string' ? n.replace(/\s+/g, ' ').trim().slice(0, 40) : '';
 function stuRead(key) { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; } }
 function stuWrite(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); stuStore = true; } catch (e) { stuStore = false; } }
-const stuSaveList = () => stuWrite(STU_KEY, { v: 1, list: students });
+const stuSaveList = () => stuWrite(STU_KEY, { v: 1, list: students, classes });
+const clsFind = id => classes.find(c => c.id === id);
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 /** Put saved settings on screen: both columns and Tikkun. The shoresh being searched stays. */
 function stuApply(s, draw = true) {
   const f = stuForm(s);
   for (const id of ['R', 'L']) { f[id].sh.root = profiles[id].sh.root; profiles[id] = f[id]; }
   tikkun = f.tikkun; bothSides = false;
+  noteStep();
   if (!tikkun) side = 'R';
   $('side-card').style.display = tikkun ? '' : 'none';
   $('btn-tikkun').setAttribute('aria-pressed', String(tikkun));
@@ -4691,31 +4787,34 @@ function stuRemember() {
   if (pageReady && !pageWant) stuWrite(PAGE_KEY, pageNow());
   stuStatus(); syncSheets();
 }
+/** A line in the Students and classes window, for a few seconds. */
 function stuNote(text, ok = true) {
-  stuNoteText = text; stuNoteOk = ok;
+  const e = $('stu-note');
+  e.textContent = text; e.className = 'status ' + (ok ? 'ok' : 'warn');
   clearTimeout(stuNoteTimer);
-  stuNoteTimer = setTimeout(() => { stuNoteText = ''; stuStatus(); }, 6000);
-  stuStatus();
+  stuNoteTimer = setTimeout(() => { e.textContent = ''; }, 8000);
 }
+/** The Student card: Save shows only when the picked student's settings have changed. */
 function stuStatus() {
   const s = stuFind(stuCur), dirty = !!s && stuDirty(s), st = $('stu-status');
-  $('stu-save').disabled = !dirty;
-  $('stu-save').title = !s ? 'Pick a student, or add a new one' : dirty ? `Keep these settings for ${s.name}` : 'Already saved';
-  $('stu-rename').disabled = $('stu-delete').disabled = !s;
-  $('stu-export').disabled = !students.length;
-  $('stu-class').disabled = !students.length; $('btn-print-class').hidden = students.length < 2;
-  let text = '', cls = '';
-  if (stuNoteText && (!stuNoteOk || !dirty)) { text = stuNoteText; cls = stuNoteOk ? 'ok' : 'warn'; }
-  else if (!stuStore) { text = 'This browser is not letting the app save. Settings last until the page closes.'; cls = 'warn'; }
-  else if (s) { text = dirty ? stuDot(`Changed. Click Save to keep this for ${s.name}`) : `✓ Saved for ${s.name}`; cls = dirty ? 'warn' : 'ok'; }
-  st.textContent = text; st.className = 'status' + (cls ? ' ' + cls : '');
+  $('stu-save').hidden = !dirty;
+  $('stu-save').title = s ? `Keep these settings for ${s.name}` : '';
+  $('btn-print-class').hidden = students.length < 2;
+  st.textContent = stuStore ? '' : 'This browser is not letting the app save. Settings last until the page closes.';
+  st.className = 'status warn';
 }
+/** The Student menu, by class. A student in two classes is there twice. */
 function stuFill() {
-  students.sort((a, b) => a.name.localeCompare(b.name));
-  const pick = $('stu-pick');
-  pick.replaceChildren(new Option(students.length ? 'No student' : 'No students yet', ''), ...students.map(s => new Option(s.name, s.id)));
+  const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true });
+  students.sort(byName); classes.sort(byName);
+  const pick = $('stu-pick'), used = new Set(), opt = s => new Option(s.name, s.id);
+  const group = (label, list) => { const g = document.createElement('optgroup'); g.label = label; g.append(...list.map(opt)); return g; };
+  const groups = classes.filter(c => c.ids.length).map(c => group(c.name, students.filter(s => c.ids.includes(s.id) && used.add(s.id))));
+  const rest = students.filter(s => !used.has(s.id));
+  pick.replaceChildren(new Option(students.length ? 'No student' : 'No students yet', ''), ...(!groups.length ? students.map(opt) : rest.length ? [...groups, group('Not in a class', rest)] : groups));
   if (!stuFind(stuCur)) stuCur = '';
   pick.value = stuCur;
+  if (!clsFind(clsView)) clsView = '';
 }
 /** Before leaving a student: offer to keep their unsaved changes. */
 function stuLeave() {
@@ -4724,33 +4823,115 @@ function stuLeave() {
     Object.assign(s, stuSnap()); stuSaveList();
   }
 }
-function stuAsk(kind) {
-  if (kind === 'rename' && !stuFind(stuCur)) return;
-  stuAsking = kind;
-  $('stu-name-box').hidden = false;
-  $('stu-name').value = kind === 'rename' ? stuName() : '';
-  $('stu-name-ok').textContent = kind === 'rename' ? 'Rename' : 'Add';
+
+/* The Students and classes window */
+const clsChip = (text, on, click, cls = '') => {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'cls-chip' + cls; b.textContent = text; b.onclick = click;
+  if (!cls) b.setAttribute('aria-pressed', String(on));
+  return b;
+};
+const stuFocus = () => $('stu-classes').querySelector('[aria-pressed="true"]').focus();
+/** The classes on top, with how many students are in each. */
+function stuChips() {
+  const go = id => { $('stu-note').textContent = ''; stuShow(id); stuFocus(); };
+  $('stu-classes').replaceChildren(clsChip(`All students (${students.length})`, !clsView, () => go('')),
+    ...classes.map(c => clsChip(`${c.name} (${c.ids.length})`, c.id === clsView, () => go(c.id))), clsChip('+ New class', false, () => stuAsk('class'), ' new'));
+  const c = clsFind(clsView), n = c ? c.ids.length : students.length;
+  $('stu-class').disabled = !n;
+  $('stu-class').textContent = c ? `Print for ${c.name}` : 'Print for several students';
+  $('stu-export').disabled = !students.length && !classes.length;
+}
+/** Draws the window: all the students, or one class with a tick beside who is in it. */
+function stuShow(view = clsView) {
+  clsView = clsFind(view) ? view : '';
+  stuChips();
+  const c = clsFind(clsView);
+  $('stu-class-btns').hidden = !c;
+  $('stu-list').replaceChildren(...students.map(s => {
+    const name = document.createElement('span'); name.textContent = s.name;
+    if (c) {
+      const lab = document.createElement('label'), box = document.createElement('input');
+      lab.className = 'chk'; box.type = 'checkbox'; box.checked = c.ids.includes(s.id); box.value = s.id;
+      box.onchange = () => { c.ids = c.ids.filter(x => x !== s.id).concat(box.checked ? s.id : []); stuSaveList(); stuFill(); stuChips(); };
+      lab.append(box, name);
+      return lab;
+    }
+    const row = document.createElement('div'), where = document.createElement('span');
+    row.className = 'stu-item'; where.className = 'stu-in'; where.textContent = classes.filter(x => x.ids.includes(s.id)).map(x => x.name).join(', ');
+    const act = (text, f) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = text; b.setAttribute('aria-label', `${text} ${s.name}`); b.onclick = f; return b; };
+    row.append(name, where, act('Rename', () => stuAsk('rename', s.id)), act('Delete', () => stuDelete(s.id)));
+    return row;
+  }));
+  stuAsk('new', '', false);
+}
+/** What the name box is for. */
+function stuAsk(kind, id = '', focus = true) {
+  const c = clsFind(clsView), old = kind === 'rename' ? stuFind(id) : kind === 'class-rename' ? c : null;
+  stuAsking = { kind, id };
+  $('stu-ask').textContent = kind === 'class' ? 'Name of the new class' : old ? `New name for ${old.name}` : c ? `New students for ${c.name}` : 'New students';
+  $('stu-name-ok').textContent = old ? 'Rename' : 'Add';
+  $('stu-name-cancel').hidden = kind === 'new';
+  $('stu-name').value = old ? old.name : '';
+  $('stu-name').placeholder = kind === 'class' ? 'For example: Class 3A' : kind === 'new' ? 'Dina, Moshe, Yossi' : '';
+  $('stu-tip').textContent = kind === 'class' ? 'Next you tick who is in it.' : old ? ''
+    : !students.length ? 'First names or initials, with commas between them. Each starts with the settings on the page now.'
+    : c ? 'Or tick the students who are in this class.' : 'Several at once: put commas between them. Each starts with the settings on the page now.';
+  if (focus) { $('stu-name').focus(); $('stu-name').select(); }
+}
+/** Add or Rename was clicked. */
+function stuAskEnd() {
+  const { kind, id } = stuAsking, same = (a, b) => a.toLowerCase() === b.toLowerCase();
+  const names = (kind === 'new' ? $('stu-name').value.split(/[,;\n]/) : [$('stu-name').value]).map(stuCleanName).filter(Boolean);
+  if (!names.length) { stuNote('Type a name first.', false); $('stu-name').focus(); return; }
+  const name = names[0], c = clsFind(clsView);
+  if (kind === 'class' || kind === 'class-rename') {
+    const twin = classes.find(x => same(x.name, name) && !(kind === 'class-rename' && x === c));
+    if (twin) { stuNote(stuDot(`There is already a class called ${twin.name}`), false); $('stu-name').focus(); return; }
+    if (kind === 'class') { const k = { id: stuId(), name, ids: [] }; classes.push(k); clsView = k.id; } else c.name = name;
+    stuSaveList(); stuFill(); stuShow();
+    stuNote(kind === 'class' ? `Added ${name}. Tick its students, or type new ones.` : stuDot(`Renamed to ${name}`));
+    if (kind === 'class') $('stu-name').focus();
+    return;
+  }
+  if (kind === 'rename') {
+    const twin = students.find(x => same(x.name, name) && x.id !== id);
+    if (twin) { stuNote(stuDot(`There is already a student called ${twin.name}`), false); $('stu-name').focus(); return; }
+    stuFind(id).name = name;
+    stuSaveList(); stuFill(); stuShow(); stuNote(stuDot(`Renamed to ${name}`));
+    return;
+  }
+  const added = [], here = [];
+  for (const n of names) {
+    let s = students.find(x => same(x.name, n));
+    if (s) { if (!added.includes(s)) here.push(s); } else { s = { id: stuId(), name: n, ...stuSnap() }; students.push(s); added.push(s); }
+    if (c && !c.ids.includes(s.id)) c.ids.push(s.id);
+  }
+  if (!added.length && !c) { stuNote(stuDot(`There is already a student called ${here[0].name}`), false); $('stu-name').focus(); return; }
+  if (added.length === 1 && names.length === 1) stuCur = added[0].id;
+  stuSaveList(); stuFill(); stuRemember(); stuShow();
+  stuNote(names.length === 1 ? stuDot(added.length ? `Added ${name} with the settings on the page` : `${here[0].name} is now in ${c.name}`)
+    : `Added ${plural(added.length, 'student')}` + (here.length ? (c ? `, and ${here.length} who ${here.length > 1 ? 'were' : 'was'} already here` : ` (${here.length} already here)`) : '') + '.');
   $('stu-name').focus();
 }
-function stuAskEnd(ok) {
-  if (ok) {
-    const name = stuCleanName($('stu-name').value);
-    if (!name) { stuNote('Type a name first.', false); $('stu-name').focus(); return; }
-    const twin = students.find(x => x.name.toLowerCase() === name.toLowerCase() && !(stuAsking === 'rename' && x.id === stuCur));
-    if (twin) { stuNote(stuDot(`There is already a student called ${twin.name}`), false); $('stu-name').focus(); return; }
-    if (stuAsking === 'rename') stuFind(stuCur).name = name;
-    else { const s = { id: stuId(), name, ...stuSnap() }; students.push(s); stuCur = s.id; }
-    stuSaveList(); stuFill(); stuRemember();
-    stuNote(stuAsking === 'rename' ? stuDot(`Renamed to ${name}`) : `Added ${name} with the settings on screen.`);
-  }
-  stuAsking = ''; $('stu-name-box').hidden = true;
-}
-function stuDelete() {
-  const s = stuFind(stuCur); if (!s) return;
+function stuDelete(id) {
+  const s = stuFind(id); if (!s) return;
   if (!confirm(`Delete ${s.name}?\n\nTheir saved settings will be gone. The page stays as it is.`)) return;
-  students = students.filter(x => x !== s); stuCur = '';
-  stuSaveList(); stuFill(); stuRemember(); stuNote(stuDot(`Deleted ${s.name}`));
+  students = students.filter(x => x !== s); classes.forEach(c => { c.ids = c.ids.filter(x => x !== id); });
+  stuSaveList(); stuFill(); stuRemember(); stuShow(); stuFocus(); stuNote(stuDot(`Deleted ${s.name}`));
 }
+function clsDelete() {
+  const c = clsFind(clsView); if (!c || !confirm(`Delete the class ${c.name}?\n\nIts students stay in the list.`)) return;
+  classes = classes.filter(x => x !== c); clsView = '';
+  stuSaveList(); stuFill(); stuShow(); stuFocus(); stuNote(stuDot(`Deleted the class ${c.name}`));
+}
+function stuOpen() {
+  $('stu-note').textContent = '';
+  stuShow();
+  $('stu-overlay').classList.add('open');
+  if (students.length) stuFocus(); else $('stu-name').focus();
+}
+function stuClose() { $('stu-overlay').classList.remove('open'); $('stu-open').focus(); }
 /** Hand the teacher a file to keep (it goes to their Downloads). */
 function saveFile(name, data) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
@@ -4759,32 +4940,37 @@ function saveFile(name, data) {
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
-/** The student list as a file, to move it to another computer or give it to another teacher. */
+/** The students and classes as a file, to move them to another computer or give them to another teacher. */
 function stuExport() {
-  if (!students.length) return;
-  saveFile('Otiyot Press students.json', { app: 'Otiyot+ Press', kind: 'students', v: 1, students: students.map(({ name, R, L, tikkun }) => ({ name, R, L, tikkun })) });
-  const n = students.length;
-  stuNote(`Saving ${n} student${n > 1 ? 's' : ''} as "Otiyot Press students.json".`);
+  saveFile('Otiyot Press students.json', { app: 'Otiyot+ Press', kind: 'students', v: 1, students: students.map(({ name, R, L, tikkun }) => ({ name, R, L, tikkun })),
+    classes: classes.map(c => ({ name: c.name, students: c.ids.map(id => stuFind(id).name) })) });
+  stuNote(`Saving ${plural(students.length, 'student')} as "Otiyot Press students.json".`);
 }
-/** Adds the file's students; one with a name already here replaces that student's settings. */
+/** Adds the file's students and classes; one with a name already here replaces that student's settings, and a class
+ *  already here gets the file's students too. */
 async function stuImport(file) {
   let j = null;
   try { j = JSON.parse(await file.text()); } catch (e) { /* not a student list */ }
   const list = Array.isArray(j) ? j : j && Array.isArray(j.students) ? j.students : null;
+  const called = (arr, name) => arr.find(x => x.name.toLowerCase() === name.toLowerCase());
   let added = 0, replaced = 0, cur = false;
   for (const x of list || []) {
     const name = stuCleanName(x && x.name);
     if (!name) continue;
-    const set = stuForm(x), old = students.find(s => s.name.toLowerCase() === name.toLowerCase());
+    const set = stuForm(x), old = called(students, name);
     if (old) { Object.assign(old, set); replaced++; cur = cur || old.id === stuCur; }
     else { students.push({ id: stuId(), name, ...set }); added++; }
+  }
+  for (const x of j && Array.isArray(j.classes) ? j.classes : []) {
+    const name = stuCleanName(x && x.name); if (!name) continue;
+    let c = called(classes, name); if (!c) classes.push(c = { id: stuId(), name, ids: [] });
+    for (const n of Array.isArray(x.students) ? x.students : []) { const s = called(students, stuCleanName(n)); if (s && !c.ids.includes(s.id)) c.ids.push(s.id); }
   }
   if (!added && !replaced) { stuNote(list ? 'No students found in that file.' : 'That file is not a student list.', false); return; }
   stuSaveList(); stuFill();
   if (cur) stuApply(stuFind(stuCur));
-  stuRemember();
-  const n = added + replaced;
-  stuNote(`Loaded ${n} student${n > 1 ? 's' : ''}` + (replaced ? ` (${replaced} already here, now updated)` : '') + '.');
+  stuRemember(); stuShow();
+  stuNote(`Loaded ${plural(added + replaced, 'student')}` + (replaced ? ` (${replaced} already here, now updated)` : '') + '.');
 }
 function initStudents() {
   if (!$('stu-pick')) return;
@@ -4792,8 +4978,14 @@ function initStudents() {
   const saved = stuRead(STU_KEY);
   students = (saved && Array.isArray(saved.list) ? saved.list : []).filter(s => s && stuCleanName(s.name))
     .map(s => ({ id: typeof s.id === 'string' && s.id ? s.id : stuId(), name: stuCleanName(s.name), ...stuForm(s) }));
+  classes = (saved && Array.isArray(saved.classes) ? saved.classes : []).filter(c => c && stuCleanName(c.name))
+    .map(c => ({ id: typeof c.id === 'string' && c.id ? c.id : stuId(), name: stuCleanName(c.name), ids: [...new Set(Array.isArray(c.ids) ? c.ids : [])].filter(stuFind) }));
   const last = stuRead(LAST_KEY);
   if (last && typeof last === 'object' && last.R) {
+    // Kept from before Tikkun mode had its usual sides: the left side starts over, unless it was set up by hand and is showing
+    if (!('wa' in last.R) && !(last.tikkun && last.L && last.L.content !== 'stam')) last.L = last.tikkun ? tikkunLeft(mergeProfile(last.R)) : null;
+    // … and before block highlights were the start for all: the screen's own settings begin with them once
+    if (!('wa' in last.R) && !last.student) for (const p of [last.R, last.L]) if (p) for (const h of ['nk', 'sh', 'tp']) if (p[h]) delete p[h].mode;
     stuApply(last, false);
     stuCur = typeof last.student === 'string' ? last.student : '';
   }
@@ -4801,21 +4993,25 @@ function initStudents() {
   $('stu-pick').onchange = e => {
     const next = e.target.value;
     stuLeave();
-    stuCur = next; stuNoteText = '';
+    stuCur = next;
     const s = stuFind(next);
     if (s) stuApply(s);
     stuRemember();
   };
   $('stu-save').onclick = () => {
     const s = stuFind(stuCur); if (!s) return;
-    Object.assign(s, stuSnap()); stuSaveList(); stuNoteText = ''; stuRemember();
+    Object.assign(s, stuSnap()); stuSaveList(); stuRemember(); toast(`Saved for ${s.name}`);
+    $('stu-pick').focus();   // Save is gone now
   };
-  $('stu-new').onclick = () => stuAsk('new');
-  $('stu-rename').onclick = () => stuAsk('rename');
-  $('stu-name-ok').onclick = () => stuAskEnd(true);
-  $('stu-name-cancel').onclick = () => stuAskEnd(false);
-  $('stu-name').onkeydown = e => { if (e.key === 'Enter') stuAskEnd(true); else if (e.key === 'Escape') stuAskEnd(false); };
-  $('stu-delete').onclick = stuDelete;
+  $('stu-open').onclick = stuOpen;
+  $('stu-close').onclick = stuClose;
+  $('stu-overlay').onclick = e => { if (e.target.id === 'stu-overlay') stuClose(); };
+  $('stu-overlay').onkeydown = e => { if (e.key === 'Escape') { if (stuAsking.kind === 'new') stuClose(); else stuAsk('new'); } };
+  $('stu-name-ok').onclick = stuAskEnd;
+  $('stu-name-cancel').onclick = () => stuAsk('new');
+  $('stu-name').onkeydown = e => { if (e.key === 'Enter') stuAskEnd(); };
+  $('class-rename').onclick = () => stuAsk('class-rename');
+  $('class-delete').onclick = clsDelete;
   $('stu-export').onclick = stuExport;
   $('stu-import').onclick = () => $('stu-file').click();
   $('stu-file').onchange = guard(async e => { const f = e.target.files[0]; e.target.value = ''; if (f) await stuImport(f); });
@@ -5018,10 +5214,22 @@ function clsSync() {
   const boxes = [...$('cls-list').querySelectorAll('input')], n = boxes.filter(b => b.checked).length;
   $('cls-go').disabled = !n; $('cls-go').textContent = n ? `Print for ${n} student${n > 1 ? 's' : ''}` : 'Tick a student';
   $('cls-all').textContent = n === boxes.length ? 'Untick all' : 'Tick all';
+  // The classes: a click ticks that class and no one else
+  const on = new Set(boxes.filter(b => b.checked).map(b => b.value)), is = ids => ids.length === on.size && ids.every(id => on.has(id));
+  const all = classes.filter(c => c.ids.length);
+  $('cls-classes').replaceChildren(...(all.length ? [['Everyone', students.map(s => s.id)], ...all.map(c => [c.name, c.ids])] : []).map(([name, ids], i) =>
+    clsChip(name, is(ids), () => { clsTick(ids); clsSync(); $('cls-classes').children[i].focus(); })));
 }
-function clsOpen() {
-  const pg = pageNow(), src = pg ? getSource() : [];
-  if (!src.length) { toast('Choose a text first', 'warn'); return; }
+/** Tick these students, and no others. */
+function clsTick(ids) {
+  students.forEach(s => clsSkip[ids.includes(s.id) ? 'delete' : 'add'](s.id));
+  $('cls-list').querySelectorAll('input').forEach(b => { b.checked = !clsSkip.has(b.value); });
+}
+/** Who gets a sheet. With a class: its students are ticked. */
+function clsOpen(classId) {
+  const pg = pageNow(), src = pg ? getSource() : [], c = clsFind(classId);
+  if (!src.length) { toast('Choose a text first', 'warn'); return false; }
+  if (c) clsTick(c.ids);
   $('cls-what').textContent = printLabel() + ', in each student\'s own settings, with their name on top.';
   $('cls-list').replaceChildren(...students.map(s => {
     const lab = document.createElement('label'), box = document.createElement('input'), name = document.createElement('span');
@@ -5032,6 +5240,7 @@ function clsOpen() {
   }));
   $('cls-overlay').classList.add('open');
   clsSync(); $('cls-go').focus();
+  return true;
 }
 const clsClose = () => { $('cls-overlay').classList.remove('open'); };
 /** Empty the students' sheets again (after printing, or when building them stopped). */
@@ -5074,7 +5283,7 @@ async function clsBuild(list, step) {
       const id = i + job.id, p = f[job.id], pane = document.createElement('div');
       clsCols[id] = p;
       pane.className = 'pane'; pane.id = 'pane-' + id;
-      for (const [k, v] of [['--fs', p.fs + 'pt'], ['--ls', p.ls + 'px'], ['--hf', p.font], ['--ws', p.ws + 'px'], ['--lh', p.lh]]) pane.style.setProperty(k, v);
+      for (const [k, v] of [['--fs', p.fs + 'pt'], ['--ls', p.ls + 'px'], ['--hf', p.font], ['--ws', wordGap(p)], ['--lh', p.lh]]) pane.style.setProperty(k, v);
       pane.innerHTML = job.pieces.map(f => f()).join('');
       page.append(pane);
       css.push(sideCSS(id, p));
@@ -5103,7 +5312,8 @@ const clsPrint = guard(async () => {
 });
 function initClassPrint() {
   if (!$('cls-overlay')) return;
-  $('stu-class').onclick = $('btn-print-class').onclick = clsOpen;
+  $('btn-print-class').onclick = () => clsOpen();
+  $('stu-class').onclick = () => { if (clsOpen(clsView)) stuClose(), $('cls-go').focus(); };
   $('cls-close').onclick = $('cls-cancel').onclick = clsClose;
   $('cls-overlay').onclick = e => { if (e.target.id === 'cls-overlay') clsClose(); };
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('cls-overlay').classList.contains('open')) clsClose(); });
@@ -5115,10 +5325,10 @@ function initClassPrint() {
   $('cls-go').onclick = clsPrint;
 }
 
-/* ───────── Two sides (Tikkun): which side the settings change, and what the two sides are for ───────── */
-// The Sefer Torah font for "Torah reading practice": the first of these that is loaded
-const SCROLL_FONTS = ['Shlomo Stam.otf', 'Torah no crown.otf', 'Ashkenaz Torah.otf', 'Sefarad Torah.otf'];
-const scrollFont = () => (SCROLL_FONTS.map(f => fonts.find(x => x.file === f)).find(Boolean) || {}).name || profiles.R.font;
+/* ───────── Tikkun mode: two sides, and which one the settings change ───────── */
+// The left side's Sefer Torah font: the first of these that is loaded
+const SCROLL_FONTS = ['Ashkenaz Torah.otf', 'Shlomo Stam.otf', 'Torah no crown.otf', 'Sefarad Torah.otf'];
+const scrollFont = () => (SCROLL_FONTS.map(f => fonts.find(x => x.file === f)).find(Boolean) || {}).name || 'UserFont_Ashkenaz_Torah_otf';   // before the fonts are loaded too
 /** Two sides' settings are the same, as two saved students would be (the searched shoresh doesn't count). */
 const sameSides = (a, b) => { const f = stuForm({ R: a, L: b }); return JSON.stringify(f.R) === JSON.stringify(f.L); };
 const SIDE_ROWS = ['row-font', 'row-size', 'row-spacing', 'row-niqqud', 'row-shoresh', 'row-trope'];
@@ -5151,55 +5361,28 @@ function syncSideUI() {
   } else if (mixed) { mixed.remove(); sel.value = profiles[side].font; }
   if (both && profiles.R.content !== profiles.L.content) setSeg('content-seg', '');
 }
-/** Turn Two sides on or off. The settings change the right side first. */
+/** The left side of a Tikkun: the right side's text as only letters, in a Sefer Torah font, with no highlight. */
+function tikkunLeft(R) {
+  const L = structuredClone(R);
+  L.content = 'stam'; L.font = scrollFont(); L.nk.on = L.sh.on = L.tp.on = false;
+  return L;
+}
+const tikkunReset = () => { profiles.R.content = 'full'; profiles.L = tikkunLeft(profiles.R); };
+// The size and spacing the two sides had in common: they stay in step while only one side shows
+const STEP_KEYS = ['fs', 'ls', 'wa', 'ws', 'lh'];
+let inStep = [];
+const noteStep = () => { inStep = STEP_KEYS.filter(k => profiles.L[k] === profiles.R[k]); };
+/** Turn Tikkun mode on or off. On: the two sides as they were left, or the usual ones (right: niqqud and trope, left:
+ *  only the letters) when the left side was never set up. The settings change the right side first. */
 function setTikkun(on) {
+  if (!on) noteStep();
+  else if (sameSides(profiles.L, newProfile()) || sameSides(profiles.L, profiles.R)) tikkunReset();
+  else inStep.forEach(k => { profiles.L[k] = profiles.R[k]; });
   tikkun = on; side = 'R'; bothSides = false;
   $('side-card').style.display = on ? '' : 'none';
   $('btn-tikkun').setAttribute('aria-pressed', String(on));
   _wordCache.clear(); _textHtmlCache.clear();
   loadControls(); render();
-}
-let tsOpener = null;
-/** "What are the two sides for?" Turning Two sides on asks first; "Pick a layout" asks again. */
-function tsOpen(turningOn) {
-  tsOpener = document.activeElement;
-  const R = profiles.R, fam = f => `"${f}", 'Arial Hebrew', sans-serif`;
-  // The small pictures: the right side's font and colours, and the Sefer Torah font
-  document.querySelectorAll('#ts-overlay .ts-pg').forEach(e => {
-    e.style.fontFamily = fam(e.classList.contains('ts-scroll') ? scrollFont() : R.font);
-  });
-  document.querySelectorAll('#ts-overlay [data-nk]').forEach(e => {
-    const k = R.nk.keys[e.dataset.nk];
-    e.style.background = hexToRgba(k ? k.color : '#cccccc', 45);
-  });
-  // "The last two sides": only when turning on, and only if the left side was set up before
-  $('ts-keep').hidden = !(turningOn && !sameSides(profiles.L, R) && !sameSides(profiles.L, newProfile()));
-  $('ts-overlay').classList.add('open');
-  $('ts-overlay').querySelector('.ts-opt').focus();
-}
-function tsClose() {
-  $('ts-overlay').classList.remove('open');
-  if (tsOpener && tsOpener.focus && document.contains(tsOpener)) tsOpener.focus();
-  tsOpener = null;
-}
-/** The layouts. Each starts from the right side's settings as they are now. */
-function tsPick(kind) {
-  tsClose();
-  const R = profiles.R;
-  if (kind === 'torah') {          // like a Tikkun: niqqud and trope, and the letters as in a Sefer Torah
-    R.content = 'full';
-    const L = structuredClone(R);
-    L.content = 'stam'; L.font = scrollFont(); L.nk.on = L.sh.on = L.tp.on = false;
-    profiles.L = L;
-  } else if (kind === 'colour') {  // the same text with colour, and without it
-    if (!R.nk.on && !R.sh.on && !R.tp.on) R.nk.on = true;
-    const L = structuredClone(R);
-    L.nk.on = L.sh.on = L.tp.on = false;
-    profiles.L = L;
-  } else if (kind === 'own') {     // both start the same; then each side is changed on its own
-    profiles.L = structuredClone(R);
-  }                                // 'keep': the two sides as they were last time
-  setTikkun(true);
 }
 
 /** Show which tab is open, to the eye and to a screen reader. */
@@ -5231,7 +5414,7 @@ function showTab(c) {
 }
 function init() {
   initPicker();
-  panel('nk-strip', 'nk-panel', 'nk-chev'); panel('sh-strip', 'sh-panel', 'sh-chev'); panel('tp-strip', 'tp-panel', 'tp-chev');
+  panel('sp-strip', 'sp-panel', 'sp-chev'); panel('nk-strip', 'nk-panel', 'nk-chev'); panel('sh-strip', 'sh-panel', 'sh-chev'); panel('tp-strip', 'tp-panel', 'tp-chev');
   // Only one of Niqqud / Shoresh / Trope highlighting can be on at a time
   $('nk-on').onchange = e => setHighlight('nk', e.target.checked);
   $('sh-on').onchange = e => setHighlight('sh', e.target.checked);
@@ -5376,8 +5559,7 @@ function init() {
   const pageMarksSoon = debounce(() => markPdfPageBreaks(), 300);   // the "PDF page ends" marks follow the new size
   const applyLs = (v) => {
     P().ls = +v;
-    $('ls-val').textContent = v + 'px';
-    applyStylesSoon(); pageMarksSoon();
+    syncSpacing(); applyStylesSoon(); pageMarksSoon();
     // Vilna paints letter-spacing inline — rebuild daf after a short debounce
     if (corpus === 'gemara' && showVilna) {
       clearTimeout(_lsVilnaTimer);
@@ -5387,8 +5569,10 @@ function init() {
   $('ls').oninput = e => applyLs(e.target.value);
   $('ls').onchange = e => applyLs(e.target.value);
   // Words and lines: the daf keeps the page's own, so these are off there (updateTanachToolsVisibility)
-  $('ws').oninput = e => { P().ws = +e.target.value; $('ws-val').textContent = e.target.value + 'px'; applyStylesSoon(); pageMarksSoon(); };
-  $('lh').oninput = e => { P().lh = +e.target.value; $('lh-val').textContent = '+' + e.target.value + '%'; applyStylesSoon(); pageMarksSoon(); };
+  const spaced = () => { syncSpacing(); applyStylesSoon(); pageMarksSoon(); };
+  $('wa').onchange = e => { P().wa = e.target.checked; spaced(); };
+  $('ws').oninput = e => { P().ws = +e.target.value; spaced(); };
+  $('lh').oninput = e => { P().lh = +e.target.value; spaced(); };
   $('font-picker').onchange = e => {
     P().font = e.target.value;
     // Rebuild HTML so overlay layers are fresh for the new face (verifyOverlays
@@ -5407,22 +5591,18 @@ function init() {
   $('fs').onkeydown = e => { if (e.key === 'Enter') { setSize(e.target.value); e.target.blur(); } };
   $('fs-minus').onclick = () => setSize(P().fs - 1); $('fs-plus').onclick = () => setSize(P().fs + 1);
 
-  // Two sides (Tikkun): two copies of the text, each side with its own full settings profile (niqqud,
-  // shoresh, trope, font, size, content). Turning it on first asks what the sides are for (tsOpen).
-  $('btn-tikkun').onclick = () => { if (tikkun) setTikkun(false); else tsOpen(true); };
-  $('side-layout').onclick = () => tsOpen(false);
-  document.querySelectorAll('#ts-overlay .ts-opt').forEach(b => { b.onclick = () => tsPick(b.dataset.k); });
-  $('ts-keep').onclick = () => tsPick('keep');
-  $('ts-close').onclick = tsClose;
-  $('ts-overlay').onclick = e => { if (e.target.id === 'ts-overlay') tsClose(); };
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('ts-overlay').classList.contains('open')) tsClose(); });
+  // Tikkun mode: two copies of the text, each side with its own full settings profile (niqqud, shoresh,
+  // trope, font, size, content)
+  $('btn-tikkun').onclick = () => setTikkun(!tikkun);
+  $('side-reset').onclick = () => { tikkunReset(); side = 'R'; bothSides = false; loadControls(); render(); };
   // Each setting card says which side it changes
   SIDE_ROWS.forEach(id => {
     const t = $(id) && $(id).querySelector('.row-title');
     if (t) t.insertAdjacentHTML('beforeend', '<span class="side-chip" hidden></span>');
   });
-  // Picking a side loads its settings into the sidebar; "Both" changes the two sides together
-  seg('side-seg', m => { bothSides = m === 'B'; if (!bothSides) side = m; loadControls(); });
+  // Picking a side loads its settings into the sidebar
+  seg('side-seg', m => { bothSides = false; side = m; loadControls(); });
+  $('side-both').onchange = e => { bothSides = e.target.checked; loadControls(); };
   // Click a side of the page, or its name tag, to change that side. Selecting text doesn't switch.
   $('text-viewer').addEventListener('click', e => {
     const pane = tikkun && e.target.closest('.pane'); if (!pane) return;
