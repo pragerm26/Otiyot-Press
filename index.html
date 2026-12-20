@@ -1160,7 +1160,10 @@ input[type=range]:focus-visible, .switch input:focus-visible + .track {
 .print-pop .chk:has(input:disabled) { opacity: .6; cursor: not-allowed; }
 .print-tip { margin: 2px 0 6px; padding: 0 8px; font-size: 11.5px; line-height: 1.45; color: #56708a; }
 .bw-pick { display: flex; flex-wrap: wrap; gap: 5px; padding: 2px 8px 8px; }
-#pr-bw-tip { margin: 0; padding: 0 8px 6px; }
+#pr-bw-tip, #pr-words-tip { margin: 0; padding: 0 8px 6px; }
+#pr-words-more[hidden] { display: none; }
+#pr-words-pick { max-height: 176px; overflow-y: auto; }
+.print-pop .chk.sub { font-size: 12.5px; margin-top: 8px; }
 .bw-pick[hidden], #pr-bw-tip[hidden] { display: none; }
 .bw-chip {
   display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 2px 8px 2px 6px;
@@ -1761,25 +1764,26 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
 .vilna-error-title { font-weight: 600; color: #a30; margin-bottom: 4px; }
 .vilna-error-msg { font-size: 12.5px; color: #555; margin-bottom: 8px; }
 
-/* The top of a printed sheet (app.js sheetHead, just before printing): title, name and date, colour key */
+/* The top of a printed sheet (app.js sheetHead, just before printing): title, name and date */
 .print-title, .ln { display: none; }
 .sheet-head { color: #000; break-inside: avoid; break-after: avoid; }
 .sheet-name { display: flex; gap: 18pt; direction: ltr; margin: 0 0 9pt; font: 500 11pt 'Rubik', 'Arial Hebrew', sans-serif; }
 .sheet-name span { display: flex; align-items: flex-end; gap: 6pt; flex: 5; }
 .sheet-name span + span { flex: 3; }
 .sheet-name b { flex: 1; min-height: 17pt; padding: 0 4pt 1pt; font-weight: 600; border-bottom: .75pt solid #000; }
-.sheet-key {
-  display: flex; flex-wrap: wrap; justify-content: center; gap: 2pt 13pt; direction: ltr;
-  margin: 0 0 9pt; padding: 3pt 8pt; border: .6pt solid #777; border-radius: 5pt; break-inside: avoid;
-}
-.key-chip { display: inline-flex; align-items: center; gap: 5pt; font: 500 9.5pt 'Rubik', 'Arial Hebrew', sans-serif; white-space: nowrap; }
-.sheet-key .key-let { direction: rtl; font: 15pt/1.75 var(--hf, 'Rubik'), 'Arial Hebrew', David, sans-serif; color: #000; }
-.sheet-key .c { font-kerning: none; font-variant-ligatures: none; }
-.sheet-key .w { white-space: nowrap; }
-.sheet-key .c.ob > .top { display: none; }
 .vilna-daf .sheet-head { margin: 0 0 4pt; }
 /* never on the screen; laid out only while a daf is fitted to its paper */
 @media screen { body:not(.sheet-measure) .page-wrap .sheet-head { display: none; } }
+/* The word list (app.js wordPage): boxes with three circles to tick. Until it is printed it is laid out off the screen. */
+.word-page .pane { display: grid; grid-template-columns: repeat(var(--cols, 3), 1fr); gap: 9pt; line-height: 1.75; }
+.wp-box { text-align: center; padding: 1pt 6pt 7pt; border: .75pt solid #8a97a5; border-radius: 8pt; break-inside: avoid; font-size: var(--fs); line-height: 1; }
+.wp-word { line-height: 1.75; }
+.wp-box i { display: inline-block; width: 9pt; height: 9pt; margin: 0 4pt; border: .9pt solid #666; border-radius: 50%; }
+@media screen { .page-wrap > .word-page { position: absolute; left: -30000px; top: 0; width: 740px; max-width: none; min-height: 0; padding: 0; } }
+@media print {
+  .word-page:not(.not-printed + .word-page):not(:only-child) { break-before: page; }
+  .viewer.not-printed { display: none !important; }
+}
 /* Line numbers (app.js numberLines): each line is set at the width of the narrower sheet, A4 less its margins */
 .ln-fit :is(.range-banner, .pdf-page-end, .virt-page-end, .side-tag) { display: none !important; }
 .ln-fit { box-sizing: border-box !important; width: 738px !important; max-width: none !important; padding: 0 34px 0 0 !important; }
@@ -2199,9 +2203,14 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
             <div class="more-pop print-pop">
               <div class="sheet-label">On the paper</div>
               <p class="print-tip">For printing and PDF, also for a class. The screen stays the same.</p>
-              <label class="chk"><input type="checkbox" id="pr-key"><span>Colour key<small>A box on top: what each colour on the page is</small></span></label>
               <label class="chk"><input type="checkbox" id="pr-name"><span>Name and date<small>A line to write on. A student's name is filled in</small></span></label>
               <label class="chk"><input type="checkbox" id="pr-lines"><span>Line numbers<small id="pr-lines-note" data-t="A small number beside each line: &quot;look at line 7&quot;"></small></span></label>
+              <label class="chk"><input type="checkbox" id="pr-words"><span>Word list<small>An extra page: the hard words of this text, in boxes</small></span></label>
+              <div id="pr-words-more" hidden>
+                <p class="print-tip" id="pr-words-tip" role="status"></p>
+                <div class="bw-pick" id="pr-words-pick" dir="rtl" role="group" aria-label="Words on the word list"></div>
+                <label class="chk sub"><input type="checkbox" id="pr-only"><span>Print only the word list</span></label>
+              </div>
               <label class="chk"><input type="checkbox" id="pr-bw"><span>Black and white<small>Marks instead of colours, so a copy still shows them</small></span></label>
               <p class="print-tip" id="pr-bw-tip" role="status" hidden></p>
               <div class="bw-pick" id="pr-bw-pick" role="group" aria-label="What gets a mark" hidden></div>

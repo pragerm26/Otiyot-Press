@@ -1952,7 +1952,7 @@
       });
     };
     window.addEventListener('beforeprint', fit);
-    global.VilnaGemara.printFit = fit;   // again, after app.js adds a colour key or a name line to a daf
+    global.VilnaGemara.printFit = fit;   // again, after app.js adds a name line to a daf
     window.addEventListener('afterprint', function () {
       Array.prototype.forEach.call(dafs(), function (el) { el.style.removeProperty('--print-zoom'); el.removeAttribute('data-print-wide'); });
     });
