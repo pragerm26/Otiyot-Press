@@ -5367,7 +5367,7 @@ async function clsBuild(list, step) {
     verifyOverlays(page);
     flowBlocks(page);
     const panes = [...page.querySelectorAll('.pane')];
-    if (sheetSet.lines && panes.length === 1) numberLines(panes[0]);
+    if ((sheetSet.lines || sheetSet.count) && panes.length === 1) numberLines(panes[0]);
     page.before(sheetHead(title, f.name));
     if (words.length) wordPage(words, f, i + 'w', title, f.name, page);
   }
@@ -5404,12 +5404,12 @@ function initClassPrint() {
   $('cls-go').onclick = clsPrint;
 }
 
-/* ───────── The printed sheet: name and date, line numbers, word list, black and white, Hashem's name ───────── */
+/* ───────── The printed sheet: name and date, line numbers, word count, word list, black and white, Hashem's name ───────── */
 // The teacher's switches (the arrow beside Print), the same for every text and student. They are for paper only: put on
 // just before printing (sheetOn) or on each student's sheet (clsBuild), and taken off after (sheetOff).
 const PRINT_KEY = 'otiyot-press.print';
 // nk, tp: the vowels or tropes that get a mark in black and white, one for each look ('' = that look is free)
-const sheetSet = { name: false, lines: false, words: false, bw: false, shem: false, nk: ['kamatz', 'patach', 'segol'], tp: ['etnachta', 'zaqef_q', 'tipcha'] };
+const sheetSet = { name: false, lines: false, count: false, words: false, bw: false, shem: false, nk: ['kamatz', 'patach', 'segol'], tp: ['etnachta', 'zaqef_q', 'tipcha'] };
 const BW_LOOK = ['background-color:rgba(0,0,0,.23)', 'outline:max(1px,.05em) solid #000', 'border-bottom:.13em solid #000;margin-bottom:-.13em'];   // a grey block, a box, a line under
 const BW_INK = '.viewer,.vilna-daf{--ink:#000;color:#000!important}';
 /** Black and white: [[vowel or trope, its look]]. A column already narrowed down to three colours or fewer keeps those;
@@ -5507,20 +5507,26 @@ function shemOn(pane, p) {
     shemWas.push([n, w]); w.replaceWith(n);
   });
 }
-/** Number the lines of a column, as they will be on paper: laid out at the width of the narrower sheet (A4), each line that
- *  wraps is kept as it is with a line break, and each line with words from the text gets its number. */
+/** Number the lines of a column and count their words, as they will be on paper: laid out at the width of the narrower sheet (A4),
+ *  each line that wraps is kept as it is with a line break, and each line with words from the text gets its number at its start
+ *  and the words so far at its end. */
 const LN_SKIP = '.ch, .sid-h, .pasuk-rashi, .pasuk-tosafot, .tr-block, .rashi-en, .layer-label', LN_SCREEN = '.range-banner, .pdf-page-end, .virt-page-end, .side-tag';
+const LN_JOIN = /^[\[\](״"”“׳'’‘\u0591-\u05BD\u05C7\u200D-\u200F\u2011]+$/;   // signs inside one word: רש״י, שֶׁ״מִּשְׁפָּטֶיךָ (a makaf joins two words)
 function numberLines(pane) {
   const v = pane.closest('.viewer'), range = document.createRange(), lines = [];
   pane.classList.add('ln-on', 'ln-fit'); v.classList.add('measuring-pages');
+  pane.classList.toggle('ln-no', sheetSet.lines); pane.classList.toggle('ln-wc', sheetSet.count);
   const em = parseFloat(getComputedStyle(pane).fontSize);
   let last = null, fresh = true;   // fresh: a new block or a line break, so this line starts here by itself
   const add = (node, r, at) => {
     if (!r || !r.width) return;
     const mid = (r.top + r.bottom) / 2;
-    if (fresh || last == null || mid > last + em) lines.push({ node, at, fresh, word: null });
+    if (fresh || last == null || mid > last + em) lines.push({ node, at, fresh, words: 0 });
     fresh = false; last = mid;
-    if (at == null && node.classList.contains('w')) lines[lines.length - 1].word ||= node;
+    if (at != null || !node.classList.contains('w')) return;
+    const gap = node.previousSibling, before = gap && gap.nodeType === 3 && LN_JOIN.test(gap.data) && gap.previousSibling, l = lines[lines.length - 1];
+    l.text = true;
+    if (!(before && before.nodeType === 1 && before.matches('.w'))) l.words++;
   };
   (function look(el) {
     for (const n of el.childNodes) {
@@ -5531,11 +5537,14 @@ function numberLines(pane) {
       else { const block = n.nodeName !== 'SPAN'; fresh ||= block; look(n); fresh ||= block; }
     }
   })(pane);
-  let no = lines.filter(l => l.word).length;
+  let no = lines.filter(l => l.text).length, sum = lines.reduce((n, l) => n + l.words, 0);
+  const put = (at, cls, n) => { const s = document.createElement('span'); s.className = cls; s.innerHTML = `<i>${n}</i>`; at.before(s); };
   for (const l of lines.reverse()) {   // from the end, so the places in a text stay right
     const at = l.at ? l.node.splitText(l.at) : l.node;
     if (!l.fresh) { const br = document.createElement('br'); br.className = 'ln-br'; at.before(br); }
-    if (l.word) { const s = document.createElement('span'); s.className = 'ln'; s.innerHTML = `<i>${no--}</i>`; at.before(s); }
+    if (!l.text) continue;
+    if (sheetSet.lines) put(at, 'ln', no--);
+    if (sheetSet.count) { put(at, sum > 9999 ? 'ln wc long' : 'ln wc', sum); sum -= l.words; }
   }
   pane.classList.remove('ln-fit'); v.classList.remove('measuring-pages');
 }
@@ -5546,7 +5555,7 @@ function sheetOn(v) {
   if (!daf) {
     if (sheetSet.shem) { ids.forEach(id => shemOn($('pane-' + id), profiles[id])); verifyOverlays(v); }
     flowBlocks(v);
-    if (sheetSet.lines && ids.length === 1) numberLines($('pane-R'));
+    if ((sheetSet.lines || sheetSet.count) && ids.length === 1) numberLines($('pane-R'));
   }
   const words = sheetSet.words ? wordList().filter(x => x.on) : [], only = words.length > 0 && wordsOnly;
   if (sheetSet.bw) {
@@ -5569,15 +5578,15 @@ function sheetOff(v) {
   if (!v) return;
   was.forEach(([n, w]) => n.replaceWith(w));
   const nums = v.querySelectorAll('.ln, .ln-br');
-  if (nums.length) { nums.forEach(e => e.remove()); v.querySelectorAll('.ln-on').forEach(e => { e.classList.remove('ln-on'); e.normalize(); }); }
+  if (nums.length) { nums.forEach(e => e.remove()); v.querySelectorAll('.ln-on').forEach(e => { e.classList.remove('ln-on', 'ln-no', 'ln-wc'); e.normalize(); }); }
   flowBlocksOff(v);
 }
-const SHEET_ON = ['name', 'lines', 'words', 'bw', 'shem'];
+const SHEET_ON = ['name', 'lines', 'count', 'words', 'bw', 'shem'];
 /** The switches, the words of the word list, and in black and white which three vowels (or tropes) get a mark. */
 function sheetSync() {
   const p = P(), daf = corpus === 'gemara' && showVilna, two = tikkun && !daf;
   for (const k of SHEET_ON) $('pr-' + k).checked = sheetSet[k];
-  const off = { lines: daf ? 'Not on the Vilna daf' : two ? 'Not in Tikkun mode' : '', shem: daf ? 'Not on the Vilna daf' : '' };
+  const noLines = daf ? 'Not on the Vilna daf' : two ? 'Not in Tikkun mode' : '', off = { lines: noLines, count: noLines, shem: daf ? 'Not on the Vilna daf' : '' };
   for (const k in off) { $('pr-' + k).disabled = !!off[k]; $('pr-' + k + '-note').textContent = off[k] || $('pr-' + k + '-note').dataset.t; }
   $('pr-words-more').hidden = !sheetSet.words;
   if (sheetSet.words) {

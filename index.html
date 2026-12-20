@@ -1784,14 +1784,21 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
   .word-page:not(.not-printed + .word-page):not(:only-child) { break-before: page; }
   .viewer.not-printed { display: none !important; }
 }
-/* Line numbers (app.js numberLines): each line is set at the width of the narrower sheet, A4 less its margins */
+/* Line numbers and word counts (app.js numberLines): each line is set at the width of the narrower sheet, A4 less its margins */
 .ln-fit :is(.range-banner, .pdf-page-end, .virt-page-end, .side-tag) { display: none !important; }
-.ln-fit { box-sizing: border-box !important; width: 738px !important; max-width: none !important; padding: 0 34px 0 0 !important; }
+.ln-fit { box-sizing: border-box !important; width: 738px !important; max-width: none !important; padding: 0 !important; }
+.ln-fit.ln-no { padding-right: 34px !important; }
+.ln-fit.ln-wc { padding-left: 34px !important; }
 @media print {
-  .pane.ln-on { padding-right: 34px !important; }
+  .pane.ln-no { padding-right: 34px !important; }
+  .pane.ln-wc { padding-left: 34px !important; }
   /* a number takes no room, but is part of its line, so it moves to the next page with it */
   .ln { display: inline-block; width: 0; line-height: 1; user-select: none; }
   .ln i { display: block; position: relative; left: 33px; width: 24px; text-align: center; font: 500 8pt/1 'Rubik', sans-serif; letter-spacing: 0; word-spacing: 0; color: #444; }
+  /* the words so far: also at the line's start, moved a line's width over, so the counts stand in one column */
+  .ln.wc { position: relative; left: -100%; }
+  .ln.wc i { left: -7px; text-align: right; }
+  .ln.wc.long i { font-size: 6.4pt; }   /* five digits, or the paper's edge cuts them */
   .print-title {
     display: block; direction: ltr; text-align: center;
     font: 600 11pt 'Rubik', 'Arial Hebrew', sans-serif; color: #000;
@@ -2205,6 +2212,7 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
               <p class="print-tip">For printing and PDF, also for a class. The screen stays the same.</p>
               <label class="chk"><input type="checkbox" id="pr-name"><span>Name and date<small>A line to write on. A student's name is filled in</small></span></label>
               <label class="chk"><input type="checkbox" id="pr-lines"><span>Line numbers<small id="pr-lines-note" data-t="A small number beside each line: &quot;look at line 7&quot;"></small></span></label>
+              <label class="chk"><input type="checkbox" id="pr-count"><span>Word count<small id="pr-count-note" data-t="At the end of each line: how many words so far. For timed reading"></small></span></label>
               <label class="chk"><input type="checkbox" id="pr-words"><span>Word list<small>An extra page: the hard words of this text, in boxes</small></span></label>
               <div id="pr-words-more" hidden>
                 <p class="print-tip" id="pr-words-tip" role="status"></p>
