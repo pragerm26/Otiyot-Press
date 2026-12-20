@@ -1030,10 +1030,10 @@ const SIDDUR_PLACES = [
   [/^Weekday Shacharit\/.*(\/Korbanot$|B'raita|Morning Prayer|Incense)|^Weekday\/Shacharit\/Preparatory Prayers\/Korbanot/, 'Weekday', 'Shacharis', 'Korbanos'],
   [/^Weekday\/Shacharit\/Preparatory|^Upon Arising|^Preparatory Prayers|^Weekday Shacharit\/(Birchot HaShachar|Petichat|Order of|Hanna)/, 'Weekday', 'Shacharis', 'Getting ready'],
   [/^Weekday[ /]Shacharit\/(Pesukei|Hodu)/, 'Weekday', 'Shacharis', "Pesukei D'Zimra"],
-  [/^Weekday[ /]Shacharit\/(Blessings of the Shema|The Shema)/, 'Weekday', 'Shacharis', 'Krias Shema'],
+  [/^Weekday[ /]Shacharit\/(Blessings of the Shema|The Shema)/, 'Weekday', 'Shacharis', 'Kriyas Shema'],
   [/^Weekday\/Shacharit\/Amidah|^Weekday Shacharit\/(Amida$|Amidah and After\/Amidah)/, 'Weekday', 'Shacharis', 'Shemoneh Esrei'],
   [/^Weekday\/Shacharit\/Post Amidah|^Weekday Shacharit\/(Vidui|Amidah and After)/, 'Weekday', 'Shacharis', 'Tachanun'],
-  [/^Weekday\/Shacharit\/Torah Reading|^Weekday Shacharit\/(Torah Reading and Conclusion\/)?Torah Reading$/, 'Weekday', 'Shacharis', 'Krias HaTorah'],
+  [/^Weekday\/Shacharit\/Torah Reading|^Weekday Shacharit\/(Torah Reading and Conclusion\/)?Torah Reading$/, 'Weekday', 'Shacharis', 'Kriyas HaTorah'],
   [/^Weekday\/Shacharit\/Post Service|^Additional Prayers|^Additions for Shacharit/, 'Weekday', 'Shacharis', 'After davening'],
   [/^Weekday[ /]Shacharit/, 'Weekday', 'Shacharis', 'End of davening'],
   [/^Weekday( Mincha|\/Minchah)\/Amidah?/, 'Weekday', 'Mincha', 'Shemoneh Esrei'],
@@ -1043,7 +1043,7 @@ const SIDDUR_PLACES = [
   [/HaLevana|^Kiddush Levanah|^Blessing of the Moon/, 'Weekday', 'Kiddush Levana', ''],
   [/Shema al Hamita|^Bedtime Shema/, 'Weekday', 'Bedtime Shema', ''],
   [/^The Midnight Rite/, 'Weekday', 'Tikkun Chatzos', ''],
-  [/^Weekday\/Maariv\/(Vehu|Barchu|Blessings)|^Weekday (Maariv|Arvit)\/(Barchu|The Shema)/, 'Weekday', 'Maariv', 'Krias Shema'],
+  [/^Weekday\/Maariv\/(Vehu|Barchu|Blessings)|^Weekday (Maariv|Arvit)\/(Barchu|The Shema)/, 'Weekday', 'Maariv', 'Kriyas Shema'],
   [/^Weekday[ /](Maariv|Arvit)\/Amidah/, 'Weekday', 'Maariv', 'Shemoneh Esrei'],
   [/^Weekday[ /](Maariv|Arvit)|^Counting of the Omer/, 'Weekday', 'Maariv', 'End of davening'],
   [/Monday, Thursday$/, 'Weekday', 'Weekly leining', ''],
@@ -1053,7 +1053,7 @@ const SIDDUR_PLACES = [
   [/^Shabbat\/Shabbat Eve Mincha\/Amidah/, 'Shabbos', 'Erev Shabbos', 'Shemoneh Esrei of Mincha'],
   [/^Shabbat\/(Shabbat Candle Lighting|Song of Songs|Shabbat Eve Mincha)/, 'Shabbos', 'Erev Shabbos', 'Before Shabbos'],
   [/^Shabbat\/Kabbalat Shabbat/, 'Shabbos', 'Friday night', 'Kabbalas Shabbos'],
-  [/^Shabbat\/(Maariv|Shabbat Eve Maariv|Shabbat Arvit)\/(Barchu|Blessings|The Shema|Shema|Veshamru|Half Kaddish|Shabbat Eve)/, 'Shabbos', 'Friday night', 'Krias Shema'],
+  [/^Shabbat\/(Maariv|Shabbat Eve Maariv|Shabbat Arvit)\/(Barchu|Blessings|The Shema|Shema|Veshamru|Half Kaddish|Shabbat Eve)/, 'Shabbos', 'Friday night', 'Kriyas Shema'],
   [/^Shabbat\/(Maariv|Shabbat Eve Maariv|Shabbat Arvit)\/(Amidah|Magen)/, 'Shabbos', 'Friday night', 'Shemoneh Esrei'],
   [/^Shabbat\/(Maariv|Shabbat Eve Maariv|Shabbat Arvit)/, 'Shabbos', 'Friday night', 'End of davening'],
   [/^Shabbat\/Shabbat Evening.*(Zemirot|Songs)/, 'Shabbos', 'Friday night meal', 'Zemiros'],
@@ -1061,16 +1061,16 @@ const SIDDUR_PLACES = [
   [/^Shabbat\/Shacharit\/Preparatory Prayers\/Korbanot/, 'Shabbos', 'Shacharis', 'Korbanos'],
   [/^Shabbat\/Shacharit\/Preparatory/, 'Shabbos', 'Shacharis', 'Getting ready'],
   [/^Shabbat\/(Shacharit|Shabbat Shacharit|Shabbat Morning Services)\/(Pesukei|Psalms)/, 'Shabbos', 'Shacharis', "Pesukei D'Zimra"],
-  [/^Shabbat\/(Shacharit|Shabbat Shacharit|Shabbat Morning Services)\/(Blessings of the|The Shema|Shema)/, 'Shabbos', 'Shacharis', 'Krias Shema'],
+  [/^Shabbat\/(Shacharit|Shabbat Shacharit|Shabbat Morning Services)\/(Blessings of the|The Shema|Shema)/, 'Shabbos', 'Shacharis', 'Kriyas Shema'],
   [/^Shabbat\/(Shacharit|Shabbat Shacharit|Shabbat Morning Services)\/Amidah/, 'Shabbos', 'Shacharis', 'Shemoneh Esrei'],
-  [/^Shabbat\/(Shacharit|Shabbat Shacharit|Shabbat Morning Services)/, 'Shabbos', 'Shacharis', 'Krias HaTorah'],
+  [/^Shabbat\/(Shacharit|Shabbat Shacharit|Shabbat Morning Services)/, 'Shabbos', 'Shacharis', 'Kriyas HaTorah'],
   [/^Shabbat\/(Musaf LeShabbat\/Amidah|Musaf$|Shabbat Mussaf\/Amida)/, 'Shabbos', 'Musaf', 'Shemoneh Esrei'],
   [/^Shabbat\/(Musaf LeShabbat|Shabbat Mussaf)/, 'Shabbos', 'Musaf', 'End of davening'],
   [/^Shabbat\/(Daytime Meal|Shabbat Day Meal)\/Zemirot/, 'Shabbos', 'Shabbos day meal', 'Zemiros'],
   [/^Shabbat\/(Daytime Meal|Shabbat Day Meal)/, 'Shabbos', 'Shabbos day meal', 'Kiddush'],
   [/\/Pirkei Avot$/, 'Shabbos', 'Mincha', 'Pirkei Avos'],
   [/^Shabbat\/(Minchah|Shabbat Mincha)\/Amidah?/, 'Shabbos', 'Mincha', 'Shemoneh Esrei'],
-  [/^Shabbat\/(Minchah|Shabbat Mincha)\/Torah Reading/, 'Shabbos', 'Mincha', 'Krias HaTorah'],
+  [/^Shabbat\/(Minchah|Shabbat Mincha)\/Torah Reading/, 'Shabbos', 'Mincha', 'Kriyas HaTorah'],
   [/^Shabbat\/(Minchah|Shabbat Mincha)\/(Ashrei|Uva|Korbanot|Offerings|Half)/, 'Shabbos', 'Mincha', 'Korbanos & Ashrei'],
   [/^Shabbat\/(Minchah|Shabbat Mincha)/, 'Shabbos', 'Mincha', 'End of davening'],
   [/^Shabbat\/(Havdalah|Motzaei Shabbat|Third Meal\/(Motzaei|Gott))/, 'Shabbos', 'Motzei Shabbos', ''],
@@ -1079,7 +1079,7 @@ const SIDDUR_PLACES = [
   // Yom Tov, special days, fasts
   [/\/Rosh (Chodesh|Hodesh)\/Hallel/, 'Yom Tov & fasts', 'Hallel', ''],
   [/\/Rosh (Chodesh|Hodesh)\/Mus+af/, 'Yom Tov & fasts', 'Rosh Chodesh', 'Musaf'],
-  [/Rosh (Chodesh|Hodesh)/, 'Yom Tov & fasts', 'Rosh Chodesh', 'Krias HaTorah & more'],
+  [/Rosh (Chodesh|Hodesh)/, 'Yom Tov & fasts', 'Rosh Chodesh', 'Kriyas HaTorah & more'],
   [/Prayer for (Dew|Rain)/, 'Yom Tov & fasts', 'Yom Tov davening', 'Tal & Geshem'],
   [/\/Pesach Haggadah/, 'Yom Tov & fasts', 'Pesach', 'Haggadah'],
   [/Song for Passover|Chol Hamoed Pesach|\/Nissan\//, 'Yom Tov & fasts', 'Pesach', 'Nissan & Erev Pesach'],
@@ -1120,20 +1120,20 @@ const SIDDUR_NAME_MAP = {
   'Baraita of Rabbi Yishmael': 'Rabbi Yishmael', "B'raita d'Rabi Yishmael": 'Rabbi Yishmael',
   // Davening
   'Psalms for Shabbat': 'Kapitlach for Shabbos', 'Pesukei Dezimra': "Pesukei D'Zimra", "Pesukei D'Zimrah": "Pesukei D'Zimra", "Barukh She'amar": "Baruch She'amar", 'Ata Hu': 'Atah Hu Hashem',
-  'Shema & Blessings': 'Krias Shema', 'The Shema': 'Krias Shema', 'Amidah': 'Shemoneh Esrei', 'Amida': 'Shemoneh Esrei', 'Barchu': 'Barchu', 'Blessing after Shema': "Emes V'Yatziv",
+  'Shema & Blessings': 'Kriyas Shema', 'The Shema': 'Kriyas Shema', 'Amidah': 'Shemoneh Esrei', 'Amida': 'Shemoneh Esrei', 'Barchu': 'Barchu', 'Blessing after Shema': "Emes V'Yatziv",
   'First Blessing after Shema': "Emes V'Emunah", 'Second Blessing after Shema': 'Hashkiveinu', 'Third Blessing after Shema': "Baruch Hashem L'Olam", "Vay'chulu": 'Vayechulu', "Me'ein Sheva": 'Magen Avos',
   'Magen Avot': 'Shemoneh Esrei & Magen Avos', 'Patriarchs': 'Avos', 'Avot': 'Avos', 'Divine Might': 'Gevuros', 'Gevurot': 'Gevuros', 'Keduasha': 'Kedushah', 'Kedusha': 'Kedushah', 'Kedushat HaShem': 'Kedushah',
-  'Holiness of God': 'Atah Kadosh', "Holines of God's Name": 'Atah Kadosh', 'Sanctity of the Name': 'Atah Kadosh', 'Redemption': "Re'eh V'Onyeinu", 'Rebuilding Jerusalem': "V'LiYerushalayim", 'Temple Service': 'Retzei',
-  'Avodah': 'Retzei', 'Thanksgiving': 'Modim', 'Hodayah': 'Modim', 'Al Hanisim for Chanukkah': 'Al HaNissim for Chanukah', 'Al Hanisim for Purim': 'Al HaNissim for Purim', 'Birkat Kohanim': 'Birkas Kohanim',
+  'Holiness of God': 'Atah Kadosh', "Holines of God's Name": 'Atah Kadosh', 'Sanctity of the Name': 'Atah Kadosh', 'Redemption': "Re'eh V'Onyeinu", 'Rebuilding Jerusalem': "V'LiYerushalayim", 'Temple Service': "R'tzei",
+  'Avodah': "R'tzei", 'Thanksgiving': 'Modim', 'Hodayah': 'Modim', 'Al Hanisim for Chanukkah': 'Al HaNissim for Chanukah', 'Al Hanisim for Purim': 'Al HaNissim for Purim', 'Birkat Kohanim': 'Birkas Kohanim',
   'Peace': 'Sim Shalom', 'Concluding Passage': 'Elokai Netzor', 'Concluding Prayer': 'Elokai Netzor', 'Passages Ending Amidah': 'Elokai Netzor', 'Sanctity of the Day': 'Kedushas HaYom', 'For Shabbat': 'Tikanta Shabbos',
   'For Shabbat Rosh Chodesh': 'Atah Yatzarta', 'Mussaf': 'Musaf',
-  // Tachanun and Krias HaTorah
+  // Tachanun and Kriyas HaTorah
   'Vidui and 13 Middot': 'Vidui', 'Avinu Malkenu': 'Avinu Malkeinu', 'For Monday and Thursday': "V'Hu Rachum (Mon & Thu)", 'For Monday & Thursday': "V'Hu Rachum (Mon & Thu)", 'Nefilat Apayim': 'Nefilas Apayim',
-  'Nefilat Appayim': 'Nefilas Apayim', 'God of Israel': 'Hashem Elokei Yisrael', 'Torah Reading': 'Krias HaTorah', 'Shabbat Torah Reading': 'Atah Hareisa', 'El Erech Appayim': 'Kel Erech Apayim',
+  'Nefilat Appayim': 'Nefilas Apayim', 'God of Israel': 'Hashem Elokei Yisrael', 'Torah Reading': 'Kriyas HaTorah', 'Shabbat Torah Reading': 'Atah Hareisa', 'El Erech Appayim': 'Kel Erech Apayim',
   'Vayehi Binsoa': "Vayehi Binso'a", 'Berich Shmei': 'Brich Shmei', 'Lekha Hashem': "L'Cha Hashem", 'Lecha Hashem': "L'Cha Hashem", 'Shema Yisrael (Gadlu)': 'Shema Yisrael & Gadlu', 'Av Harachamim': 'Av HaRachamim',
   'Vetigaleh Veteraeh': "V'Sigaleh V'Seira'eh", 'Veyazor Veyagen': "V'Ya'azor V'Yagein", 'Birkat Hagomel': 'Birkas HaGomel', 'HaGomel': 'Birkas HaGomel', 'Thanksgiving Blessing': 'Birkas HaGomel',
-  'Raising the Torah': "V'Zos HaTorah", 'Hagbahah': "V'Zos HaTorah", 'Birkat HaTorah': 'Birchos HaTorah (aliyah)', 'Blessings on Torah Reading': 'Birchos HaTorah (aliyah)', 'Haftarah': 'Haftarah brachos',
-  'Haftarah Blessings': 'Haftarah brachos', 'For an Oleh': 'Mi Shebeirach for an oleh', 'Prayer for Oleh': 'Mi Shebeirach for an oleh', 'For Sickness (includes man and woman)': 'Mi Shebeirach for a choleh',
+  'Raising the Torah': "V'Zos HaTorah", 'Hagbahah': "V'Zos HaTorah", 'Birkat HaTorah': 'Birchos HaTorah (aliyah)', 'Blessings on Torah Reading': 'Birchos HaTorah (aliyah)', 'Haftarah': 'Birchos HaHaftarah',
+  'Haftarah Blessings': 'Birchos HaHaftarah', 'For an Oleh': 'Mi Shebeirach for an oleh', 'Prayer for Oleh': 'Mi Shebeirach for an oleh', 'For Sickness (includes man and woman)': 'Mi Shebeirach for a choleh',
   'Prayer for Sick': 'Mi Shebeirach for a choleh', 'Birth of a Son': 'Mi Shebeirach for a baby boy', 'Birth of Daughter': 'Mi Shebeirach for a baby girl', 'Prayer for Mother after Chilbirth': 'Mi Shebeirach after a birth',
   'Zeved HaBat': 'Zeved HaBas (baby girl)', 'Bar Mitzvah': 'Mi Shebeirach for a bar mitzvah', 'Bar Mitzva': 'Baruch Shepetarani', 'Bat Mitzvah': 'Mi Shebeirach for a bas mitzvah', 'Mi Sheberach': 'Mi Shebeirach',
   'BaHaB Blessing': 'Mi Shebeirach for BaHaB', 'Shabbat Chatan': 'Shabbos Chosson', 'Prayer of the State of Israel': 'Tefillah for the State of Israel', 'Prayer for Israeli Soldiers': 'Mi Shebeirach for soldiers',
@@ -1145,11 +1145,11 @@ const SIDDUR_NAME_MAP = {
   'LeDavid': "L'Dovid Hashem Ori", "L'David Hashem": "L'Dovid Hashem Ori", 'Ein Kelohenu': 'Ein Kelokeinu', 'Ein Keloheinu': 'Ein Kelokeinu', 'Kaveh': 'Ein Kelokeinu', 'Six Remembrances': 'Six Zechiros',
   'Six Rememberances': 'Six Zechiros', 'Ten Remembrances': 'Ten Zechiros', 'Ten Commandments': 'Aseres HaDibros', 'Thirteen Principles': '13 Ikkarim (Ani Maamin)', 'Thirteen Principles of Faith': '13 Ikkarim (Ani Maamin)',
   'Chapter of Fear of God': 'Parshas HaYirah', 'Chapter of Repentance': 'Parshas HaTeshuvah', 'Chapter of Manna': 'Parshas HaMan', 'Supplications After Prayers': 'Bakashos after davening', 'Chapter of Song': 'Perek Shirah',
-  'Torah Reading for Fast Day': 'Krias HaTorah on a fast', 'Motzaei Shabbat': 'Chatzi Kaddish', 'Weekday Arvit/Barchu': 'Before Maariv', 'Shabbat Arvit/Barchu': 'Before Maariv', 'Viyehi Noam': 'Vihi Noam', 'Veyiten Lekha': "V'Yiten L'Cha", 'Veyiten Lecha': "V'Yiten L'Cha", 'Sefirat HaOmer': 'Sefiras HaOmer',
-  'Counting of the Omer': 'Sefiras HaOmer', 'Birkat HaLevana': 'Kiddush Levana', 'Kiddush Levanah': 'Kiddush Levana', 'Blessing of the Moon': 'Kiddush Levana', "Keri'at Shema al Hamita": 'Krias Shema al HaMitah',
-  'Bedtime Shema': 'Krias Shema al HaMitah', 'LeShem Yichud': "L'Shem Yichud", 'Tzidkatkhah Tzedek': "Tzidkas'cha Tzedek", "Mizmor Shir L'Yom HaShabbat": 'Shir Shel Yom: Shabbos', 'Shir HaKavod': 'Anim Zemiros (Shir HaKavod)',
+  'Torah Reading for Fast Day': 'Kriyas HaTorah on a fast', 'Motzaei Shabbat': 'Chatzi Kaddish', 'Weekday Arvit/Barchu': 'Before Maariv', 'Shabbat Arvit/Barchu': 'Before Maariv', 'Viyehi Noam': 'Vihi Noam', 'Veyiten Lekha': "V'Yiten L'Cha", 'Veyiten Lecha': "V'Yiten L'Cha", 'Sefirat HaOmer': 'Sefiras HaOmer',
+  'Counting of the Omer': 'Sefiras HaOmer', 'Birkat HaLevana': 'Kiddush Levana', 'Kiddush Levanah': 'Kiddush Levana', 'Blessing of the Moon': 'Kiddush Levana', "Keri'at Shema al Hamita": 'Kriyas Shema al HaMitah',
+  'Bedtime Shema': 'Kriyas Shema al HaMitah', 'LeShem Yichud': "L'Shem Yichud", 'Tzidkatkhah Tzedek': "Tzidkas'cha Tzedek", "Mizmor Shir L'Yom HaShabbat": 'Shir Shel Yom: Shabbos', 'Shir HaKavod': 'Anim Zemiros (Shir HaKavod)',
   // Shabbos
-  'Shabbat Candle Lighting': 'Lighting candles', 'Song of Songs': 'Shir HaShirim', 'Mincha': 'Before Mincha', 'Kabbalat Shabbat': 'Kabbalas Shabbos', 'Lekha Dodi': 'Lecha Dodi', 'Shabbat Eve Maariv': 'Kegavna',
+  'Shabbat Candle Lighting': 'Hadlakas Neiros', 'Song of Songs': 'Shir HaShirim', 'Mincha': 'Before Mincha', 'Kabbalat Shabbat': 'Kabbalas Shabbos', 'Lekha Dodi': 'Lecha Dodi', 'Shabbat Eve Maariv': 'Kegavna',
   'Blessing the Children': 'Bentching the children', 'Blessing of Children': 'Bentching the children', 'Shalom Alekhem': 'Shalom Aleichem', 'Eshet Chayil': 'Eishes Chayil', 'Eishet Chayil': 'Eishes Chayil', 'Eshet Hayil': 'Eishes Chayil',
   'Atkinu Seudata': 'Askinu Seudasa', 'Atkenu Seudata': 'Askinu Seudasa', 'Atkinu': 'Askinu Seudasa', 'Shabbat Eve Kiddush': 'Kiddush', 'Shabbat Day Kiddush': 'Kiddush', 'Kiddusha Rabba': 'Kiddush', 'Zemirot': 'Zemiros',
   'Songs for Shabbat': 'Zemiros', 'First Meal': 'First seudah', 'Second Meal': 'Second seudah', 'Third Meal': 'Seudah Shelishis', 'Fourth Meal': 'Melaveh Malkah', 'Daytime Meal': 'Before Kiddush', 'Seder Tikunei Shabbat': 'Tikunei Shabbos',
@@ -1162,9 +1162,9 @@ const SIDDUR_NAME_MAP = {
   'Letter of Rav Shimshon of Ostropol': "Letter of R' Shimshon of Ostropol", 'Torah Reading for Chol Hamoed Pesach': 'Leining for Chol HaMoed Pesach', 'Song for Passover': 'Mizmor for Pesach', 'Blessing of the Trees': 'Birkas HaIlanos',
   'Kadesh': 'Kadeish', 'Urchatz': "U'Rchatz", 'Rochtzoh': 'Rachtzah', 'Motzi, Matzah': 'Motzi Matzah', 'Shavuot': 'Akdamus', 'Song for Shavuot': 'Mizmor for Shavuos', 'Song for Sukkot': 'Mizmor for Sukkos',
   'Song for Shemini Atzeret': 'Mizmor for Shemini Atzeres', 'Entering the Sukkah': 'Going into the sukkah', 'Prayer Upon Entering Sukkah': 'Going into the sukkah', 'Leaving the Sukkah': 'Leaving the sukkah', 'Blessing on Lulav': 'Lulav',
-  'Shaking Lulav': 'Lulav', 'Torah Reading for Chol Hamoed Sukkot': 'Leining for Chol HaMoed Sukkos', 'Order of Hoshanot': 'Order of Hoshanos', 'First Day of Sukkot': 'Hoshanos: day 1', 'Second Day of Sukkot': 'Hoshanos: day 2',
-  'Third Day of Sukkot': 'Hoshanos: day 3', 'Fourth Day of Sukkot': 'Hoshanos: day 4', 'Fifth Day of Sukkot': 'Hoshanos: day 5', 'Sixth Day of Sukkot': 'Hoshanos: day 6', "Hosha'ana Rabba": 'Hoshana Rabbah', 'Hoshana Rabba': 'Hoshana Rabbah',
-  'First Day & Chol HaMoed': 'Hoshanos: day 1 & Chol HaMoed', 'Sabbath': 'Hoshanos: Shabbos', 'For Shabbat Chol Hamoed': 'Hoshanos: Shabbos', 'Hakafot': 'Hakafos', 'Evening Torah Reading': 'Leining at night', 'Blessings on Chanukah Candles': 'Lighting the menorah',
+  'Shaking Lulav': 'Lulav', 'Torah Reading for Chol Hamoed Sukkot': 'Leining for Chol HaMoed Sukkos', 'Order of Hoshanot': 'Order of Hoshanos', 'First Day of Sukkot': 'Hoshanos: first day', 'Second Day of Sukkot': 'Hoshanos: second day',
+  'Third Day of Sukkot': 'Hoshanos: third day', 'Fourth Day of Sukkot': 'Hoshanos: fourth day', 'Fifth Day of Sukkot': 'Hoshanos: fifth day', 'Sixth Day of Sukkot': 'Hoshanos: sixth day', "Hosha'ana Rabba": 'Hoshana Rabbah', 'Hoshana Rabba': 'Hoshana Rabbah',
+  'First Day & Chol HaMoed': 'Hoshanos: first day & Chol HaMoed', 'Sabbath': 'Hoshanos: Shabbos', 'For Shabbat Chol Hamoed': 'Hoshanos: Shabbos', 'Hakafot': 'Hakafos', 'Evening Torah Reading': 'Leining at night', 'Blessings on Chanukah Candles': 'Lighting the menorah',
   'Menorah Lighting': 'Lighting the menorah', 'Chanukah/Torah Reading': 'Leining for Chanukah', 'Hanukkah/Shacharit': 'Leining for Chanukah', 'Purim/Torah Reading': 'Leining for Purim', 'Shabbat Mussaf/Amida': 'Before Musaf', 'Hanerot Hallalu': 'HaNeiros Halalu', 'Song for Shabbat Chanuka': 'Zemer for Shabbos Chanukah', 'Megillah Reading': 'Megillas Esther', 'Order of Purim Day': 'Order of Purim day', 'Purim Day': 'Leining for Purim',
   'Shabbat Zachor': 'Shabbos Zachor', 'Parashat Sekalim': 'Parshas Shekalim', 'Parashat Zachor': 'Parshas Zachor', 'Parashat Parah': 'Parshas Parah', 'Parashat HaChodesh': 'Parshas HaChodesh', 'Musaf for Hachodesh': 'Musaf for HaChodesh',
   'Shabbat HaGadol': 'Shabbos HaGadol', 'Haggadah for Shabbat Hagadol': 'Haggadah for Shabbos HaGadol', 'Fast of Gedalia': 'Tzom Gedaliah', 'Fast of Gedalya': 'Tzom Gedaliah', 'Ten of Tevet': "Asarah B'Teves", 'Tenth of Tevet': "Asarah B'Teves",
@@ -1181,9 +1181,9 @@ const SIDDUR_NAME_MAP = {
   'Separating Challah': 'Hafrashas Challah', 'Separating Hallah': 'Hafrashas Challah', 'Separating Terumot & Maasrot': 'Terumos & Maasros', 'Separating Tithes': 'Terumos & Maasros', 'Building a Fence': 'Maakeh (fence on a roof)',
   'Tefillat HaDerech': 'Tefillas HaDerech', "Traveler's Prayer": 'Tefillas HaDerech', "Air Traveler's Prayer": 'Tefillas HaDerech for flying', 'Marriage Blessings': 'Chuppah', 'Marriage': 'Chuppah', 'Sheva Berachot': 'Sheva Brachos',
   'Circumcision': 'Bris Milah', 'Brit Mila': 'Bris Milah', 'Geula LeBrit Milah': 'Yom LaYabashah', 'Redeeming Firstborn': 'Pidyon HaBen', 'Redeeming the First Born': 'Pidyon HaBen', 'Half Kaddish': 'Chatzi Kaddish',
-  "Mourner's Kaddish": 'Kaddish Yasom', 'Kaddish DeRabbanan': "Kaddish D'Rabbanan", 'Kaddish Derabbanan': "Kaddish D'Rabbanan", "Kaddish d'Rabbanan": "Kaddish D'Rabbanan", 'Kaddish achar HaKevura': 'Kaddish after a levayah',
+  "Mourner's Kaddish": "Mourner's Kaddish", 'Kaddish DeRabbanan': "Kaddish D'Rabbanan", 'Kaddish Derabbanan': "Kaddish D'Rabbanan", "Kaddish d'Rabbanan": "Kaddish D'Rabbanan", 'Kaddish achar HaKevura': 'Kaddish after a levayah',
   'Kaddish achar Hashlamat Meschet': 'Kaddish after a siyum', 'Asher Yatzar Etchem Badin': 'Asher Yatzar Eschem (cemetery)', 'Havinenu': 'Havineinu', 'Prayer for Taking Medicine': 'Before taking medicine', 'Priestly Blessing': 'Birkas Kohanim',
-  'Formula Against Evil Eye': 'For ayin hara', 'Letter of Ramban': 'Iggeres HaRamban', 'Prayer of the Shelah': 'Tefillas HaShelah', 'Parashat Haman Reading for Tuesday Beshalach': 'Parshas HaMan', 'Prayer for Livelihood': 'Tefillah for parnassah',
+  'Formula Against Evil Eye': 'Against ayin hara', 'Letter of Ramban': 'Iggeres HaRamban', 'Prayer of the Shelah': 'Tefillas HaShelah', 'Parashat Haman Reading for Tuesday Beshalach': 'Parshas HaMan', 'Prayer for Livelihood': 'Tefillah for parnassah',
   'Awesome Prayer of Rabbeinu Tam': 'Tefillah of Rabbeinu Tam',
 };
 /** path in the file → its name; a key that means different things in different places is listed with its parent ("Chanukah/Torah Reading"). */
@@ -1199,9 +1199,9 @@ const SIDDUR_MARKS = {
     [/^הודו לה קראו/, 'Hodu'], [/^מזמור שיר חנכת/, 'Mizmor Shir Chanukas HaBayis'], [/^למנצח מזמור לדוד השמים/, 'Lamnatzeach (19)'], [/^רננו צדיקים/, 'Ranenu Tzaddikim (33)'], [/^לדוד בשנותו/, "L'Dovid B'Shanoso (34)"],
     [/^תפלה למשה/, "Tefillah L'Moshe (90)"], [/^ישב בסתר/, "Yosheiv B'Seser (91)"], [/^מזמור שירו לה/, 'Mizmor Shiru (98)'], [/^הללויה הללו את שם ה/, 'Hallelukah (135)'], [/^הודו לה כי טוב/, 'Hodu (136)'],
     [/^האדרת והאמונה/, "HaAderes V'HaEmunah"], [/^ברוך שאמר/, "Baruch She'amar"], [/^מזמור לתודה/, "Mizmor L'Sodah"], [/^מזמור שיר ליום השבת/, 'Mizmor Shir (92)'], [/^ה מלך גאות/, 'Hashem Malach (93)'],
-    [/^יהי כבוד/, 'Yehi Chevod'], [/^(אשרי יושבי|תהלה לדוד)/, 'Ashrei'], [/^הללויה הללי נפשי/, 'Hallelukah (146)'], [/^הללויה כי טוב/, 'Hallelukah (147)'], [/^הללויה הללו את ה מן/, 'Hallelukah (148)'],
-    [/^הללויה שירו/, 'Hallelukah (149)'], [/^הללויה הללו אל/, 'Hallelukah (150)'], [/^ברוך ה לעולם אמן/, "Baruch Hashem L'Olam"], [/^ויברך דוי?ד/, 'Vayevarech David'], [/^(ויושע ה|אז ישיר)/, 'Az Yashir'],
-    [/^נשמת/, 'Nishmas'], [/^שוכן עד/, 'Shochen Ad'], [/^ישתבח/, 'Yishtabach'], [/^(שיר המעלות )?ממעמקים/, 'Shir HaMaalos Mimaamakim'], [/^ברכו את ה/, 'Barchu', 'Krias Shema'],
+    [/^יהי כבוד/, 'Yehi Chevod'], [/^(אשרי יושבי|תהלה לדוד)/, 'Ashrei'], [/^הללויה הללי נפשי/, 'First Hallelukah'], [/^הללויה כי טוב/, 'Second Hallelukah'], [/^הללויה הללו את ה מן/, 'Third Hallelukah'],
+    [/^הללויה שירו/, 'Fourth Hallelukah'], [/^הללויה הללו אל/, 'Fifth Hallelukah'], [/^ברוך ה לעולם אמן/, "Baruch Hashem L'Olam"], [/^ויברך דוי?ד/, 'Vayevarech David'], [/^(ויושע ה|אז ישיר)/, 'Az Yashir'],
+    [/^נשמת/, 'Nishmas'], [/^שוכן עד/, 'Shochen Ad'], [/^ישתבח/, 'Yishtabach'], [/^(שיר המעלות )?ממעמקים/, 'Shir HaMaalos Mimaamakim'], [/^ברכו את ה/, 'Barchu', 'Kriyas Shema'],
   ],
   shema: [
     [/^והוא רחום/, "V'Hu Rachum"], [/^ברכו את ה/, 'Barchu'], [/^ברוך אתה ה אלהינו מלך העולם יוצר/, 'Yotzer Or'], [/^הכל יודוך/, 'HaKol Yoducha'], [/^אל אדון/, 'Kel Adon'],
@@ -1213,7 +1213,7 @@ const SIDDUR_MARKS = {
     [/^אתה חונן/, 'Atah Chonen'], [/^השיבנו אבינו/, 'Hashiveinu'], [/^סלח לנו אבינו/, 'Selach Lanu'], [/^ראה (נא )?בענינו/, "Re'eh V'Onyeinu"], [/^רפאנו/, 'Refaeinu'], [/^(ברך עלינו|ברכנו ה)/, 'Barech Aleinu'],
     [/^תקע בשופר/, "Teka B'Shofar"], [/^השיבה שופטינו/, 'Hashivah Shofteinu'], [/^(ו?למלשינים|ו?למינים)/, "V'LaMalshinim"], [/^על הצדיקים/, 'Al HaTzaddikim'], [/^(ו?לירושלים עירך|תשכון בתוך)/, "V'LiYerushalayim"],
     [/^את צמח דוד/, 'Es Tzemach Dovid'], [/^(אב הרחמן )?שמע קולנו/, 'Shema Koleinu'], [/^אתה קדשת/, 'Atah Kidashta'], [/^ישמח משה/, 'Yismach Moshe'], [/^ת?כנת שבת/, 'Tikanta Shabbos'], [/^אתה יצרת/, 'Atah Yatzarta'],
-    [/^ראשי חדשים/, 'Roshei Chadashim'], [/^אתה אחד ושמך/, 'Atah Echad'], [/^אתה בחרתנו/, 'Atah Bechartanu'], [/^רצה ה/, 'Retzei'], [/^מודים אנחנו לך/, 'Modim'], [/^אלהינו ואלהי אבותינו ברכנו בברכה/, 'Birkas Kohanim'],
+    [/^ראשי חדשים/, 'Roshei Chadashim'], [/^אתה אחד ושמך/, 'Atah Echad'], [/^אתה בחרתנו/, 'Atah Bechartanu'], [/^רצה ה/, "R'tzei"], [/^מודים אנחנו לך/, 'Modim'], [/^אלהינו ואלהי אבותינו ברכנו בברכה/, 'Birkas Kohanim'],
     [/^שים שלום/, 'Sim Shalom'], [/^שלום רב/, 'Shalom Rav'], [/^(יהיו לרצון|אלהי נצו?ר)/, 'Elokai Netzor'], [/^אבינו מלכנו חטאנו/, 'Avinu Malkeinu'], [/^(ויכלו השמים|יום הששי ויכלו)/, 'Vayechulu', 'End of davening', 'Elokai Netzor'],
     [/^צדקתך צדק/, "Tzidkas'cha Tzedek", 'End of davening'], [/^(קוה אל ה|אין כאלהינו)/, 'Ein Kelokeinu', 'End of davening'], [/^עלינו לשבח/, 'Aleinu', 'End of davening'], [/^אנעים זמירות/, 'Anim Zemiros (Shir HaKavod)', 'End of davening'],
     [/^(אשירה ואזמרה|אז ביום השביעי)/, 'Shir HaYichud', 'End of davening'], [/^אדון עולם/, 'Adon Olam', 'End of davening'],
@@ -1244,7 +1244,7 @@ const SIDDUR_MARKS = {
   ],
   bentching: [
     [/^על נהרות/, 'Al Naharos Bavel'], [/^שיר המעלות בשוב/, 'Shir HaMaalos'], [/^(רבותי|הב לן)/, 'Zimun'], [/^ברוך אתה ה אלהינו מלך העולם (הזן|האל הזן)/, 'HaZan Es HaKol'], [/^נודה לך/, 'Nodeh Lecha'], [/^ו?על הנסים/, 'Al HaNissim'],
-    [/^ו?על הכל/, "V'Al HaKol"], [/^רחם/, 'Racheim'], [/^רצה והחליצנו/, "Retzei V'Hachalitzeinu"], [/^אלהינו ואלהי אבותינו יעלה/, "Ya'aleh V'Yavo"], [/^(ובנה|ותבנה) ירושלים/, "U'Vnei Yerushalayim"],
+    [/^ו?על הכל/, "V'Al HaKol"], [/^רחם/, 'Rachem'], [/^רצה והחליצנו/, "R'tzei V'Hachalitzeinu"], [/^אלהינו ואלהי אבותינו יעלה/, "Ya'aleh V'Yavo"], [/^(ובנה|ותבנה) ירושלים/, "U'Vnei Yerushalayim"],
     [/^ברוך אתה ה אלהינו מלך העולם (לעד )?האל אבינו/, "HaTov V'HaMeitiv"], [/^הרחמן/, 'HaRachaman'],
   ],
   maggid: [
@@ -1262,8 +1262,8 @@ const SIDDUR_MARKS = {
   perek: ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שש?י'].map((x, i) => [new RegExp('^פרק ' + x + '$'), 'Pirkei Avos: perek ' + (i + 1)]),
   parsha: [[/^פרשת /, 'Leining']],
 };
-const PARSHIYOS = ("Bereishis,Noach,Lech Lecha,Vayeira,Chayei Sarah,Toldos,Vayeitzei,Vayishlach,Vayeishev,Mikeitz,Vayigash,Vayechi,Shemos,Va'eira,Bo,Beshalach,Yisro,Mishpatim,Terumah,Tetzaveh,Ki Sisa,Vayakhel,Pekudei,"
-  + "Vayikra,Tzav,Shemini,Tazria,Metzora,Acharei Mos,Kedoshim,Emor,Behar,Bechukosai,Bamidbar,Naso,Beha'aloscha,Shelach,Korach,Chukas,Balak,Pinchas,Matos,Masei,Devarim,Va'eschanan,Eikev,Re'eh,Shoftim,Ki Seitzei,Ki Savo,Nitzavim,Vayeilech,Haazinu,V'Zos HaBerachah").split(',');
+const PARSHIYOS = ("Bereishis,Noach,Lech Lecha,Vayeira,Chayei Sarah,Toldos,Vayeitzei,Vayishlach,Vayeishev,Mikeitz,Vayigash,Vayechi,Shemos,Va'eira,Bo,Beshalach,Yisro,Mishpatim,Terumah,Tetzaveh,Ki Sissa,Vayakhel,Pekudei,"
+  + "Vayikra,Tzav,Shemini,Tazria,Metzora,Acharei Mos,Kedoshim,Emor,Behar,Bechukosai,Bamidbar,Naso,Beha'aloscha,Shlach,Korach,Chukas,Balak,Pinchas,Matos,Masei,Devarim,Va'eschanan,Eikev,Re'eh,Shoftim,Ki Seitzei,Ki Savo,Nitzavim,Vayeilech,Ha'azinu,V'Zos HaBerachah").split(',');
 /** The aliyos of the 54 parshiyos: parshiyos split by |, aliyos by a space ("2:4-19" = 2:4 to 2:19). From Sefaria's
  *  index, checked against texts/01_Tanakh: every pasuk of the Chumash is in exactly one aliyah. */
 const ALIYOS = {
@@ -1273,7 +1273,7 @@ const ALIYOS = {
   Numbers: '1:1-19 1:20-54 2:1-34 3:1-13 3:14-39 3:40-51 4:1-20|4:21-37 4:38-49 5:1-10 5:11-6:27 7:1-41 7:42-71 7:72-89|8:1-14 8:15-26 9:1-14 9:15-10:10 10:11-34 10:35-11:29 11:30-12:16|13:1-20 13:21-14:7 14:8-25 14:26-15:7 15:8-16 15:17-26 15:27-41|16:1-13 16:14-19 16:20-17:8 17:9-15 17:16-24 17:25-18:20 18:21-32|19:1-17 19:18-20:6 20:7-13 20:14-21 20:22-21:9 21:10-20 21:21-22:1|22:2-12 22:13-20 22:21-38 22:39-23:12 23:13-26 23:27-24:13 24:14-25:9|25:10-26:4 26:5-51 26:52-27:5 27:6-23 28:1-15 28:16-29:11 29:12-30:1|30:2-17 31:1-12 31:13-24 31:25-41 31:42-54 32:1-19 32:20-42|33:1-10 33:11-49 33:50-34:15 34:16-29 35:1-8 35:9-34 36:1-13',
   Deuteronomy: '1:1-10 1:11-21 1:22-38 1:39-2:1 2:2-30 2:31-3:14 3:15-22|3:23-4:4 4:5-40 4:41-49 5:1-18 5:19-6:3 6:4-25 7:1-11|7:12-8:10 8:11-9:3 9:4-29 10:1-11 10:12-11:9 11:10-21 11:22-25|11:26-12:10 12:11-28 12:29-13:19 14:1-21 14:22-29 15:1-18 15:19-16:17|16:18-17:13 17:14-20 18:1-5 18:6-13 18:14-19:13 19:14-20:9 20:10-21:9|21:10-21 21:22-22:7 22:8-23:7 23:8-24 23:25-24:4 24:5-13 24:14-25:19|26:1-11 26:12-15 26:16-19 27:1-10 27:11-28:6 28:7-69 29:1-8|29:9-11 29:12-14 29:15-28 30:1-6 30:7-10 30:11-14 30:15-20|31:1-3 31:4-6 31:7-9 31:10-13 31:14-19 31:20-24 31:25-30|32:1-6 32:7-12 32:13-18 32:19-28 32:29-39 32:40-43 32:44-52|33:1-7 33:8-12 33:13-17 33:18-21 33:22-26 33:27-29 34:1-12',
 };
-const ALIYAH_NAMES = ['Rishon', 'Sheni', 'Shlishi', "Revi'i", 'Chamishi', 'Shishi', "Shevi'i"];
+const ALIYAH_NAMES = ['Kohen', 'Levi', 'Shelishi', "Revi'i", 'Chamishi', 'Shishi', "Shevi'i"];
 /** [{ name, book, al: [['1:1', '2:3'], … 7] }], in the order of PARSHIYOS. */
 const PARSHA_LIST = Object.entries(ALIYOS).flatMap(([book, s]) => s.split('|').map(p => ({ book, al: p.split(' ').map(r => {
   const [from, to] = r.split('-');
@@ -1291,7 +1291,7 @@ function siddurMarksFor([, day, svc, part], path) {
   if (svc === 'Rosh Chodesh' || svc === 'Yom Tov davening') return /^(Shemoneh Esrei|Musaf)$/.test(part) ? M.amidah : svc === 'Rosh Chodesh' ? M.general : [];
   if (!/^(Weekday|Shabbos)$/.test(day) || /^(Bedtime Shema|Kiddush Levana|Tikkun Chatzos|Mishnayos)$/.test(svc) || part === 'After davening') return [];
   if (/^Shemoneh Esrei/.test(part)) return M.amidah;
-  if (part === 'Krias Shema') return svc === 'Friday night' ? M.shema.concat(M.general) : M.shema;
+  if (part === 'Kriyas Shema') return svc === 'Friday night' ? M.shema.concat(M.general) : M.shema;
   if (part === "Pesukei D'Zimra") return M.zimra;
   if (part === 'Korbanos' || part === 'Getting ready') return M.morning;
   return /meal|Seudah|Motzei/.test(svc) ? M.zemiros.concat(M.general) : M.general;
@@ -1433,7 +1433,7 @@ function toSiddurChapters(root) {
   };
   return pieces.map(c => [c, rank(c)]).sort((a, b) => a[1] - b[1]).map(x => x[0]);
 }
-/** "Shabbos Mincha · Krias HaTorah" */
+/** "Shabbos Mincha · Kriyas HaTorah" */
 const siddurPlace = (c, withPart = true) => (/^(Shacharis|Mincha|Maariv|Musaf)$/.test(c.svc) ? c.day + ' ' + c.svc : c.svc) + (withPart && c.part ? ' · ' + c.part : '');
 
 /** English spelled any way (Birkat / Birchos, Shabbat / Shabbos, Alenu / Aleinu) → one spelling, to search by. `whole`: the last word is complete. */
@@ -1445,10 +1445,12 @@ const foldEnglish = (s, whole = true) => {
 /** Other names a teacher may type for a tefillah, a part or a piece, in English or Hebrew letters. */
 const SIDDUR_ALSO = {
   'Shacharis': 'morning שחרית', 'Mincha': 'afternoon מנחה', 'Maariv': 'arvit evening מעריב ערבית', 'Musaf': 'מוסף', 'Bedtime Shema': 'hamapil קריאת שמע על המיטה', 'Kiddush Levana': 'moon קידוש לבנה', 'Weekly leining': 'parsha parshah פרשה פרשת השבוע',
-  'Korbanos': 'sacrifices קרבנות', "Pesukei D'Zimra": 'psukei dzimra verses of praise פסוקי דזמרה', 'Krias Shema': 'shma kriat shema קריאת שמע', 'Shemoneh Esrei': 'amidah amida shmoneh esrei שמונה עשרה שמנה עשרה עמידה', 'Tachanun': 'תחנון', 'Krias HaTorah': 'leining layning torah reading קריאת התורה',
+  'Korbanos': 'sacrifices קרבנות', "Pesukei D'Zimra": 'psukei dzimra verses of praise פסוקי דזמרה', 'Kriyas Shema': 'shma kriat shema קריאת שמע', 'Shemoneh Esrei': 'amidah amida shmoneh esrei שמונה עשרה שמנה עשרה עמידה', 'Tachanun': 'תחנון', 'Kriyas HaTorah': 'leining layning torah reading קריאת התורה',
   'Erev Shabbos': 'candles ערב שבת', 'Friday night': 'kabbalas shabbos ליל שבת', 'Kabbalas Shabbos': 'קבלת שבת', 'Kiddush': 'קידוש', 'Zemiros': 'songs זמירות', 'Pirkei Avos': 'ethics of the fathers פרקי אבות', 'Seudah Shelishis': 'shalosh seudos סעודה שלישית', 'Motzei Shabbos': 'havdalah מוצאי שבת', 'Havdalah': 'הבדלה',
   'Hallel': 'halel הלל', 'Rosh Chodesh': 'ראש חודש', 'Yom Tov davening': 'יום טוב שלש רגלים', 'Pesach': 'passover פסח', 'Haggadah': 'seder הגדה של פסח', 'Shavuos': 'שבועות', 'Sukkos': 'סוכות', 'Hoshanos': 'הושענות', 'Simchas Torah': 'שמחת תורה', 'Chanukah': 'hanukkah חנוכה', 'Purim': 'פורים', 'Lag BaOmer': 'לג בעומר', 'Fast days': 'selichos taanis תענית סליחות',
-  'Birkas HaMazon': 'bentching benching grace after meals ברכת המזון', 'Kaddish': 'קדיש', 'Chatzi Kaddish': 'half חצי קדיש', 'Kaddish Yasom': 'mourners קדיש יתום', 'Kaddish Shalem': 'full קדיש שלם', "Kaddish D'Rabbanan": 'קדיש דרבנן',
+  'Birkas HaMazon': 'bentching benching grace after meals ברכת המזון', 'Kaddish': 'קדיש', 'Chatzi Kaddish': 'half חצי קדיש', "Mourner's Kaddish": 'yasom קדיש יתום', 'Kaddish Shalem': 'full קדיש שלם', "Kaddish D'Rabbanan": 'קדיש דרבנן',
+  "R'tzei": 'retzei רצה', "R'tzei V'Hachalitzeinu": 'retzei', 'Hadlakas Neiros': 'lighting candles הדלקת נרות', 'Birchos HaHaftarah': 'haftarah brachos הפטרה', 'Against ayin hara': 'evil eye עין הרע', 'Shlach': 'shelach',
+  'First Hallelukah': '146', 'Second Hallelukah': '147', 'Third Hallelukah': '148', 'Fourth Hallelukah': '149', 'Fifth Hallelukah': '150',
   'Birchos HaShachar': 'morning blessings ברכות השחר', 'Birchos HaTorah': 'ברכות התורה', 'Tefillin': 'תפילין', 'Tallis': 'טלית', 'Tzitzis': 'ציצית', 'Shema': 'shma שמע', 'Shir Shel Yom': 'song of the day שיר של יום', 'Sefiras HaOmer': 'counting the omer ספירת העומר', 'Al HaMichyah': 'מעין שלש', 'Tefillas HaDerech': 'travel תפילת הדרך', 'Asher Yatzar': 'אשר יצר',
 };
 
@@ -4840,9 +4842,17 @@ function sidKeys() {
     return n > 1 ? k + '|' + n : k;
   });
 }
+/** Names as they were when the first sheets were saved (before Dec 20, 2026), so those sheets still find their pieces. */
+const SID_WAS = { 'Kaddish Yasom': "Mourner's Kaddish", 'Retzei': "R'tzei", "Retzei V'Hachalitzeinu": "R'tzei V'Hachalitzeinu", 'Racheim': 'Rachem', 'Lighting candles': 'Hadlakas Neiros',
+  'Haftarah brachos': 'Birchos HaHaftarah', 'For ayin hara': 'Against ayin hara', 'Shelach': 'Shlach', 'Ki Sisa': 'Ki Sissa', 'Haazinu': "Ha'azinu", 'Hoshanos: day 1 & Chol HaMoed': 'Hoshanos: first day & Chol HaMoed' };
+['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth'].forEach((w, i) => {
+  SID_WAS['Hoshanos: day ' + (i + 1)] = `Hoshanos: ${w.toLowerCase()} day`;
+  if (i < 5) SID_WAS[`Hallelukah (${146 + i})`] = w + ' Hallelukah';
+});
+const sidKeyNow = k => k.split('|').map(s => SID_WAS[s] || s.replace(/^Krias /, 'Kriyas ')).join('|');
 function sidFind(keys) {
   const all = new Map(sidKeys().map((k, i) => [k, i]));
-  return keys.map(k => all.get(k)).filter(i => i !== undefined);
+  return keys.map(k => all.get(k) ?? all.get(sidKeyNow(k))).filter(i => i !== undefined);
 }
 /** What is on the page now, as plain data; null for an empty page. */
 function pageNow() {
