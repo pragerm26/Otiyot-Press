@@ -5,21 +5,21 @@
 const NIKUD_BASE = [
   { k: 'shva_na',   n: 'Shva Na',   c: '#cc0000', m: '\u05B0' },
   { k: 'shva_nach', n: 'Shva Nach', c: '#ff88aa', m: '\u05B0' },
-  { k: 'hiriq',     n: 'Hiriq',     c: '#ff9900', m: '\u05B4' },
-  { k: 'tsere',     n: 'Tsere',     c: '#cccc00', m: '\u05B5' },
+  { k: 'hiriq',     n: 'Chirik',    c: '#ff9900', m: '\u05B4' },
+  { k: 'tsere',     n: 'Tzeirei',    c: '#cccc00', m: '\u05B5' },
   { k: 'segol',     n: 'Segol',     c: '#00cc00', m: '\u05B6' },
   { k: 'patach',    n: 'Patach',    c: '#6aa84f', m: '\u05B7' },
   { k: 'kamatz',    n: 'Kamatz',    c: '#6fa8dc', m: '\u05B8' },
-  { k: 'holam',     n: 'Holam',     c: '#0000ff', m: '\u05B9' },
+  { k: 'holam',     n: 'Cholam',    c: '#0000ff', m: '\u05B9' },
   { k: 'kubutz',    n: 'Kubutz',    c: '#9900ff', m: '\u05BB' },
   { k: 'dagesh',    n: 'Dagesh',    c: '#ff00ff', m: '\u05BC' }
 ];
 // Advanced distinctions — only appear in the Advanced dropdown
 const NIKUD_ADV = [
   { k: 'kamatz_katan', n: 'Kamatz Katan', c: '#1a5276', m: '\u05B8' }, // told apart by katanLetters()
-  { k: 'hataf_patach', n: 'Ḥataf Patach', c: '#4caf50', m: '\u05B2' },
-  { k: 'hataf_segol',  n: 'Ḥataf Segol',  c: '#8bc34a', m: '\u05B1' },
-  { k: 'hataf_kamatz', n: 'Ḥataf Kamatz', c: '#009688', m: '\u05B3' }
+  { k: 'hataf_patach', n: 'Chataf Patach', c: '#4caf50', m: '\u05B2' },
+  { k: 'hataf_segol',  n: 'Chataf Segol',  c: '#8bc34a', m: '\u05B1' },
+  { k: 'hataf_kamatz', n: 'Chataf Kamatz', c: '#009688', m: '\u05B3' }
 ];
 const NIKUD = [...NIKUD_BASE, ...NIKUD_ADV];
 const TROPES = [
@@ -1641,7 +1641,59 @@ const corpusOf = item => {
   return 'tanach';
 };
 
-if (typeof module !== 'undefined') module.exports = { pointedWord, katanLetters, katanByRule, shvaKey, setKatanWords, allKamatz, isKol, WORD_RE,
+/* ── Hashem's name, for a sheet that may be thrown away ── */
+/** A word that holds it, written the way people write it: { w: the new word, end: what follows its last letter }, else
+ *  null. יְהֹוָה, אֲדֹנָי and יְיָ become ה׳, אֱלֹהִים and its forms take a ק. The trope stays. The vowels tell אֲדֹנִי (my master)
+ *  and וַיי (woe) apart; plain: an unpointed אדני counts. Other names (אֵל, שַׁדַּי, צְבָאוֹת) stay: many are also plain words. */
+function shemWord(word, plain = false) {
+  const cl = clusters(word), cons = cl.map(c => FINAL[c.b] || c.b).join(''), has = (c, re) => re.test(c.marks.join(''));
+  const put = list => list.map(c => c.b + c.marks.join('')).join('');
+  let m = cons.match(/^[ושכלבמהד]{0,4}?(יהוה|אדני|ייי?)$/);
+  if (m) {
+    const at = cons.length - m[1].length, name = cl.slice(at), bare = !name.some(c => c.marks.length), last = name[name.length - 1];
+    const trope = cl.flatMap(c => c.marks.filter(x => TROPE_RE.test(x))).join('');
+    if (m[1] === 'אדני' && !(bare ? plain : has(name[2], /[\u05B8\u05C7]/))) return null;
+    if (m[1][1] === 'י' && !(bare ? !at : has(last, /[\u05B8\u05C7]/))) return null;
+    if (m[1] === 'יהוה' && !bare && !has(name[0], /[\u05B0-\u05BB]/) && has(name[2], /[\u05B5\u05B6]/)) return null;   // מִיהְוֵה, to be
+    // יֱהֹוִה is read as Elokim
+    if (m[1] === 'יהוה' && has(name[2], /\u05B4/) && !has(name[0], /\u05B4/)) return { w: put(cl.slice(0, at)) + 'אֱלֹקִ' + trope + 'ים', end: '' };
+    return { w: put(cl.slice(0, at)) + 'ה' + trope, end: '׳' };
+  }
+  m = cons.match(/^([ושכלבמהדא]{0,4}?)(אלה(?=(?:י.{0,4}|א|נא|כ|כונ|ההונ|ההמ|ות.{0,3})$)|אלוה(?=(?:י.{0,4}|א|ות.{0,4})?$))/);
+  if (!m) return null;
+  const hey = m[0].length - 1;
+  return { w: put(cl.map((c, i) => i === hey ? { b: 'ק', marks: c.marks.filter(x => x !== '\u05BC') } : c)), end: '' };
+}
+
+/* ── The word list: a text's hard words ── */
+let COMMON_WORDS = new Map();   // a word's key → 2 met often, 1 met sometimes (rootcvs/common-words.json, built by tools/build-words.js)
+/** One key for a word's spellings: no dagesh or dot, which come and go with the word before (פַּרְעֹה, פַרְעֹה). */
+const wordKey = w => pointedWord(w).replace(/[\u05BC\u05C1]/g, '').replace(/\u05C7/g, '\u05B8');
+const setCommonWords = j => { COMMON_WORDS = new Map([['some', 1], ['often', 2]].flatMap(([k, n]) => j[k].split(' ').map(w => [w, n]))); };
+/** How hard a word is to read: its letters, its vowels, its shvas, and how seldom one meets it. 0: not for the list. */
+function wordWeight(w) {
+  const cl = clusters(w), has = re => cl.filter(c => re.test(c.marks.join(''))).length, vowels = has(/[\u05B1-\u05BB\u05C7]/);
+  if (cl.length < 3 || vowels < 2 || /["״']/.test(w) || shemWord(w, true) || /(?:צבאות|שדי)$/.test(stripMarks(w))) return 0;   // Hashem's names are never practised on a list
+  return cl.length / 2 + vowels + has(/[\u05B0-\u05B3]/) / 2 + [3, 1.5, 0][COMMON_WORDS.get(wordKey(w)) || 0];
+}
+/** The words of a text worth practising: the hardest `max`, each once, in the order of the text, and which are the hardest `n`. */
+function hardWords(words, n, max) {
+  const all = new Map();
+  for (const raw of words) {
+    const w = raw.replace(/[\u0591-\u05AF\u05BD\u034F]|[\u05BE\-\u05C0\u05C3:]+$/g, ''), key = wordKey(w), weight = all.has(key) ? 0 : wordWeight(w);
+    if (weight) all.set(key, { w, key, weight, at: all.size });
+  }
+  // and not again with another prefix (הָרָקִיעַ, לָרָקִיעַ)
+  const top = [], tail = k => k.replace(/^[^\u05D0-\u05EA]*[\u05D0-\u05EA][^\u05D0-\u05EA]*/, ''), long = k => k.replace(/[^\u05D0-\u05EA]/g, '').length > 2;
+  for (const x of [...all.values()].sort((a, b) => b.weight - a.weight || a.at - b.at)) {
+    const t = tail(x.key);
+    if (top.length < max && !(long(t) && top.some(y => y.key.endsWith(t) || (long(tail(y.key)) && x.key.endsWith(tail(y.key)))))) top.push(x);
+  }
+  top.forEach((x, i) => { x.on = i < n; });
+  return top.sort((a, b) => a.at - b.at);
+}
+
+if (typeof module !== 'undefined') module.exports = { wordKey, wordWeight, hardWords, setCommonWords, shemWord, pointedWord, katanLetters, katanByRule, shvaKey, setKatanWords, allKamatz, isKol, WORD_RE,
   setTanachMarks: on => { tanachMarks = on; }, rootHits, wordHTML, textHTML, toChapters, clusters, clusterKeys, normRoot, setFormRoots, rootKeyOf, vowelKey };
 
 /* ───────── Helpers ───────── */
@@ -1998,7 +2050,8 @@ function sideCSS(id, p, prefix) {
     `font-variant-ligatures:none;font-synthesis:none;text-rendering:geometricPrecision`;
   const inkTop = `color:var(--ink,#1a2f4a);-webkit-text-stroke:.03em var(--ink,#1a2f4a);paint-order:stroke fill;pointer-events:none;-webkit-user-select:none;user-select:none`;
 
-  if (p.nk.on && p.content === 'full') NIKUD.forEach(n => {
+  if (p.bw) css += bwCSS(pre, p, fit);   // marks instead of colours (a printed sheet)
+  if (p.nk.on && p.content === 'full' && !p.bw) NIKUD.forEach(n => {
     const k = p.nk.keys[n.k]; if (!k.on) return;
     const rgba = hexToRgba(k.color, nkOp(p));
     if (fit && p.nk.mode === 'block') {
@@ -2028,7 +2081,7 @@ function sideCSS(id, p, prefix) {
       if (ctxIs) ctxSel.push(`${pre}.w>.c.k-${n.k}.ob:not(.ob-bad)${ctxIs}>.nk-full::after`, `${pre}.w>.c.k-${n.k}.ob:not(.ob-bad)${ctxIs}>.top-nv::after`);
     }
   });
-  if (p.sh.on && p.sh.root) {
+  if (p.sh.on && p.sh.root && !p.bw) {
     const c = mix(p.sh.color, shOp(p));
     css += p.sh.mode === 'bar' ? `${pre}.c.sh{background-image:linear-gradient(to top,${c} .16em,transparent .16em)}`
       : p.sh.mode === 'char' ? `${pre}.c.sh{color:${c};font-weight:600}` : `${pre}.w.rm{background-color:${c};border-radius:4px}`;
@@ -2036,7 +2089,7 @@ function sideCSS(id, p, prefix) {
     css += p.sh.mode === 'bar' ? `${pre}.vl-ch.sh{background-image:linear-gradient(to top,${c} .16em,transparent .16em)}`
       : p.sh.mode === 'char' ? `${pre}.vl-ch.sh,${pre}.vl-ch.sh *{color:${c}!important;font-weight:600}` : `${pre}.vl-ch.rm{background-color:${c}}`;
   }
-  if (p.tp.on && p.content === 'full') {
+  if (p.tp.on && p.content === 'full' && !p.bw) {
     TROPES.forEach(t => {
       const k = p.tp.keys[t.k]; if (!k || !k.on) return;
       const rgba = hexToRgba(k.color, tpOp(p));
@@ -2976,7 +3029,7 @@ function vilnaFontStack(name) {
 }
 
 /** The amudim to show. The Vilna daf stays one amud at a time (measured layout is heavy); the chapter menu picks which. */
-function vilnaLabels() {
+function vilnaLabels(quiet) {
   const visible = getVisibleChapters();
   const chapSel = $('select-chapter');
   let idx = chapSel ? parseInt(chapSel.value, 10) : 0;
@@ -2987,7 +3040,7 @@ function vilnaLabels() {
     const VILNA_MAX = 10;
     labels = visible.map(c => c.label).filter(Boolean);
     if (labels.length > VILNA_MAX) {
-      toast(`Showing the first ${VILNA_MAX} amudim — set a range to see others`);
+      if (!quiet) toast(`Showing the first ${VILNA_MAX} amudim — set a range to see others`);
       labels = labels.slice(0, VILNA_MAX);
     }
   }
@@ -3082,6 +3135,7 @@ async function renderVilnaGemara() {
     if (showPdfBreaks) requestAnimationFrame(() => markPdfPageBreaks());
     if (showVilnaNiqqud || P().sh.on) applyStyles();   // colour CSS + overlay alignment check for the daf
     if (P().sh.on) applyRoots();
+    wordsReady();   // so the word list is there when Print is clicked, or Ctrl+P
   } catch (e) {
     v.innerHTML = `<div class="vilna-error"><div class="vilna-error-title">Vilna layout failed</div><div class="vilna-error-msg">${esc(e.message || e)}</div></div>`;
   }
@@ -3352,11 +3406,12 @@ function printPages(forms) {
 }
 /** Asks first when the print would be very long (the Print buttons; nothing can ask before Ctrl+P). */
 function printBigOk(forms) {
+  if (sheetSet.words && wordList().some(x => x.on) && wordsOnly) return true;   // only the word list: a page each
   const n = Math.round(printPages(forms)); if (n <= 20) return true;
   const some = forms ? 'fewer students, or less text' : corpus === 'tanach' ? 'a parsha, an aliyah or one perek' : corpus === 'siddur' ? 'fewer pieces' : 'a smaller part';
   return confirm(`This is long: about ${n > 60 ? Math.round(n / 10) * 10 : n} pages.${n > 60 ? ' It can take a minute to get ready.' : ''}\n\nOK prints it all.\nCancel lets you pick ${some} first.`);
 }
-const printPage = () => { if (printBigOk()) window.print(); };
+const printPage = async () => { await wordsReady(); if (printBigOk()) window.print(); };
 
 /** "Genesis · Chapter 1–3", "Berakhot 2b" … for the print title and the PDF file name. */
 function printLabel() {
@@ -4645,7 +4700,16 @@ async function loadKatanWords() {
   } catch (e) { /* the rule alone */ }
 }
 
+/** The common words, which the word list leaves out. Without them it goes by the look of a word alone. */
+async function loadCommonWords() {
+  try {
+    const res = await fetch('./rootcvs/common-words.json');
+    if (res.ok) setCommonWords(await res.json());
+  } catch (e) { /* every word counts as rare */ }
+}
+
 async function autoReconnect() {
+  loadCommonWords();
   await loadKatanWords();   // before the first text is coloured
   // Prefer auto-load from bundled folders (no upload needed when served locally)
   const ok = await tryAutoLoad();
@@ -5259,9 +5323,12 @@ function clsForm(s) {
   }
   return { name: s.name, ...f };
 }
+/** A column's font, size and spacing. */
+function paneVars(pane, p) { for (const [k, v] of [['--fs', p.fs + 'pt'], ['--ls', p.ls + 'px'], ['--hf', p.font], ['--ws', wordGap(p)], ['--lh', p.lh]]) pane.style.setProperty(k, v); }
 async function clsBuild(list, step) {
   const daf = corpus === 'gemara' && showVilna, src = daf ? null : getSource(), title = printLabel(), book = curItem().title;
-  const labels = daf ? vilnaLabels() : null, box = $('class-print'), css = [];
+  const labels = daf ? vilnaLabels() : null, box = $('class-print'), css = sheetSet.bw ? [BW_INK.replaceAll('.v', '#class-print .v')] : [];
+  const words = sheetSet.words ? wordList().filter(x => x.on) : [];
   for (const [i, f] of list.entries()) {
     step(i);
     await frame();
@@ -5269,29 +5336,40 @@ async function clsBuild(list, step) {
     await Promise.all(used.map(n => document.fonts.load(`16px "${n}"`, 'אבג').catch(() => {})));
     const one = document.createElement('div'), head = document.createElement('div'), page = document.createElement('section');
     one.className = 'class-one' + (daf ? ' class-daf' : ''); one.id = 'cls-' + i;
-    head.className = 'print-title'; head.textContent = daf ? f.name : title + ' — ' + f.name;
+    head.className = 'print-title'; head.textContent = f.name;
     page.className = 'viewer' + (daf ? ' vilna-mode' : cols.length > 1 ? ' tikkun' : '');
-    one.append(head, page); box.append(one);
+    box.append(one);
+    if (words.length && wordsOnly) { one.append(page); wordPage(words, f, i + 'w', title, f.name, page); page.remove(); continue; }
+    if (daf && !sheetSet.name) one.append(head);
+    one.append(page);
     if (daf) {
       page.innerHTML = await VilnaGemara.buildVilnaRange(book, labels, await vilnaOptsFor(f.R));
-      css.push(sideCSS('R', f.R, `#cls-${i} .vilna-daf `));
-      $('dyn-class').textContent = css.join('');
+      css.push(sideCSS('R', sheetForm(f.R), `#cls-${i} .vilna-daf `));
       applyRootDaf(page, f.R);
+      const first = page.querySelector('.vilna-daf-header');
+      if (first && sheetSet.name) first.after(sheetHead('', f.name));
+      $('dyn-class').textContent = css.join('');
+      if (words.length) wordPage(words, f, i + 'w', title, f.name, page);
       continue;
     }
     for (const job of pageJobs(cols, src, f)) {
       const id = i + job.id, p = f[job.id], pane = document.createElement('div');
       clsCols[id] = p;
       pane.className = 'pane'; pane.id = 'pane-' + id;
-      for (const [k, v] of [['--fs', p.fs + 'pt'], ['--ls', p.ls + 'px'], ['--hf', p.font], ['--ws', wordGap(p)], ['--lh', p.lh]]) pane.style.setProperty(k, v);
+      paneVars(pane, p);
       pane.innerHTML = job.pieces.map(f => f()).join('');
       page.append(pane);
-      css.push(sideCSS(id, p));
+      css.push(sideCSS(id, sheetForm(p)));
       $('dyn-class').textContent = css.join('');
       if (p.sh.on && p.sh.root) applyRoot(id);
+      if (sheetSet.shem) shemOn(pane, p);
     }
     verifyOverlays(page);
     flowBlocks(page);
+    const panes = [...page.querySelectorAll('.pane')];
+    if ((sheetSet.lines || sheetSet.count) && panes.length === 1) numberLines(panes[0]);
+    page.before(sheetHead(title, f.name));
+    if (words.length) wordPage(words, f, i + 'w', title, f.name, page);
   }
   if (daf) { await frame(); await document.fonts.ready; await frame(); }   // the daf engine settles its lines a moment after they are placed
 }
@@ -5299,6 +5377,7 @@ const clsPrint = guard(async () => {
   const ids = new Set([...$('cls-list').querySelectorAll('input')].filter(b => b.checked).map(b => b.value));
   const list = students.filter(s => ids.has(s.id)).map(clsForm); if (!list.length) return;
   const go = $('cls-go'), text = $('cls-overlay').querySelectorAll('button, input');
+  await wordsReady();
   if (!printBigOk(list)) return;
   text.forEach(b => { b.disabled = true; });
   try {
@@ -5323,6 +5402,238 @@ function initClassPrint() {
     clsSync();
   };
   $('cls-go').onclick = clsPrint;
+}
+
+/* ───────── The printed sheet: name and date, line numbers, word count, word list, black and white, Hashem's name ───────── */
+// The teacher's switches (the arrow beside Print), the same for every text and student. They are for paper only: put on
+// just before printing (sheetOn) or on each student's sheet (clsBuild), and taken off after (sheetOff).
+const PRINT_KEY = 'otiyot-press.print';
+// nk, tp: the vowels or tropes that get a mark in black and white, one for each look ('' = that look is free)
+const sheetSet = { name: false, lines: false, count: false, words: false, bw: false, shem: false, nk: ['kamatz', 'patach', 'segol'], tp: ['etnachta', 'zaqef_q', 'tipcha'] };
+const BW_LOOK = ['background-color:rgba(0,0,0,.23)', 'outline:max(1px,.05em) solid #000', 'border-bottom:.13em solid #000;margin-bottom:-.13em'];   // a grey block, a box, a line under
+const BW_INK = '.viewer,.vilna-daf{--ink:#000;color:#000!important}';
+/** Black and white: [[vowel or trope, its look]]. A column already narrowed down to three colours or fewer keeps those;
+ *  any other gets the teacher's three. */
+function bwMarks(p) {
+  const kind = p.content !== 'full' ? '' : p.nk.on ? 'nk' : p.tp.on ? 'tp' : ''; if (!kind) return [];
+  const on = (kind === 'tp' ? TROPES : p.nk.advanced ? NIKUD : NIKUD_BASE).map(n => n.k).filter(k => (p[kind].keys[k] || {}).on);
+  if (on.length <= BW_LOOK.length) return on.map((k, i) => [k, i]);
+  return sheetSet[kind].map((k, i) => [k, i]).filter(([k]) => on.includes(k));
+}
+/** A column's settings as they go on the sheet. In black and white every highlight is a mark around the letter or the word. */
+const sheetForm = p => !sheetSet.bw ? p : { ...p, nk: { ...p.nk, mode: 'block' }, tp: { ...p.tp, mode: p.tp.mode === 'mark' ? 'letter' : p.tp.mode }, bw: bwMarks(p) };
+/** The marks (sideCSS, for a sheetForm in black and white). */
+function bwCSS(pre, p, fit) {
+  const what = p.nk.on ? '.c.k-' : p.tp.mode === 'char' ? '.w.tp-' : '.c.tp-';
+  let css = p.bw.map(([k, i]) => {
+    const at = pre + what + k;
+    // With a Niqqud font a letter is a grid as tall as the line: its mark goes on a band as tall as the text
+    return !fit ? `${at}{${BW_LOOK[i]}}` : `${at}:not(.ob){${BW_LOOK[i]}}` +
+      `${at}.ob::before{content:"";grid-area:1/1;align-self:center;justify-self:stretch;height:${fit.box.toFixed(3)}em;${BW_LOOK[i]}}`;
+  }).join('');
+  if (p.sh.on && p.sh.root) css += p.sh.mode === 'bar' ? `${pre}:is(.c,.vl-ch).sh{background-image:linear-gradient(to top,#000 .16em,transparent .16em)}`
+    : p.sh.mode === 'char' ? `${pre}:is(.c,.vl-ch).sh{${BW_LOOK[0]}}` : `${pre}:is(.w,.vl-ch).rm{${BW_LOOK[0]}}`;
+  return css;
+}
+/** The top of a sheet: its title, and a line for the name and the date. */
+function sheetHead(title, name) {
+  const el = document.createElement('div');
+  el.className = 'sheet-head';
+  if (title) { const t = document.createElement('div'); t.className = 'print-title'; t.textContent = title + (name && !sheetSet.name ? ' — ' + name : ''); el.append(t); }
+  if (sheetSet.name) {
+    const row = document.createElement('div'); row.className = 'sheet-name';
+    row.innerHTML = `<span>Name<b>${esc(name || '')}</b></span><span>Date<b></b></span>`;
+    el.append(row);
+  }
+  return el;
+}
+/* The word list: an extra page with the text's hard words (hardWords), in boxes, with three circles to tick. */
+const WORDS_ON = 18, WORDS_MAX = 30;
+let wordsFor = '', wordPick = new Map(), wordsOnly = false;   // the page the teacher's clicks belong to; the words put in or taken out; no text, only the list
+/** The daf's own data has no niqqud: its words come from the Gemara text, which must be loaded first. */
+const wordsReady = async () => { if (sheetSet.words && corpus === 'gemara' && showVilna && chapters.length) await VilnaGemara.LocalData.loadBookText(curItem().title).catch(() => {}); };
+/** The words on offer for this page, in the order of the text: [{ w, key, on }]. */
+function wordList() {
+  const daf = corpus === 'gemara' && showVilna, at = printLabel(); let lines = [];
+  if (at !== wordsFor) { wordsFor = at; wordPick = new Map(); wordsOnly = false; }
+  if (!at || !chapters.length) return [];
+  if (daf) {
+    const D = VilnaGemara.LocalData, j = D._jsonCache.get(D.gemaraUrl(curItem().title));
+    if (!j) return [];
+    lines = vilnaLabels(true).flatMap(l => (j.text || j.he || [])[D.dafIndex(l)] || []);
+  } else lines = getSource().flatMap(c => (c.verses || []).flatMap(v => corpus === 'siddur' ? siddurRuns(v, c.plain).filter(r => r[0] === 't').map(r => r[1]) : [v]));
+  return hardWords(lines.flatMap(l => cleanVerse(String(l)).match(WORD_RE) || []), WORDS_ON, WORDS_MAX).map(x => ({ ...x, on: wordPick.has(x.key) ? wordPick.get(x.key) : x.on }));
+}
+/** The word page in a student's settings, put after `node`. id: its column's name, for the styles. */
+function wordPage(words, f, id, title, name, node) {
+  const p = [f.R, f.L].find(x => x && x.content === 'full') || f.R, page = document.createElement('section'), pane = document.createElement('div'), css = document.createElement('style');
+  clsCols[id] = p;
+  useAdvancedNikud = !!p.nk.advanced; useNkFont = !!nkFontOf(p); tanachMarks = corpus === 'tanach';
+  page.className = 'viewer word-page'; pane.className = 'pane'; pane.id = 'pane-' + id;
+  paneVars(pane, p);
+  pane.innerHTML = words.map(x => `<div class="wp-box"><div class="wp-word">${wordHTML(p.content === 'full' ? x.w : x.w.replace(STAM_RE, ''))}</div><i></i><i></i><i></i></div>`).join('');
+  css.textContent = sideCSS(id, sheetForm(p)) + (sheetSet.bw ? '.word-page{--ink:#000;color:#000!important}' : '');
+  page.append(css, sheetHead('Word list · ' + title, name), pane);
+  node.after(page);
+  if (p.sh.on && p.sh.root) applyRoot(id);
+  // The words as big as one sheet allows, with as many boxes in a row as the longest word leaves room for (three at most)
+  const all = [...pane.querySelectorAll('.w')];
+  for (const size of [36, 32, 28, 25, 22, 20]) {
+    pane.style.setProperty('--fs', size + 'pt');
+    pane.style.setProperty('--cols', Math.max(1, Math.min(3, Math.floor(750 / (Math.max(...all.map(w => w.getBoundingClientRect().width)) + 34)))));
+    if (pane.offsetHeight < 870) break;
+  }
+  verifyOverlays(page);
+}
+/** Hashem's name as ה׳ in a column, remembering each word as it was. */
+let shemWas = [];
+function shemOn(pane, p) {
+  useAdvancedNikud = !!p.nk.advanced; useNkFont = !!nkFontOf(p); tanachMarks = corpus === 'tanach';
+  const box = document.createElement('div');
+  // Letters only: the vowels that tell אֲדֹנָי from אֲדֹנִי are in the Tanach text itself
+  const pointed = w => {
+    const at = w.closest('[data-v]'), [lab, i] = at ? at.dataset.v.split(/:(?=\d+$)/) : [], c = at && chapters.find(x => String(x.label) === lab);
+    return c && (cleanVerse(c.verses[c.verseNums ? c.verseNums.indexOf(+i + 1) : +i] || '').match(WORD_RE) || [])[[...at.querySelectorAll('.w')].indexOf(w)];
+  };
+  pane.querySelectorAll('.w[data-c*="יהוה"],.w[data-c*="אדני"],.w[data-c*="אלה"],.w[data-c*="אלוה"],.w[data-c$="יי"]').forEach(w => {
+    const word = [...w.children].map(c => (c.querySelector(':scope > .nk-full') || c).textContent).join('');
+    const full = p.content !== 'full' && w.dataset.c.endsWith('אדני') && pointed(w);
+    const to = full ? shemWord(full) && shemWord(word, true) : shemWord(word, corpus === 'siddur'); if (!to) return;
+    box.innerHTML = wordHTML(to.w);
+    const n = box.firstChild;
+    if (w.classList.contains('rm')) n.classList.add('rm');
+    if (!to.end) [...w.children].forEach((c, i) => { if (c.classList.contains('sh') && n.children[i]) n.children[i].classList.add('sh'); });
+    if (to.end) n.append(to.end);
+    shemWas.push([n, w]); w.replaceWith(n);
+  });
+}
+/** Number the lines of a column and count their words, as they will be on paper: laid out at the width of the narrower sheet (A4),
+ *  each line that wraps is kept as it is with a line break, and each line with words from the text gets its number at its start
+ *  and the words so far at its end. */
+const LN_SKIP = '.ch, .sid-h, .pasuk-rashi, .pasuk-tosafot, .tr-block, .rashi-en, .layer-label', LN_SCREEN = '.range-banner, .pdf-page-end, .virt-page-end, .side-tag';
+const LN_JOIN = /^[\[\](״"”“׳'’‘\u0591-\u05BD\u05C7\u200D-\u200F\u2011]+$/;   // signs inside one word: רש״י, שֶׁ״מִּשְׁפָּטֶיךָ (a makaf joins two words)
+function numberLines(pane) {
+  const v = pane.closest('.viewer'), range = document.createRange(), lines = [];
+  pane.classList.add('ln-on', 'ln-fit'); v.classList.add('measuring-pages');
+  pane.classList.toggle('ln-no', sheetSet.lines); pane.classList.toggle('ln-wc', sheetSet.count);
+  const em = parseFloat(getComputedStyle(pane).fontSize);
+  let last = null, fresh = true;   // fresh: a new block or a line break, so this line starts here by itself
+  const add = (node, r, at) => {
+    if (!r || !r.width) return;
+    const mid = (r.top + r.bottom) / 2;
+    if (fresh || last == null || mid > last + em) lines.push({ node, at, fresh, words: 0 });
+    fresh = false; last = mid;
+    if (at != null || !node.classList.contains('w')) return;
+    const gap = node.previousSibling, before = gap && gap.nodeType === 3 && LN_JOIN.test(gap.data) && gap.previousSibling, l = lines[lines.length - 1];
+    l.text = true;
+    if (!(before && before.nodeType === 1 && before.matches('.w'))) l.words++;
+  };
+  (function look(el) {
+    for (const n of el.childNodes) {
+      if (n.nodeType === 3) for (const m of n.data.matchAll(/\S+/g)) { range.setStart(n, m.index); range.setEnd(n, m.index + m[0].length); add(n, range.getClientRects()[0], m.index); }
+      else if (n.nodeType !== 1 || n.matches(LN_SCREEN)) continue;
+      else if (n.nodeName === 'BR' || n.matches(LN_SKIP)) fresh = true;
+      else if (n.matches('.w, .vn, .parasha-gap')) add(n, n.getClientRects()[0]);
+      else { const block = n.nodeName !== 'SPAN'; fresh ||= block; look(n); fresh ||= block; }
+    }
+  })(pane);
+  let no = lines.filter(l => l.text).length, sum = lines.reduce((n, l) => n + l.words, 0);
+  const put = (at, cls, n) => { const s = document.createElement('span'); s.className = cls; s.innerHTML = `<i>${n}</i>`; at.before(s); };
+  for (const l of lines.reverse()) {   // from the end, so the places in a text stay right
+    const at = l.at ? l.node.splitText(l.at) : l.node;
+    if (!l.fresh) { const br = document.createElement('br'); br.className = 'ln-br'; at.before(br); }
+    if (!l.text) continue;
+    if (sheetSet.lines) put(at, 'ln', no--);
+    if (sheetSet.count) { put(at, sum > 9999 ? 'ln wc long' : 'ln wc', sum); sum -= l.words; }
+  }
+  pane.classList.remove('ln-fit'); v.classList.remove('measuring-pages');
+}
+/** Just before printing the page on screen: everything that is only for the paper. */
+function sheetOn(v) {
+  const title = printLabel(), daf = v.classList.contains('vilna-mode'), ids = tikkun && !daf ? ['R', 'L'] : ['R'];
+  if (!title || (daf ? !v.querySelector('.vilna-daf') : !ids.every(id => $('pane-' + id)))) return;
+  if (!daf) {
+    if (sheetSet.shem) { ids.forEach(id => shemOn($('pane-' + id), profiles[id])); verifyOverlays(v); }
+    flowBlocks(v);
+    if ((sheetSet.lines || sheetSet.count) && ids.length === 1) numberLines($('pane-R'));
+  }
+  const words = sheetSet.words ? wordList().filter(x => x.on) : [], only = words.length > 0 && wordsOnly;
+  if (sheetSet.bw) {
+    $('dyn').media = 'screen';   // the colours stay on the screen
+    $('dyn-print').textContent = ids.map(id => sideCSS(id, sheetForm(profiles[id]))).join('') + sideCSS('R', sheetForm(profiles.R), '.vilna-daf ') + BW_INK;
+  }
+  if (words.length) wordPage(words, { R: profiles.R, L: tikkun && profiles.L }, 'Rw', title, stuName(), v);
+  v.classList.toggle('not-printed', only);
+  if (only) return;
+  const head = sheetHead(daf ? '' : title, stuName());
+  if (!daf) v.before(head);
+  else if (sheetSet.name) { v.querySelector('.vilna-daf-header').after(head); document.body.classList.add('sheet-measure'); VilnaGemara.printFit(); document.body.classList.remove('sheet-measure'); }
+}
+/** After printing: the page as it was (v: null when it is drawn again anyway). */
+function sheetOff(v) {
+  $('dyn-print').textContent = ''; $('dyn').media = '';
+  const was = shemWas; shemWas = [];
+  if (!clsOn) clsCols = {};
+  $('text-viewer').classList.remove('not-printed');
+  if (!v) return;
+  was.forEach(([n, w]) => n.replaceWith(w));
+  const nums = v.querySelectorAll('.ln, .ln-br');
+  if (nums.length) { nums.forEach(e => e.remove()); v.querySelectorAll('.ln-on').forEach(e => { e.classList.remove('ln-on', 'ln-no', 'ln-wc'); e.normalize(); }); }
+  flowBlocksOff(v);
+}
+const SHEET_ON = ['name', 'lines', 'count', 'words', 'bw', 'shem'];
+/** The switches, the words of the word list, and in black and white which three vowels (or tropes) get a mark. */
+function sheetSync() {
+  const p = P(), daf = corpus === 'gemara' && showVilna, two = tikkun && !daf;
+  for (const k of SHEET_ON) $('pr-' + k).checked = sheetSet[k];
+  const noLines = daf ? 'Not on the Vilna daf' : two ? 'Not in Tikkun mode' : '', off = { lines: noLines, count: noLines, shem: daf ? 'Not on the Vilna daf' : '' };
+  for (const k in off) { $('pr-' + k).disabled = !!off[k]; $('pr-' + k + '-note').textContent = off[k] || $('pr-' + k + '-note').dataset.t; }
+  $('pr-words-more').hidden = !sheetSet.words;
+  if (sheetSet.words) {
+    const list = wordList(), n = list.filter(x => x.on).length, at = [...$('pr-words-pick').children].indexOf(document.activeElement);
+    $('pr-words-tip').textContent = list.length ? `${n} word${n === 1 ? '' : 's'}. Click a word to put it in or take it out.` : 'No words with niqqud on this page.';
+    $('pr-only').checked = wordsOnly; $('pr-only').disabled = !n;
+    $('pr-words-pick').replaceChildren(...list.map(x => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'bw-chip'; b.setAttribute('aria-pressed', String(x.on));
+      b.innerHTML = `<span class="key-let">${esc(x.w)}</span>`; b.onclick = () => { wordPick.set(x.key, !x.on); sheetSync(); };
+      return b;
+    }));
+    if (at >= 0 && $('pr-words-pick').children[at]) $('pr-words-pick').children[at].focus();
+  }
+  const kind = p.content !== 'full' ? '' : p.nk.on ? 'nk' : p.tp.on ? 'tp' : '', box = $('pr-bw-pick'), tip = $('pr-bw-tip');
+  box.hidden = tip.hidden = !sheetSet.bw;
+  if (!sheetSet.bw) return;
+  const pane = $('pane-R'), here = k => !pane || !pane.querySelector('.w') || pane.querySelector('.tp-' + k);
+  const list = !kind ? [] : kind === 'nk' ? (p.nk.advanced ? NIKUD : NIKUD_BASE).filter(n => p.nk.keys[n.k].on) : TROPES.filter(t => p.tp.keys[t.k].on && (here(t.k) || sheetSet.tp.includes(t.k)));
+  const marks = new Map(kind ? bwMarks(p) : []), fixed = list.length <= BW_LOOK.length, full = marks.size >= BW_LOOK.length;
+  tip.textContent = !kind ? (p.sh.on ? 'The words of the shoresh get a grey block.' : 'No colours are on, so there is nothing to mark.')
+    : fixed ? 'Only these colours are on, so each one gets a mark.' : full ? 'Up to 3 at a time. Turn one off to pick another.' : 'Pick up to 3.';
+  box.replaceChildren(...list.map(n => {
+    const b = document.createElement('button'), s = document.createElement('span'), i = marks.get(n.k);
+    b.type = 'button'; b.className = 'bw-chip'; b.setAttribute('aria-pressed', String(i != null)); b.disabled = fixed || (full && i == null);
+    s.className = 'key-let'; s.textContent = 'ב' + n.m; if (i != null) s.style.cssText = BW_LOOK[i];
+    b.append(s, n.n);
+    b.onclick = () => {
+      const set = sheetSet[kind];
+      if (i != null) set[i] = '';
+      else { const free = set.findIndex((k, j) => ![...marks.values()].includes(j)); set[free] = n.k; }
+      sheetKeep(); $('pr-bw-pick').children[list.indexOf(n)].focus();
+    };
+    return b;
+  }));
+}
+const sheetKeep = () => { stuWrite(PRINT_KEY, sheetSet); sheetSync(); };
+function initSheetSet() {
+  const menu = $('print-menu'), s = stuRead(PRINT_KEY) || {}; if (!menu) return;
+  for (const k of SHEET_ON) {
+    if (typeof s[k] === 'boolean') sheetSet[k] = s[k];
+    $('pr-' + k).onchange = async e => { sheetSet[k] = e.target.checked; if (k === 'words') await wordsReady(); sheetKeep(); };
+  }
+  for (const [k, list] of [['nk', NIKUD], ['tp', TROPES]]) if (Array.isArray(s[k])) sheetSet[k] = BW_LOOK.map((_, i) => list.some(n => n.k === s[k][i]) ? s[k][i] : '');
+  $('pr-only').onchange = e => { wordsOnly = e.target.checked; };
+  menu.ontoggle = async () => { if (menu.open) { await wordsReady(); sheetSync(); } };
+  menu.onkeydown = e => { if (e.key === 'Escape' && menu.open) { menu.open = false; menu.firstElementChild.focus(); } };
+  sheetSync();
 }
 
 /* ───────── Tikkun mode: two sides, and which one the settings change ───────── */
@@ -5626,7 +5937,7 @@ function init() {
     if (btn) btn.onclick = guard(() => openFolder(k));
     if (chg) chg.onclick = guard(() => openFolder(k, true));
   });
-  window.addEventListener('beforeprint', () => { if (clsOn) return; if (_pendingFlush) _pendingFlush(); flowBlocks($('text-viewer')); });
+  window.addEventListener('beforeprint', () => { if (clsOn) return; if (_pendingFlush) _pendingFlush(); sheetOn($('text-viewer')); });
   // Copy: a stacked letter (Niqqud only, Trope marks only, a Niqqud font) is a small grid, which
   // the browser copies as a line of its own; copy the selected text as plain letters instead.
   const stacked = p => p.content === 'full' &&
@@ -5642,7 +5953,7 @@ function init() {
     e.clipboardData.setData('text/plain', text);
     e.preventDefault();
   });
-  // Print title: which sefer / which part, on the paper and as the PDF's file name
+  // Which sefer / which part, as the PDF's file name (on the paper: sheetHead)
   let _docTitle = null;
   window.addEventListener('beforeprint', () => {
     const lab0 = printLabel();
@@ -5656,17 +5967,9 @@ function init() {
     const lab = stuName() ? lab0 + ' — ' + stuName() : lab0;   // the picked student, on paper and in the file name
     _docTitle = document.title;
     document.title = lab + ' — Otiyot+ Press';
-    const v = $('text-viewer');
-    // the Vilna daf prints its own masechta / daf header
-    if (v && !v.classList.contains('vilna-mode') && v.parentNode) {
-      const t = document.createElement('div');
-      t.className = 'print-title';
-      t.textContent = lab;
-      v.parentNode.insertBefore(t, v);
-    }
   });
   window.addEventListener('afterprint', () => {
-    document.querySelectorAll('.print-title').forEach(e => e.remove());
+    document.querySelectorAll('.sheet-head, .word-page').forEach(e => e.remove());
     if (_docTitle != null) { document.title = _docTitle; _docTitle = null; }
     if (clsOn) clsEnd();
   });
@@ -5675,8 +5978,9 @@ function init() {
     if (_restorePreviewAfterPrint) {
       _restorePreviewAfterPrint = false;
       _pendingFlush = null;
+      sheetOff(null);
       render();
-    } else flowBlocksOff($('text-viewer'));
+    } else sheetOff($('text-viewer'));
   });
   // Re-fit Vilna dafim when the window is resized
   let _vilnaResizeTimer = null;
@@ -5850,7 +6154,7 @@ function init() {
   initSiddurPicker();
   // The Siddur and More menus close on a click anywhere else (composedPath: a click may redraw the menu it was in)
   document.addEventListener('click', e => {
-    ['siddur-picker', 'more-menu', 'sheet-menu'].forEach(id => { const d = $(id); if (d && d.open && !e.composedPath().includes(d)) d.open = false; });
+    ['siddur-picker', 'more-menu', 'sheet-menu', 'print-menu'].forEach(id => { const d = $(id); if (d && d.open && !e.composedPath().includes(d)) d.open = false; });
   });
   // Sync checkbox UI to JS defaults
   if ($('opt-vilna')) $('opt-vilna').checked = showVilna;
@@ -5862,7 +6166,7 @@ function init() {
   if ($('opt-rashi-en')) $('opt-rashi-en').checked = showRashiEn;
   if ($('opt-tosafot')) $('opt-tosafot').checked = showTosafot;
   initStudents();   // the student list, and the settings remembered from last time
-  initSheets(); initClassPrint();
+  initSheets(); initClassPrint(); initSheetSet();
   updateTanachToolsVisibility(); updateChapterUI();
   loadControls(); render(); autoReconnect();
 }

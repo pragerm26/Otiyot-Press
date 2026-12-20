@@ -626,6 +626,8 @@ input[type=range]:focus-visible, .switch input:focus-visible + .track {
   padding: 2px 16px 12px; text-align: center;
   font-size: 9.5px; color: var(--muted); letter-spacing: .3px;
 }
+.footer a { font-size: 11.5px; color: #14709b; text-decoration: underline; text-underline-offset: 2px; padding: 6px 4px; }
+.footer a:focus-visible { outline: 2px solid var(--sky); outline-offset: -1px; border-radius: 4px; }
 .setup { display: flex; align-items: center; gap: 6px; }
 .setup .btn { flex: 1; }
 .status {
@@ -1146,7 +1148,32 @@ input[type=range]:focus-visible, .switch input:focus-visible + .track {
 .print-btns { display: flex; gap: 2px; }
 #btn-print-class { width: 38px; padding: 0; }
 #btn-print-class[hidden] { display: none; }
-.print-btns:has(#btn-print-class:not([hidden])) #btn-print { border-radius: 10px 4px 4px 10px; }
+.print-btns #btn-print { border-radius: 10px 4px 4px 10px; }
+.print-btns #print-menu > summary { width: 26px; height: 100%; padding: 0; gap: 0; justify-content: center; border-radius: 4px 10px 10px 4px; }
+.print-btns #print-menu > summary::after { content: none; }
+.print-btns:has(#btn-print-class:not([hidden])) #print-menu > summary { border-radius: 4px; }
+/* The arrow beside Print: what goes on the paper */
+.print-pop { width: min(340px, 92vw); max-height: calc(100vh - 76px); overflow-y: auto; padding: 12px; color: var(--ink); z-index: 60; }
+.print-pop .chk { align-items: flex-start; gap: 9px; padding: 8px; font-size: 13px; }
+.print-pop .chk input { margin-top: 2px; width: 16px; height: 16px; flex-shrink: 0; }
+.print-pop .chk small { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 400; line-height: 1.45; color: #56708a; }
+.print-pop .chk:has(input:disabled) { opacity: .6; cursor: not-allowed; }
+.print-tip { margin: 2px 0 6px; padding: 0 8px; font-size: 11.5px; line-height: 1.45; color: #56708a; }
+.bw-pick { display: flex; flex-wrap: wrap; gap: 5px; padding: 2px 8px 8px; }
+#pr-bw-tip, #pr-words-tip { margin: 0; padding: 0 8px 6px; }
+#pr-words-more[hidden] { display: none; }
+#pr-words-pick { max-height: 176px; overflow-y: auto; }
+.print-pop .chk.sub { font-size: 12.5px; margin-top: 8px; }
+.bw-pick[hidden], #pr-bw-tip[hidden] { display: none; }
+.bw-chip {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 2px 8px 2px 6px;
+  font: 500 12px 'Rubik', sans-serif; color: var(--ink); background: var(--card);
+  border: 1px solid var(--border); border-radius: 10px; cursor: pointer;
+}
+.bw-chip .key-let { font: 15pt/1.5 UserFont_Dyslex_Kriyah, 'Rubik', sans-serif; padding: 0 3px; color: #000; }
+.bw-chip[aria-pressed="true"] { border-color: #136f99; box-shadow: inset 0 0 0 1px #136f99; }
+.bw-chip:disabled { cursor: default; }
+.bw-chip[aria-pressed="false"]:disabled { opacity: .5; }
 .print-btns #btn-print-class { border-radius: 4px 10px 10px 4px; }
 .cls-list { display: flex; flex-direction: column; gap: 4px; max-height: 40vh; overflow-y: auto; }
 .cls-list .chk { padding: 8px 10px; font-size: 13px; border: 1px solid var(--border); border-radius: 10px; flex-shrink: 0; }
@@ -1418,8 +1445,8 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
   .drawer-btn, .top-btn.primary { width: 38px; padding: 0; }
   .top-actions { gap: 6px; }
   #btn-tikkun, #btn-print-class { display: none; }   /* several students: from the Student card */
-  .print-btns #btn-print { border-radius: 10px !important; }
-  .sheet-pop { position: fixed; left: 8px; right: 8px; top: calc(var(--bar-h) + 4px); width: auto; }
+  .print-btns #print-menu > summary { border-radius: 4px 10px 10px 4px !important; }
+  .sheet-pop, .print-pop { position: fixed; left: 8px; right: 8px; top: calc(var(--bar-h) + 4px); width: auto; }
   .tabs { padding: 0 2px; gap: 4px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
   .tab { flex-shrink: 0; min-width: 0; padding: 9px 7px 10px; }
   .tab-he { font-size: 15px; }
@@ -1737,9 +1764,41 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
 .vilna-error-title { font-weight: 600; color: #a30; margin-bottom: 4px; }
 .vilna-error-msg { font-size: 12.5px; color: #555; margin-bottom: 8px; }
 
-/* Print-only title line (added by app.js just before printing) */
-.print-title { display: none; }
+/* The top of a printed sheet (app.js sheetHead, just before printing): title, name and date */
+.print-title, .ln { display: none; }
+.sheet-head { color: #000; break-inside: avoid; break-after: avoid; }
+.sheet-name { display: flex; gap: 18pt; direction: ltr; margin: 0 0 9pt; font: 500 11pt 'Rubik', 'Arial Hebrew', sans-serif; }
+.sheet-name span { display: flex; align-items: flex-end; gap: 6pt; flex: 5; }
+.sheet-name span + span { flex: 3; }
+.sheet-name b { flex: 1; min-height: 17pt; padding: 0 4pt 1pt; font-weight: 600; border-bottom: .75pt solid #000; }
+.vilna-daf .sheet-head { margin: 0 0 4pt; }
+/* never on the screen; laid out only while a daf is fitted to its paper */
+@media screen { body:not(.sheet-measure) .page-wrap .sheet-head { display: none; } }
+/* The word list (app.js wordPage): boxes with three circles to tick. Until it is printed it is laid out off the screen. */
+.word-page .pane { display: grid; grid-template-columns: repeat(var(--cols, 3), 1fr); gap: 9pt; line-height: 1.75; }
+.wp-box { text-align: center; padding: 1pt 6pt 7pt; border: .75pt solid #8a97a5; border-radius: 8pt; break-inside: avoid; font-size: var(--fs); line-height: 1; }
+.wp-word { line-height: 1.75; }
+.wp-box i { display: inline-block; width: 9pt; height: 9pt; margin: 0 4pt; border: .9pt solid #666; border-radius: 50%; }
+@media screen { .page-wrap > .word-page { position: absolute; left: -30000px; top: 0; width: 740px; max-width: none; min-height: 0; padding: 0; } }
 @media print {
+  .word-page:not(.not-printed + .word-page):not(:only-child) { break-before: page; }
+  .viewer.not-printed { display: none !important; }
+}
+/* Line numbers and word counts (app.js numberLines): each line is set at the width of the narrower sheet, A4 less its margins */
+.ln-fit :is(.range-banner, .pdf-page-end, .virt-page-end, .side-tag) { display: none !important; }
+.ln-fit { box-sizing: border-box !important; width: 738px !important; max-width: none !important; padding: 0 !important; }
+.ln-fit.ln-no { padding-right: 34px !important; }
+.ln-fit.ln-wc { padding-left: 34px !important; }
+@media print {
+  .pane.ln-no { padding-right: 34px !important; }
+  .pane.ln-wc { padding-left: 34px !important; }
+  /* a number takes no room, but is part of its line, so it moves to the next page with it */
+  .ln { display: inline-block; width: 0; line-height: 1; user-select: none; }
+  .ln i { display: block; position: relative; left: 33px; width: 24px; text-align: center; font: 500 8pt/1 'Rubik', sans-serif; letter-spacing: 0; word-spacing: 0; color: #444; }
+  /* the words so far: also at the line's start, moved a line's width over, so the counts stand in one column */
+  .ln.wc { position: relative; left: -100%; }
+  .ln.wc i { left: -7px; text-align: right; }
+  .ln.wc.long i { font-size: 6.4pt; }   /* five digits, or the paper's edge cuts them */
   .print-title {
     display: block; direction: ltr; text-align: center;
     font: 600 11pt 'Rubik', 'Arial Hebrew', sans-serif; color: #000;
@@ -1818,6 +1877,7 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
 </style>
 <style id="dyn"></style>
 <style id="dyn-class"></style>
+<style id="dyn-print" media="print"></style>
 </head>
 <body>
 <div class="app">
@@ -2093,7 +2153,7 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
       </div>
 </div>
 
-    <div class="footer">Otiyot+ Press · v1.2</div>
+    <div class="footer">Otiyot+ Press · v1.2 · <a href="https://github.com/pragerm26/Otiyot-Press/blob/main/PRIVACY.md" target="_blank" rel="noopener" title="What the app keeps and what it sends (opens in a new tab)">Privacy</a></div>
   </aside>
   <div class="drawer-scrim" id="drawer-scrim" hidden></div>
 
@@ -2145,6 +2205,26 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
         <button type="button" class="top-btn" id="btn-tikkun" aria-pressed="false" title="Tikkun mode: the text twice, side by side. Right: with niqqud. Left: only the letters, as in a Sefer Torah"><span class="ti" aria-hidden="true">📖</span><span class="tl">Tikkun mode</span></button>
         <div class="print-btns">
           <button type="button" class="top-btn primary" id="btn-print" title="Print the page, or save it as a PDF"><span class="ti" aria-hidden="true">🖨️</span><span class="tl">Print / PDF</span></button>
+          <details class="more" id="print-menu">
+            <summary class="top-btn primary" title="What goes on the paper" aria-label="What goes on the paper"><span aria-hidden="true">▾</span></summary>
+            <div class="more-pop print-pop">
+              <div class="sheet-label">On the paper</div>
+              <p class="print-tip">For printing and PDF, also for a class. The screen stays the same.</p>
+              <label class="chk"><input type="checkbox" id="pr-name"><span>Name and date<small>A line to write on. A student's name is filled in</small></span></label>
+              <label class="chk"><input type="checkbox" id="pr-lines"><span>Line numbers<small id="pr-lines-note" data-t="A small number beside each line: &quot;look at line 7&quot;"></small></span></label>
+              <label class="chk"><input type="checkbox" id="pr-count"><span>Word count<small id="pr-count-note" data-t="At the end of each line: how many words so far. For timed reading"></small></span></label>
+              <label class="chk"><input type="checkbox" id="pr-words"><span>Word list<small>An extra page: the hard words of this text, in boxes</small></span></label>
+              <div id="pr-words-more" hidden>
+                <p class="print-tip" id="pr-words-tip" role="status"></p>
+                <div class="bw-pick" id="pr-words-pick" dir="rtl" role="group" aria-label="Words on the word list"></div>
+                <label class="chk sub"><input type="checkbox" id="pr-only"><span>Print only the word list</span></label>
+              </div>
+              <label class="chk"><input type="checkbox" id="pr-bw"><span>Black and white<small>Marks instead of colours, so a copy still shows them</small></span></label>
+              <p class="print-tip" id="pr-bw-tip" role="status" hidden></p>
+              <div class="bw-pick" id="pr-bw-pick" role="group" aria-label="What gets a mark" hidden></div>
+              <label class="chk"><input type="checkbox" id="pr-shem"><span>Hashem's name as ה׳<small id="pr-shem-note" data-t="For sheets that may be thrown away. אלהים becomes אלקים. Other names (אל, שדי) stay. Ask your rav"></small></span></label>
+            </div>
+          </details>
           <button type="button" class="top-btn primary" id="btn-print-class" title="Print for a class, each student with their own settings" aria-label="Print for a class" hidden>👥</button>
         </div>
       </div>

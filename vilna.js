@@ -1939,7 +1939,7 @@
       '.vilna-daf[data-print-wide]{page:vilna-wide;}}';
     document.head.appendChild(st);
     const dafs = function () { return document.querySelectorAll('.vilna-daf'); };
-    window.addEventListener('beforeprint', function () {
+    const fit = function () {
       Array.prototype.forEach.call(dafs(), function (el) {
         const w = parseFloat(el.style.width) || parseFloat(el.style.getPropertyValue('--vilna-w')) || 0;
         const h = el.scrollHeight || 0;   // layout height: the screen fit is a transform, not counted
@@ -1950,7 +1950,9 @@
         el.style.setProperty('--print-zoom', z.toFixed(4));
         if (wide) el.setAttribute('data-print-wide', ''); else el.removeAttribute('data-print-wide');
       });
-    });
+    };
+    window.addEventListener('beforeprint', fit);
+    global.VilnaGemara.printFit = fit;   // again, after app.js adds a name line to a daf
     window.addEventListener('afterprint', function () {
       Array.prototype.forEach.call(dafs(), function (el) { el.style.removeProperty('--print-zoom'); el.removeAttribute('data-print-wide'); });
     });
