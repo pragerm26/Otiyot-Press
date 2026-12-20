@@ -16,7 +16,7 @@ const NIKUD_BASE = [
 ];
 // Advanced distinctions — only appear in the Advanced dropdown
 const NIKUD_ADV = [
-  { k: 'kamatz_katan', n: 'Kamatz Katan', c: '#1a5276', m: '\u05B8' }, // same mark; split by heuristic
+  { k: 'kamatz_katan', n: 'Kamatz Katan', c: '#1a5276', m: '\u05B8' }, // told apart by katanLetters()
   { k: 'hataf_patach', n: 'Ḥataf Patach', c: '#4caf50', m: '\u05B2' },
   { k: 'hataf_segol',  n: 'Ḥataf Segol',  c: '#8bc34a', m: '\u05B1' },
   { k: 'hataf_kamatz', n: 'Ḥataf Kamatz', c: '#009688', m: '\u05B3' }
@@ -61,9 +61,8 @@ const MARK_KEY = {
   '\u05B9': 'holam', '\u05BA': 'holam', '\u05BB': 'kubutz', '\u05BC': 'dagesh'
 };
 const TROPE_KEY = Object.fromEntries(TROPES.map(t => [t.m, t.k]));
-const LONG = new Set(['tsere', 'kamatz', 'holam']); // kamatz_katan is short, so deliberately excluded
 const FINAL = { 'ך': 'כ', 'ם': 'מ', 'ן': 'נ', 'ף': 'פ', 'ץ': 'צ' };
-/** When true, clusterKeys splits kamatz → kamatz / kamatz_katan via the closed-syllable heuristic. */
+/** When true, clusterKeys gives kamatz katan and the ḥatafim keys of their own. */
 let useAdvancedNikud = false;
 /** When true, clusterSpans adds the layers for a column whose vowels come from a second font
  *  (the Niqqud font): its vowels and dagesh drawn on their own, and a name for the kind of letter. */
@@ -90,76 +89,130 @@ const stripMarks = s => s.replace(/[\u0591-\u05C7]/g, '');
 
 function clusters(word) { return [...word.matchAll(CL_RE)].map(m => ({ b: m[1], marks: [...m[2]] })); }
 
-/**
- * Classic 5 rules for sheva na (mobile), plus one high-frequency Tanakh special case.
- * 1. Beginning of the word.
- * 2. First of two consecutive shevas → nach; second of two consecutive shevas → na.
- * 3. Under the first of two consecutive identical letters (e.g. הִלְּלוּ).
- * 4. After a long vowel (tsere / kamatz gadol / holam) or shuruk.
- * 5. (covered by 2) + the special וַיְ / וַיְ pattern which is extremely common.
- * Final sheva is always nach.
- */
-function shvaKey(cl, i) {
-  const sv = j => cl[j] && cl[j].marks.includes('\u05B0');
-  // Rule 1: beginning of word
-  if (i === 0) return 'shva_na';
-  // Final sheva, or first of two consecutive shevas → nach
-  if (i === cl.length - 1 || sv(i + 1)) return 'shva_nach';
-  // Rule 3: two consecutive identical letters → sheva under the first is na
-  if (cl[i + 1] && cl[i].b === cl[i + 1].b) return 'shva_na';
-  // Rule 2 (second half): previous letter also has sheva → this one is na
-  if (sv(i - 1)) return 'shva_na';
-  const p = cl[i - 1];
-  const pk = p.marks.map(m => MARK_KEY[m]).find(k => k && k !== 'dagesh' && k !== 'kamatz_katan');
-  // Special high-frequency case: וַיְהִי / וַיְדַבֵּר etc. — the yod sheva is na
-  if (p.b === 'ו' && (p.marks.includes('\u05B7') || p.marks.includes('\u05B8')) &&
-      cl[i].b === 'י') return 'shva_na';
-  // Rule 4: after long vowel or shuruk → na
-  const shuruk = !pk && p.b === 'ו' && p.marks.includes('\u05BC');
-  return (LONG.has(pk) || shuruk) ? 'shva_na' : 'shva_nach';
+// ── Kamatz katan and shva na (check with tools/eval-niqqud.js after any change) ──
+/** The word is from Tanach. Its text marks every kamatz katan itself (ׇ), and a meteg before a shva opens the syllable
+ *  (a ga'ya). Elsewhere the word list and the rule find a kamatz katan that isn't marked, and a meteg only shows the stress. */
+let tanachMarks = false;
+/** Words the rule gets wrong (rootcvs/kamatz-katan.json, built by tools/build-kamatz.js): spelling → its kamatz katan letters. */
+let KATAN_WORDS = new Map();
+const SHVA = '\u05B0', KAMATZ = '\u05B8', KATAN = '\u05C7', DAGESH = '\u05BC', METEG = '\u05BD';
+const BGDKFT = 'בגדכפת';
+const hasMark = (c, m) => !!c && c.marks.includes(m);
+/** A letter with no vowel and no shva: a vowel letter, or the silent end of a word. */
+const noVowel = c => !c.marks.some(m => (m >= '\u05B0' && m <= '\u05BC') || m === KATAN);
+const allKamatz = w => w.replace(/\u05C7/g, KAMATZ);
+/** A word's letters, vowels and dagesh in a fixed order; not its first letter's dagesh, which a prefix changes. */
+const pointed = cl => cl.map((c, i) => c.b + c.marks.filter(m => ((m >= '\u05B0' && m <= DAGESH) || m === KATAN || m === '\u05C1' || m === '\u05C2') && (i || c.b === 'ו' || m !== DAGESH))
+  .map(m => m === '\u05BA' ? '\u05B9' : m).sort((a, b) => (allKamatz(a) < allKamatz(b) ? -1 : 1)).join('')).join('');
+const pointedWord = w => pointed(clusters(w));
+function setKatanWords(list) {
+  KATAN_WORDS = new Map(list.map(w => [allKamatz(w), clusters(w).flatMap((c, i) => hasMark(c, KATAN) ? [i] : [])]));
+}
+/** כָּל with any prefixes: always kamatz katan. */
+const isKol = cl => { const n = cl.length; return n > 1 && cl[n - 1].b === 'ל' && cl[n - 2].b === 'כ' && noVowel(cl[n - 1]) && cl.slice(0, -2).every(c => 'ושהבלמד'.includes(c.b) && !noVowel(c)); };
+/** The rule: a kamatz before a ḥataf kamatz (צָהֳרַיִם; not the article's: הָעֳנִי), before a shva that a dagesh kal follows
+ *  (קָרְבָּן), or in a noun or infinitive with an ending: לְשָׁמְרוֹ, גָּדְלָם, זָכְרֵנוּ (not with ר, where it may be בָּרְכֵנוּ). */
+const OWN_ENDING = /^[\u05D0-\u05EA](?:ו\u05B9|\u05B9ו|\u05B8ה\u05BC|\u05B8[םן]|\u05B5(?:נו\u05BC|נ\u05B4י|הו\u05BC|ם)|\u05B6ך\u05B8)$/;
+function katanByRule(cl, i) {
+  const n = cl[i + 1], a = cl[i + 2];
+  if (hasMark(n, '\u05B3')) return !(i === 0 && cl[i].b === 'ה');
+  if (!hasMark(n, SHVA) || !a) return false;
+  return (hasMark(a, DAGESH) && 'בגדכפ'.includes(a.b)) ||   // not ת: שָׁמָרְתָּ
+    (hasMark(a, SHVA) && cl.length > i + 3) ||              // קָדְשְׁךָ
+    (n.b !== 'ר' && cl.length > i + 3 && OWN_ENDING.test(pointed([{ b: 'א', marks: [] }, ...cl.slice(i + 2)]).slice(1).replace(/[\u05C1\u05C2]/g, '')));
+}
+/** Which of a word's letters have a kamatz katan. */
+function katanLetters(cl) {
+  const out = new Set();
+  cl.forEach((c, i) => { if (hasMark(c, KATAN)) out.add(i); });
+  if (isKol(cl) && hasMark(cl[cl.length - 2], KAMATZ)) out.add(cl.length - 2);
+  if (tanachMarks || out.size || !cl.some(c => hasMark(c, KAMATZ))) return out;
+  for (let p = 0; p <= 3 && cl.length - p >= 2; p++) {   // the word, then the word without its prefixes
+    if (p && !'ושהבכלמד'.includes(cl[p - 1].b)) break;
+    const hit = KATAN_WORDS.get(pointed(cl.slice(p)));
+    // a short last syllable (אֱמׇר־נָא) is no guide to a longer word (מַאֲמָר)
+    if (hit && !(p && hit.includes(cl.length - p - 2) && noVowel(cl[cl.length - 1]))) { hit.forEach(i => out.add(i + p)); return out; }
+  }
+  cl.forEach((c, i) => { if (hasMark(c, KAMATZ) && katanByRule(cl, i)) out.add(i); });
+  return out;
 }
 
+// Words whose shva the rules below can't tell, by their vowels (no dagesh)
+const shvaWords = list => new RegExp('(?:' + list.map(w => pointedWord(w).replace(/\u05BC/g, '')).join('|') + ')');
+/** A long vowel that is stressed and closed: לָ֫יְלָה, אָ֫רְצָה. The shva is nach. */
+const SHUT_LONG = shvaWords(['לָיְלָה', 'בָיְתָה', 'מָוְתָה', 'מִצְרָיְמָה', 'אָרְצָה', 'קֵדְמָה', 'הָלְאָה']);
+/** After a prefix's patach, but the מ or י is not a word's own beginning: לַיְלָה, הַמְצָאָה. Nach. */
+const SHUT_PREFIX = shvaWords(['לַיְל', 'בַיְת', 'הַיְתִי', 'הַמְלָכָה', 'הַמְצָא', 'הַמְחָאָ', 'הַמְשָׁכָ', 'הַמְטָרָ', 'הַמְלָטָ']);
+/** A dagesh chazak that dropped out before a shva: וַיִּסְעוּ, מְבַקְשִׁים, כִּסְאוֹ, הַלְוִיִּם. Na. The | stands after the shva. */
+const LOST_DAGESH = new RegExp([...'יתנא'].flatMap(p => [p + 'ִסְ|ע', p + 'ִקְ|ח', p + 'ִשְׂ|א']).concat('בַקְ|ש', 'כִסְ|א', 'מִלְ|מַעְ', 'מִקְ|צֵ', 'מִקְ|צָת', 'הַלְ|וִ')
+  .map(w => w.split('|').map(pointedWord).join('\\|')).join('|'));
+/** The Mishna and the Gemara write a short vowel full as well (טוּמְאָה, שׁוּלְחָן, דִילְמָא: nach). There a full one is long
+ *  only before a soft בגדכפת (טוּבְךָ, מַלְכוּתְךָ), which shows the shva is na, and in these words. */
+const LONG_FULL = /[יתנא]י(?:רא|רש|שנ|גע)[ויה]|[הי]ו(?:רמ|זל|קר|דח)[וה]$|[יתנ]וכלו$|פינחס$|סיסרא$|נינוה$/;
+/** יִֽרְאוּ (they fear), יִֽישְׁנוּ: a ga'ya stands for the missing י of a long ḥirik. */
+const GAYA_HIRIK = /^ו?[יתנא](?:רא|רש|שנ)ו/;
 /**
- * Approximate kamatz-katan detection (closed syllable heuristic).
- * A kamatz is treated as katan when the syllable is closed (next letter has no
- * full vowel of its own). This is the main pedagogical rule; stress is ignored
- * because reliable stress detection needs full trope analysis. When advanced
- * mode is off the distinction is never made.
+ * Shva na or nach, as it is taught (א ב ג ד ה), with the cases where the rule of thumb goes wrong:
+ *   א  the first letter of a word: na.            The last letter, or the two last ones: nach.
+ *   ב  the second of two in a row: na (the first: nach).
+ *   ג  after a long vowel (kamatz gadol, tzere, cholam, shuruk, ḥirik with י): na. Not after the shuruk of
+ *      "and" (וּבְנֵי), a kamatz katan (חָכְמָה), or a long vowel that is stressed and closed (לָ֫יְלָה, תִּשְׁמֹ֫רְנָה).
+ *   ד  a letter with a dagesh: na.                Before a letter with a dagesh kal: nach (קָרְבָּן, שָׁמָרְתִּי).
+ *   ה  the first of two like letters: na.         Under א ה ח ע: nach (יִהְיֶה, יָדַעְנוּ).
+ *   and where a dagesh dropped out: na (וַיְהִי, הַמְדַבֵּר, מְבַקְשִׁים).
  */
-function kamatzKey(cl, i) {
-  if (i >= cl.length - 1) return 'kamatz'; // final kamatz stays gadol in this approximation
-  const next = cl[i + 1];
-  // If the next cluster has a full vowel (not just sheva/dagesh), this syllable is open → gadol.
-  // If next has only sheva / dagesh / nothing, the syllable is closed → katan.
-  const nextFull = next.marks.some(m => {
-    const k = MARK_KEY[m];
-    return k && k !== 'dagesh' && k !== 'shva_na' && k !== 'shva_nach';
-  });
-  return nextFull ? 'kamatz' : 'kamatz_katan';
+function shvaKey(cl, i, katan = katanLetters(cl)) {
+  const NA = 'shva_na', NACH = 'shva_nach', c = cl[i], n = cl[i + 1], end = cl[cl.length - 1];
+  if (i === 0) return NA;
+  // a bare א at the end is silent: וַיַּרְא, שָׁוְא
+  if (i >= cl.length - 1 - (end.b === 'א' && noVowel(end) ? 1 : 0) || hasMark(n, SHVA)) return NACH;
+  if (hasMark(c, DAGESH) || hasMark(cl[i - 1], SHVA)) return NA;
+  if (hasMark(n, DAGESH) && BGDKFT.includes(n.b)) return NACH;
+  if ((FINAL[c.b] || c.b) === (FINAL[n.b] || n.b)) return NA;
+  if ('אהחע'.includes(c.b)) return NACH;
+  // the vowel before it, past a vowel letter: בֵּיתְךָ, יְדִידְךָ, רֹאשְׁךָ
+  let j = i - 1;
+  const helper = j > 0 && 'איוה'.includes(cl[j].b) && noVowel(cl[j]) ? cl[j--].b : '';
+  const v = cl[j], gaya = tanachMarks && hasMark(v, METEG);
+  const shuruk = v.b === 'ו' && hasMark(v, DAGESH) && !v.marks.some(m => m >= '\u05B0' && m <= '\u05BB');
+  if (shuruk && j === 0) return gaya ? NA : NACH;
+  const kamatz = hasMark(v, KAMATZ) && !katan.has(j), tzCh = hasMark(v, '\u05B5') || hasMark(v, '\u05B9') || hasMark(v, '\u05BA');
+  const word = pointed(cl).replace(/\u05BC/g, ''), bare = cl.map(x => FINAL[x.b] || x.b).join('');
+  const full = shuruk || (hasMark(v, '\u05B4') && helper === 'י');
+  if (full && !tanachMarks && !BGDKFT.includes(FINAL[n.b] || n.b) && !LONG_FULL.test(bare)) return NACH;
+  if (full || kamatz || tzCh) {
+    const left = cl.length - 1 - i, own = n.b === 'נ' && left === 2;
+    if (own && tzCh && cl[i + 2].b === 'ה') return NACH;                                         // תִּשְׁמֹרְנָה, לֵכְנָה
+    if (own && kamatz && cl[i + 2].b === 'ו' && hasMark(cl[j - 1], KAMATZ)) return NACH;         // שָׁמָרְנוּ (but נָתְנוּ is na)
+    return SHUT_LONG.test(word) ? NACH : NA;
+  }
+  if (hasMark(v, '\u05B7')) {
+    if (gaya) return n.b === 'נ' && i + 3 === cl.length && cl[i + 2].b === 'ה' ? NACH : NA;       // not תִּשָּׁאַֽרְנָה
+    if (j === 0 && v.b === 'ו' && c.b === 'י') return NA;                                        // וַיְהִי
+    const before = cl.slice(0, j), pre = 'הלבכ'.includes(v.b) && before.every(x => 'ושכ'.includes(x.b) || (x.b === 'מ' && hasMark(x, '\u05B5')));
+    if (pre && (c.b === 'מ' || c.b === 'י') && !SHUT_PREFIX.test(word)) return NA;               // הַמְדַבֵּר, לַמְנַצֵּחַ, הַיְאֹר
+  } else if (gaya && hasMark(v, '\u05B4') && GAYA_HIRIK.test(bare)) return NA;
+  return LOST_DAGESH.test((pointed(cl.slice(0, i + 1)) + '|' + pointed(cl.slice(i + 1))).replace(/\u05BC/g, '')) ? NA : NACH;
 }
 
 function clusterKeys(cl) {
+  const katan = katanLetters(cl);
   cl.forEach((c, i) => {
     let key = null;
     for (const m of c.marks) {
       const k = MARK_KEY[m];
       if (k && k !== 'dagesh') { key = k; break; }
     }
-    if (!key && c.marks.includes('\u05B0')) key = shvaKey(cl, i);
+    if (!key && c.marks.includes(SHVA)) key = shvaKey(cl, i, katan);
     // Shuruk: וּ (vav + dagesh, no other vowel) → kubutz color, not dagesh
-    if (!key && c.marks.includes('\u05BC')) {
-      key = (c.b === 'ו') ? 'kubutz' : 'dagesh';
-    }
+    if (!key && c.marks.includes(DAGESH)) key = (c.b === 'ו') ? 'kubutz' : 'dagesh';
     if (useAdvancedNikud) {
-      // Advanced: split kamatz → kamatz / kamatz_katan
-      if (key === 'kamatz') key = kamatzKey(cl, i);
-      // ḥatafim keep their own keys (already set via MARK_KEY)
+      if (key === 'kamatz' && katan.has(i)) key = 'kamatz_katan';
     } else {
-      // Advanced off: collapse ḥatafim back to their parent vowels
+      // Advanced off: ḥatafim take the colour of their parent vowel, and kamatz katan of kamatz
       if (key === 'hataf_patach') key = 'patach';
       else if (key === 'hataf_segol') key = 'segol';
       else if (key === 'hataf_kamatz') key = 'kamatz';
-      // kamatz_katan is never emitted when advanced is off
     }
     c.key = key;
   });
@@ -907,7 +960,7 @@ function highlightIndexesLoose(cons, t) {
 const _wordCache = new Map();
 const WORD_CACHE_MAX = 80000;
 function wordHTML(word) {
-  const cacheKey = (useAdvancedNikud ? '1' : '0') + (useNkFont ? 'f|' : '|') + word;
+  const cacheKey = (useAdvancedNikud ? '1' : '0') + (tanachMarks ? 't' : '') + (useNkFont ? 'f|' : '|') + word;
   let h = _wordCache.get(cacheKey);
   if (h !== undefined) return h;
   h = wordHTMLRaw(word);
@@ -982,7 +1035,7 @@ function clusterSpans(word) {
 const _textHtmlCache = new Map();
 const TEXT_HTML_CACHE_MAX = 4000;
 function textHTML(t) {
-  const key = (useAdvancedNikud ? '1' : '0') + (useNkFont ? 'f|' : '|') + t;
+  const key = (useAdvancedNikud ? '1' : '0') + (tanachMarks ? 't' : '') + (useNkFont ? 'f|' : '|') + t;
   let hit = _textHtmlCache.get(key);
   if (hit !== undefined) return hit;
   let out = '', last = 0;
@@ -1030,10 +1083,10 @@ const SIDDUR_PLACES = [
   [/^Weekday Shacharit\/.*(\/Korbanot$|B'raita|Morning Prayer|Incense)|^Weekday\/Shacharit\/Preparatory Prayers\/Korbanot/, 'Weekday', 'Shacharis', 'Korbanos'],
   [/^Weekday\/Shacharit\/Preparatory|^Upon Arising|^Preparatory Prayers|^Weekday Shacharit\/(Birchot HaShachar|Petichat|Order of|Hanna)/, 'Weekday', 'Shacharis', 'Getting ready'],
   [/^Weekday[ /]Shacharit\/(Pesukei|Hodu)/, 'Weekday', 'Shacharis', "Pesukei D'Zimra"],
-  [/^Weekday[ /]Shacharit\/(Blessings of the Shema|The Shema)/, 'Weekday', 'Shacharis', 'Krias Shema'],
+  [/^Weekday[ /]Shacharit\/(Blessings of the Shema|The Shema)/, 'Weekday', 'Shacharis', 'Kriyas Shema'],
   [/^Weekday\/Shacharit\/Amidah|^Weekday Shacharit\/(Amida$|Amidah and After\/Amidah)/, 'Weekday', 'Shacharis', 'Shemoneh Esrei'],
   [/^Weekday\/Shacharit\/Post Amidah|^Weekday Shacharit\/(Vidui|Amidah and After)/, 'Weekday', 'Shacharis', 'Tachanun'],
-  [/^Weekday\/Shacharit\/Torah Reading|^Weekday Shacharit\/(Torah Reading and Conclusion\/)?Torah Reading$/, 'Weekday', 'Shacharis', 'Krias HaTorah'],
+  [/^Weekday\/Shacharit\/Torah Reading|^Weekday Shacharit\/(Torah Reading and Conclusion\/)?Torah Reading$/, 'Weekday', 'Shacharis', 'Kriyas HaTorah'],
   [/^Weekday\/Shacharit\/Post Service|^Additional Prayers|^Additions for Shacharit/, 'Weekday', 'Shacharis', 'After davening'],
   [/^Weekday[ /]Shacharit/, 'Weekday', 'Shacharis', 'End of davening'],
   [/^Weekday( Mincha|\/Minchah)\/Amidah?/, 'Weekday', 'Mincha', 'Shemoneh Esrei'],
@@ -1043,7 +1096,7 @@ const SIDDUR_PLACES = [
   [/HaLevana|^Kiddush Levanah|^Blessing of the Moon/, 'Weekday', 'Kiddush Levana', ''],
   [/Shema al Hamita|^Bedtime Shema/, 'Weekday', 'Bedtime Shema', ''],
   [/^The Midnight Rite/, 'Weekday', 'Tikkun Chatzos', ''],
-  [/^Weekday\/Maariv\/(Vehu|Barchu|Blessings)|^Weekday (Maariv|Arvit)\/(Barchu|The Shema)/, 'Weekday', 'Maariv', 'Krias Shema'],
+  [/^Weekday\/Maariv\/(Vehu|Barchu|Blessings)|^Weekday (Maariv|Arvit)\/(Barchu|The Shema)/, 'Weekday', 'Maariv', 'Kriyas Shema'],
   [/^Weekday[ /](Maariv|Arvit)\/Amidah/, 'Weekday', 'Maariv', 'Shemoneh Esrei'],
   [/^Weekday[ /](Maariv|Arvit)|^Counting of the Omer/, 'Weekday', 'Maariv', 'End of davening'],
   [/Monday, Thursday$/, 'Weekday', 'Weekly leining', ''],
@@ -1053,7 +1106,7 @@ const SIDDUR_PLACES = [
   [/^Shabbat\/Shabbat Eve Mincha\/Amidah/, 'Shabbos', 'Erev Shabbos', 'Shemoneh Esrei of Mincha'],
   [/^Shabbat\/(Shabbat Candle Lighting|Song of Songs|Shabbat Eve Mincha)/, 'Shabbos', 'Erev Shabbos', 'Before Shabbos'],
   [/^Shabbat\/Kabbalat Shabbat/, 'Shabbos', 'Friday night', 'Kabbalas Shabbos'],
-  [/^Shabbat\/(Maariv|Shabbat Eve Maariv|Shabbat Arvit)\/(Barchu|Blessings|The Shema|Shema|Veshamru|Half Kaddish|Shabbat Eve)/, 'Shabbos', 'Friday night', 'Krias Shema'],
+  [/^Shabbat\/(Maariv|Shabbat Eve Maariv|Shabbat Arvit)\/(Barchu|Blessings|The Shema|Shema|Veshamru|Half Kaddish|Shabbat Eve)/, 'Shabbos', 'Friday night', 'Kriyas Shema'],
   [/^Shabbat\/(Maariv|Shabbat Eve Maariv|Shabbat Arvit)\/(Amidah|Magen)/, 'Shabbos', 'Friday night', 'Shemoneh Esrei'],
   [/^Shabbat\/(Maariv|Shabbat Eve Maariv|Shabbat Arvit)/, 'Shabbos', 'Friday night', 'End of davening'],
   [/^Shabbat\/Shabbat Evening.*(Zemirot|Songs)/, 'Shabbos', 'Friday night meal', 'Zemiros'],
@@ -1061,16 +1114,16 @@ const SIDDUR_PLACES = [
   [/^Shabbat\/Shacharit\/Preparatory Prayers\/Korbanot/, 'Shabbos', 'Shacharis', 'Korbanos'],
   [/^Shabbat\/Shacharit\/Preparatory/, 'Shabbos', 'Shacharis', 'Getting ready'],
   [/^Shabbat\/(Shacharit|Shabbat Shacharit|Shabbat Morning Services)\/(Pesukei|Psalms)/, 'Shabbos', 'Shacharis', "Pesukei D'Zimra"],
-  [/^Shabbat\/(Shacharit|Shabbat Shacharit|Shabbat Morning Services)\/(Blessings of the|The Shema|Shema)/, 'Shabbos', 'Shacharis', 'Krias Shema'],
+  [/^Shabbat\/(Shacharit|Shabbat Shacharit|Shabbat Morning Services)\/(Blessings of the|The Shema|Shema)/, 'Shabbos', 'Shacharis', 'Kriyas Shema'],
   [/^Shabbat\/(Shacharit|Shabbat Shacharit|Shabbat Morning Services)\/Amidah/, 'Shabbos', 'Shacharis', 'Shemoneh Esrei'],
-  [/^Shabbat\/(Shacharit|Shabbat Shacharit|Shabbat Morning Services)/, 'Shabbos', 'Shacharis', 'Krias HaTorah'],
+  [/^Shabbat\/(Shacharit|Shabbat Shacharit|Shabbat Morning Services)/, 'Shabbos', 'Shacharis', 'Kriyas HaTorah'],
   [/^Shabbat\/(Musaf LeShabbat\/Amidah|Musaf$|Shabbat Mussaf\/Amida)/, 'Shabbos', 'Musaf', 'Shemoneh Esrei'],
   [/^Shabbat\/(Musaf LeShabbat|Shabbat Mussaf)/, 'Shabbos', 'Musaf', 'End of davening'],
   [/^Shabbat\/(Daytime Meal|Shabbat Day Meal)\/Zemirot/, 'Shabbos', 'Shabbos day meal', 'Zemiros'],
   [/^Shabbat\/(Daytime Meal|Shabbat Day Meal)/, 'Shabbos', 'Shabbos day meal', 'Kiddush'],
   [/\/Pirkei Avot$/, 'Shabbos', 'Mincha', 'Pirkei Avos'],
   [/^Shabbat\/(Minchah|Shabbat Mincha)\/Amidah?/, 'Shabbos', 'Mincha', 'Shemoneh Esrei'],
-  [/^Shabbat\/(Minchah|Shabbat Mincha)\/Torah Reading/, 'Shabbos', 'Mincha', 'Krias HaTorah'],
+  [/^Shabbat\/(Minchah|Shabbat Mincha)\/Torah Reading/, 'Shabbos', 'Mincha', 'Kriyas HaTorah'],
   [/^Shabbat\/(Minchah|Shabbat Mincha)\/(Ashrei|Uva|Korbanot|Offerings|Half)/, 'Shabbos', 'Mincha', 'Korbanos & Ashrei'],
   [/^Shabbat\/(Minchah|Shabbat Mincha)/, 'Shabbos', 'Mincha', 'End of davening'],
   [/^Shabbat\/(Havdalah|Motzaei Shabbat|Third Meal\/(Motzaei|Gott))/, 'Shabbos', 'Motzei Shabbos', ''],
@@ -1079,7 +1132,7 @@ const SIDDUR_PLACES = [
   // Yom Tov, special days, fasts
   [/\/Rosh (Chodesh|Hodesh)\/Hallel/, 'Yom Tov & fasts', 'Hallel', ''],
   [/\/Rosh (Chodesh|Hodesh)\/Mus+af/, 'Yom Tov & fasts', 'Rosh Chodesh', 'Musaf'],
-  [/Rosh (Chodesh|Hodesh)/, 'Yom Tov & fasts', 'Rosh Chodesh', 'Krias HaTorah & more'],
+  [/Rosh (Chodesh|Hodesh)/, 'Yom Tov & fasts', 'Rosh Chodesh', 'Kriyas HaTorah & more'],
   [/Prayer for (Dew|Rain)/, 'Yom Tov & fasts', 'Yom Tov davening', 'Tal & Geshem'],
   [/\/Pesach Haggadah/, 'Yom Tov & fasts', 'Pesach', 'Haggadah'],
   [/Song for Passover|Chol Hamoed Pesach|\/Nissan\//, 'Yom Tov & fasts', 'Pesach', 'Nissan & Erev Pesach'],
@@ -1120,20 +1173,20 @@ const SIDDUR_NAME_MAP = {
   'Baraita of Rabbi Yishmael': 'Rabbi Yishmael', "B'raita d'Rabi Yishmael": 'Rabbi Yishmael',
   // Davening
   'Psalms for Shabbat': 'Kapitlach for Shabbos', 'Pesukei Dezimra': "Pesukei D'Zimra", "Pesukei D'Zimrah": "Pesukei D'Zimra", "Barukh She'amar": "Baruch She'amar", 'Ata Hu': 'Atah Hu Hashem',
-  'Shema & Blessings': 'Krias Shema', 'The Shema': 'Krias Shema', 'Amidah': 'Shemoneh Esrei', 'Amida': 'Shemoneh Esrei', 'Barchu': 'Barchu', 'Blessing after Shema': "Emes V'Yatziv",
+  'Shema & Blessings': 'Kriyas Shema', 'The Shema': 'Kriyas Shema', 'Amidah': 'Shemoneh Esrei', 'Amida': 'Shemoneh Esrei', 'Barchu': 'Barchu', 'Blessing after Shema': "Emes V'Yatziv",
   'First Blessing after Shema': "Emes V'Emunah", 'Second Blessing after Shema': 'Hashkiveinu', 'Third Blessing after Shema': "Baruch Hashem L'Olam", "Vay'chulu": 'Vayechulu', "Me'ein Sheva": 'Magen Avos',
   'Magen Avot': 'Shemoneh Esrei & Magen Avos', 'Patriarchs': 'Avos', 'Avot': 'Avos', 'Divine Might': 'Gevuros', 'Gevurot': 'Gevuros', 'Keduasha': 'Kedushah', 'Kedusha': 'Kedushah', 'Kedushat HaShem': 'Kedushah',
-  'Holiness of God': 'Atah Kadosh', "Holines of God's Name": 'Atah Kadosh', 'Sanctity of the Name': 'Atah Kadosh', 'Redemption': "Re'eh V'Onyeinu", 'Rebuilding Jerusalem': "V'LiYerushalayim", 'Temple Service': 'Retzei',
-  'Avodah': 'Retzei', 'Thanksgiving': 'Modim', 'Hodayah': 'Modim', 'Al Hanisim for Chanukkah': 'Al HaNissim for Chanukah', 'Al Hanisim for Purim': 'Al HaNissim for Purim', 'Birkat Kohanim': 'Birkas Kohanim',
+  'Holiness of God': 'Atah Kadosh', "Holines of God's Name": 'Atah Kadosh', 'Sanctity of the Name': 'Atah Kadosh', 'Redemption': "Re'eh V'Onyeinu", 'Rebuilding Jerusalem': "V'LiYerushalayim", 'Temple Service': "R'tzei",
+  'Avodah': "R'tzei", 'Thanksgiving': 'Modim', 'Hodayah': 'Modim', 'Al Hanisim for Chanukkah': 'Al HaNissim for Chanukah', 'Al Hanisim for Purim': 'Al HaNissim for Purim', 'Birkat Kohanim': 'Birkas Kohanim',
   'Peace': 'Sim Shalom', 'Concluding Passage': 'Elokai Netzor', 'Concluding Prayer': 'Elokai Netzor', 'Passages Ending Amidah': 'Elokai Netzor', 'Sanctity of the Day': 'Kedushas HaYom', 'For Shabbat': 'Tikanta Shabbos',
   'For Shabbat Rosh Chodesh': 'Atah Yatzarta', 'Mussaf': 'Musaf',
-  // Tachanun and Krias HaTorah
+  // Tachanun and Kriyas HaTorah
   'Vidui and 13 Middot': 'Vidui', 'Avinu Malkenu': 'Avinu Malkeinu', 'For Monday and Thursday': "V'Hu Rachum (Mon & Thu)", 'For Monday & Thursday': "V'Hu Rachum (Mon & Thu)", 'Nefilat Apayim': 'Nefilas Apayim',
-  'Nefilat Appayim': 'Nefilas Apayim', 'God of Israel': 'Hashem Elokei Yisrael', 'Torah Reading': 'Krias HaTorah', 'Shabbat Torah Reading': 'Atah Hareisa', 'El Erech Appayim': 'Kel Erech Apayim',
+  'Nefilat Appayim': 'Nefilas Apayim', 'God of Israel': 'Hashem Elokei Yisrael', 'Torah Reading': 'Kriyas HaTorah', 'Shabbat Torah Reading': 'Atah Hareisa', 'El Erech Appayim': 'Kel Erech Apayim',
   'Vayehi Binsoa': "Vayehi Binso'a", 'Berich Shmei': 'Brich Shmei', 'Lekha Hashem': "L'Cha Hashem", 'Lecha Hashem': "L'Cha Hashem", 'Shema Yisrael (Gadlu)': 'Shema Yisrael & Gadlu', 'Av Harachamim': 'Av HaRachamim',
   'Vetigaleh Veteraeh': "V'Sigaleh V'Seira'eh", 'Veyazor Veyagen': "V'Ya'azor V'Yagein", 'Birkat Hagomel': 'Birkas HaGomel', 'HaGomel': 'Birkas HaGomel', 'Thanksgiving Blessing': 'Birkas HaGomel',
-  'Raising the Torah': "V'Zos HaTorah", 'Hagbahah': "V'Zos HaTorah", 'Birkat HaTorah': 'Birchos HaTorah (aliyah)', 'Blessings on Torah Reading': 'Birchos HaTorah (aliyah)', 'Haftarah': 'Haftarah brachos',
-  'Haftarah Blessings': 'Haftarah brachos', 'For an Oleh': 'Mi Shebeirach for an oleh', 'Prayer for Oleh': 'Mi Shebeirach for an oleh', 'For Sickness (includes man and woman)': 'Mi Shebeirach for a choleh',
+  'Raising the Torah': "V'Zos HaTorah", 'Hagbahah': "V'Zos HaTorah", 'Birkat HaTorah': 'Birchos HaTorah (aliyah)', 'Blessings on Torah Reading': 'Birchos HaTorah (aliyah)', 'Haftarah': 'Birchos HaHaftarah',
+  'Haftarah Blessings': 'Birchos HaHaftarah', 'For an Oleh': 'Mi Shebeirach for an oleh', 'Prayer for Oleh': 'Mi Shebeirach for an oleh', 'For Sickness (includes man and woman)': 'Mi Shebeirach for a choleh',
   'Prayer for Sick': 'Mi Shebeirach for a choleh', 'Birth of a Son': 'Mi Shebeirach for a baby boy', 'Birth of Daughter': 'Mi Shebeirach for a baby girl', 'Prayer for Mother after Chilbirth': 'Mi Shebeirach after a birth',
   'Zeved HaBat': 'Zeved HaBas (baby girl)', 'Bar Mitzvah': 'Mi Shebeirach for a bar mitzvah', 'Bar Mitzva': 'Baruch Shepetarani', 'Bat Mitzvah': 'Mi Shebeirach for a bas mitzvah', 'Mi Sheberach': 'Mi Shebeirach',
   'BaHaB Blessing': 'Mi Shebeirach for BaHaB', 'Shabbat Chatan': 'Shabbos Chosson', 'Prayer of the State of Israel': 'Tefillah for the State of Israel', 'Prayer for Israeli Soldiers': 'Mi Shebeirach for soldiers',
@@ -1145,11 +1198,11 @@ const SIDDUR_NAME_MAP = {
   'LeDavid': "L'Dovid Hashem Ori", "L'David Hashem": "L'Dovid Hashem Ori", 'Ein Kelohenu': 'Ein Kelokeinu', 'Ein Keloheinu': 'Ein Kelokeinu', 'Kaveh': 'Ein Kelokeinu', 'Six Remembrances': 'Six Zechiros',
   'Six Rememberances': 'Six Zechiros', 'Ten Remembrances': 'Ten Zechiros', 'Ten Commandments': 'Aseres HaDibros', 'Thirteen Principles': '13 Ikkarim (Ani Maamin)', 'Thirteen Principles of Faith': '13 Ikkarim (Ani Maamin)',
   'Chapter of Fear of God': 'Parshas HaYirah', 'Chapter of Repentance': 'Parshas HaTeshuvah', 'Chapter of Manna': 'Parshas HaMan', 'Supplications After Prayers': 'Bakashos after davening', 'Chapter of Song': 'Perek Shirah',
-  'Torah Reading for Fast Day': 'Krias HaTorah on a fast', 'Motzaei Shabbat': 'Chatzi Kaddish', 'Weekday Arvit/Barchu': 'Before Maariv', 'Shabbat Arvit/Barchu': 'Before Maariv', 'Viyehi Noam': 'Vihi Noam', 'Veyiten Lekha': "V'Yiten L'Cha", 'Veyiten Lecha': "V'Yiten L'Cha", 'Sefirat HaOmer': 'Sefiras HaOmer',
-  'Counting of the Omer': 'Sefiras HaOmer', 'Birkat HaLevana': 'Kiddush Levana', 'Kiddush Levanah': 'Kiddush Levana', 'Blessing of the Moon': 'Kiddush Levana', "Keri'at Shema al Hamita": 'Krias Shema al HaMitah',
-  'Bedtime Shema': 'Krias Shema al HaMitah', 'LeShem Yichud': "L'Shem Yichud", 'Tzidkatkhah Tzedek': "Tzidkas'cha Tzedek", "Mizmor Shir L'Yom HaShabbat": 'Shir Shel Yom: Shabbos', 'Shir HaKavod': 'Anim Zemiros (Shir HaKavod)',
+  'Torah Reading for Fast Day': 'Kriyas HaTorah on a fast', 'Motzaei Shabbat': 'Chatzi Kaddish', 'Weekday Arvit/Barchu': 'Before Maariv', 'Shabbat Arvit/Barchu': 'Before Maariv', 'Viyehi Noam': 'Vihi Noam', 'Veyiten Lekha': "V'Yiten L'Cha", 'Veyiten Lecha': "V'Yiten L'Cha", 'Sefirat HaOmer': 'Sefiras HaOmer',
+  'Counting of the Omer': 'Sefiras HaOmer', 'Birkat HaLevana': 'Kiddush Levana', 'Kiddush Levanah': 'Kiddush Levana', 'Blessing of the Moon': 'Kiddush Levana', "Keri'at Shema al Hamita": 'Kriyas Shema al HaMitah',
+  'Bedtime Shema': 'Kriyas Shema al HaMitah', 'LeShem Yichud': "L'Shem Yichud", 'Tzidkatkhah Tzedek': "Tzidkas'cha Tzedek", "Mizmor Shir L'Yom HaShabbat": 'Shir Shel Yom: Shabbos', 'Shir HaKavod': 'Anim Zemiros (Shir HaKavod)',
   // Shabbos
-  'Shabbat Candle Lighting': 'Lighting candles', 'Song of Songs': 'Shir HaShirim', 'Mincha': 'Before Mincha', 'Kabbalat Shabbat': 'Kabbalas Shabbos', 'Lekha Dodi': 'Lecha Dodi', 'Shabbat Eve Maariv': 'Kegavna',
+  'Shabbat Candle Lighting': 'Hadlakas Neiros', 'Song of Songs': 'Shir HaShirim', 'Mincha': 'Before Mincha', 'Kabbalat Shabbat': 'Kabbalas Shabbos', 'Lekha Dodi': 'Lecha Dodi', 'Shabbat Eve Maariv': 'Kegavna',
   'Blessing the Children': 'Bentching the children', 'Blessing of Children': 'Bentching the children', 'Shalom Alekhem': 'Shalom Aleichem', 'Eshet Chayil': 'Eishes Chayil', 'Eishet Chayil': 'Eishes Chayil', 'Eshet Hayil': 'Eishes Chayil',
   'Atkinu Seudata': 'Askinu Seudasa', 'Atkenu Seudata': 'Askinu Seudasa', 'Atkinu': 'Askinu Seudasa', 'Shabbat Eve Kiddush': 'Kiddush', 'Shabbat Day Kiddush': 'Kiddush', 'Kiddusha Rabba': 'Kiddush', 'Zemirot': 'Zemiros',
   'Songs for Shabbat': 'Zemiros', 'First Meal': 'First seudah', 'Second Meal': 'Second seudah', 'Third Meal': 'Seudah Shelishis', 'Fourth Meal': 'Melaveh Malkah', 'Daytime Meal': 'Before Kiddush', 'Seder Tikunei Shabbat': 'Tikunei Shabbos',
@@ -1162,9 +1215,9 @@ const SIDDUR_NAME_MAP = {
   'Letter of Rav Shimshon of Ostropol': "Letter of R' Shimshon of Ostropol", 'Torah Reading for Chol Hamoed Pesach': 'Leining for Chol HaMoed Pesach', 'Song for Passover': 'Mizmor for Pesach', 'Blessing of the Trees': 'Birkas HaIlanos',
   'Kadesh': 'Kadeish', 'Urchatz': "U'Rchatz", 'Rochtzoh': 'Rachtzah', 'Motzi, Matzah': 'Motzi Matzah', 'Shavuot': 'Akdamus', 'Song for Shavuot': 'Mizmor for Shavuos', 'Song for Sukkot': 'Mizmor for Sukkos',
   'Song for Shemini Atzeret': 'Mizmor for Shemini Atzeres', 'Entering the Sukkah': 'Going into the sukkah', 'Prayer Upon Entering Sukkah': 'Going into the sukkah', 'Leaving the Sukkah': 'Leaving the sukkah', 'Blessing on Lulav': 'Lulav',
-  'Shaking Lulav': 'Lulav', 'Torah Reading for Chol Hamoed Sukkot': 'Leining for Chol HaMoed Sukkos', 'Order of Hoshanot': 'Order of Hoshanos', 'First Day of Sukkot': 'Hoshanos: day 1', 'Second Day of Sukkot': 'Hoshanos: day 2',
-  'Third Day of Sukkot': 'Hoshanos: day 3', 'Fourth Day of Sukkot': 'Hoshanos: day 4', 'Fifth Day of Sukkot': 'Hoshanos: day 5', 'Sixth Day of Sukkot': 'Hoshanos: day 6', "Hosha'ana Rabba": 'Hoshana Rabbah', 'Hoshana Rabba': 'Hoshana Rabbah',
-  'First Day & Chol HaMoed': 'Hoshanos: day 1 & Chol HaMoed', 'Sabbath': 'Hoshanos: Shabbos', 'For Shabbat Chol Hamoed': 'Hoshanos: Shabbos', 'Hakafot': 'Hakafos', 'Evening Torah Reading': 'Leining at night', 'Blessings on Chanukah Candles': 'Lighting the menorah',
+  'Shaking Lulav': 'Lulav', 'Torah Reading for Chol Hamoed Sukkot': 'Leining for Chol HaMoed Sukkos', 'Order of Hoshanot': 'Order of Hoshanos', 'First Day of Sukkot': 'Hoshanos: first day', 'Second Day of Sukkot': 'Hoshanos: second day',
+  'Third Day of Sukkot': 'Hoshanos: third day', 'Fourth Day of Sukkot': 'Hoshanos: fourth day', 'Fifth Day of Sukkot': 'Hoshanos: fifth day', 'Sixth Day of Sukkot': 'Hoshanos: sixth day', "Hosha'ana Rabba": 'Hoshana Rabbah', 'Hoshana Rabba': 'Hoshana Rabbah',
+  'First Day & Chol HaMoed': 'Hoshanos: first day & Chol HaMoed', 'Sabbath': 'Hoshanos: Shabbos', 'For Shabbat Chol Hamoed': 'Hoshanos: Shabbos', 'Hakafot': 'Hakafos', 'Evening Torah Reading': 'Leining at night', 'Blessings on Chanukah Candles': 'Lighting the menorah',
   'Menorah Lighting': 'Lighting the menorah', 'Chanukah/Torah Reading': 'Leining for Chanukah', 'Hanukkah/Shacharit': 'Leining for Chanukah', 'Purim/Torah Reading': 'Leining for Purim', 'Shabbat Mussaf/Amida': 'Before Musaf', 'Hanerot Hallalu': 'HaNeiros Halalu', 'Song for Shabbat Chanuka': 'Zemer for Shabbos Chanukah', 'Megillah Reading': 'Megillas Esther', 'Order of Purim Day': 'Order of Purim day', 'Purim Day': 'Leining for Purim',
   'Shabbat Zachor': 'Shabbos Zachor', 'Parashat Sekalim': 'Parshas Shekalim', 'Parashat Zachor': 'Parshas Zachor', 'Parashat Parah': 'Parshas Parah', 'Parashat HaChodesh': 'Parshas HaChodesh', 'Musaf for Hachodesh': 'Musaf for HaChodesh',
   'Shabbat HaGadol': 'Shabbos HaGadol', 'Haggadah for Shabbat Hagadol': 'Haggadah for Shabbos HaGadol', 'Fast of Gedalia': 'Tzom Gedaliah', 'Fast of Gedalya': 'Tzom Gedaliah', 'Ten of Tevet': "Asarah B'Teves", 'Tenth of Tevet': "Asarah B'Teves",
@@ -1181,9 +1234,9 @@ const SIDDUR_NAME_MAP = {
   'Separating Challah': 'Hafrashas Challah', 'Separating Hallah': 'Hafrashas Challah', 'Separating Terumot & Maasrot': 'Terumos & Maasros', 'Separating Tithes': 'Terumos & Maasros', 'Building a Fence': 'Maakeh (fence on a roof)',
   'Tefillat HaDerech': 'Tefillas HaDerech', "Traveler's Prayer": 'Tefillas HaDerech', "Air Traveler's Prayer": 'Tefillas HaDerech for flying', 'Marriage Blessings': 'Chuppah', 'Marriage': 'Chuppah', 'Sheva Berachot': 'Sheva Brachos',
   'Circumcision': 'Bris Milah', 'Brit Mila': 'Bris Milah', 'Geula LeBrit Milah': 'Yom LaYabashah', 'Redeeming Firstborn': 'Pidyon HaBen', 'Redeeming the First Born': 'Pidyon HaBen', 'Half Kaddish': 'Chatzi Kaddish',
-  "Mourner's Kaddish": 'Kaddish Yasom', 'Kaddish DeRabbanan': "Kaddish D'Rabbanan", 'Kaddish Derabbanan': "Kaddish D'Rabbanan", "Kaddish d'Rabbanan": "Kaddish D'Rabbanan", 'Kaddish achar HaKevura': 'Kaddish after a levayah',
+  "Mourner's Kaddish": "Mourner's Kaddish", 'Kaddish DeRabbanan': "Kaddish D'Rabbanan", 'Kaddish Derabbanan': "Kaddish D'Rabbanan", "Kaddish d'Rabbanan": "Kaddish D'Rabbanan", 'Kaddish achar HaKevura': 'Kaddish after a levayah',
   'Kaddish achar Hashlamat Meschet': 'Kaddish after a siyum', 'Asher Yatzar Etchem Badin': 'Asher Yatzar Eschem (cemetery)', 'Havinenu': 'Havineinu', 'Prayer for Taking Medicine': 'Before taking medicine', 'Priestly Blessing': 'Birkas Kohanim',
-  'Formula Against Evil Eye': 'For ayin hara', 'Letter of Ramban': 'Iggeres HaRamban', 'Prayer of the Shelah': 'Tefillas HaShelah', 'Parashat Haman Reading for Tuesday Beshalach': 'Parshas HaMan', 'Prayer for Livelihood': 'Tefillah for parnassah',
+  'Formula Against Evil Eye': 'Against ayin hara', 'Letter of Ramban': 'Iggeres HaRamban', 'Prayer of the Shelah': 'Tefillas HaShelah', 'Parashat Haman Reading for Tuesday Beshalach': 'Parshas HaMan', 'Prayer for Livelihood': 'Tefillah for parnassah',
   'Awesome Prayer of Rabbeinu Tam': 'Tefillah of Rabbeinu Tam',
 };
 /** path in the file → its name; a key that means different things in different places is listed with its parent ("Chanukah/Torah Reading"). */
@@ -1199,9 +1252,9 @@ const SIDDUR_MARKS = {
     [/^הודו לה קראו/, 'Hodu'], [/^מזמור שיר חנכת/, 'Mizmor Shir Chanukas HaBayis'], [/^למנצח מזמור לדוד השמים/, 'Lamnatzeach (19)'], [/^רננו צדיקים/, 'Ranenu Tzaddikim (33)'], [/^לדוד בשנותו/, "L'Dovid B'Shanoso (34)"],
     [/^תפלה למשה/, "Tefillah L'Moshe (90)"], [/^ישב בסתר/, "Yosheiv B'Seser (91)"], [/^מזמור שירו לה/, 'Mizmor Shiru (98)'], [/^הללויה הללו את שם ה/, 'Hallelukah (135)'], [/^הודו לה כי טוב/, 'Hodu (136)'],
     [/^האדרת והאמונה/, "HaAderes V'HaEmunah"], [/^ברוך שאמר/, "Baruch She'amar"], [/^מזמור לתודה/, "Mizmor L'Sodah"], [/^מזמור שיר ליום השבת/, 'Mizmor Shir (92)'], [/^ה מלך גאות/, 'Hashem Malach (93)'],
-    [/^יהי כבוד/, 'Yehi Chevod'], [/^(אשרי יושבי|תהלה לדוד)/, 'Ashrei'], [/^הללויה הללי נפשי/, 'Hallelukah (146)'], [/^הללויה כי טוב/, 'Hallelukah (147)'], [/^הללויה הללו את ה מן/, 'Hallelukah (148)'],
-    [/^הללויה שירו/, 'Hallelukah (149)'], [/^הללויה הללו אל/, 'Hallelukah (150)'], [/^ברוך ה לעולם אמן/, "Baruch Hashem L'Olam"], [/^ויברך דוי?ד/, 'Vayevarech David'], [/^(ויושע ה|אז ישיר)/, 'Az Yashir'],
-    [/^נשמת/, 'Nishmas'], [/^שוכן עד/, 'Shochen Ad'], [/^ישתבח/, 'Yishtabach'], [/^(שיר המעלות )?ממעמקים/, 'Shir HaMaalos Mimaamakim'], [/^ברכו את ה/, 'Barchu', 'Krias Shema'],
+    [/^יהי כבוד/, 'Yehi Chevod'], [/^(אשרי יושבי|תהלה לדוד)/, 'Ashrei'], [/^הללויה הללי נפשי/, 'First Hallelukah'], [/^הללויה כי טוב/, 'Second Hallelukah'], [/^הללויה הללו את ה מן/, 'Third Hallelukah'],
+    [/^הללויה שירו/, 'Fourth Hallelukah'], [/^הללויה הללו אל/, 'Fifth Hallelukah'], [/^ברוך ה לעולם אמן/, "Baruch Hashem L'Olam"], [/^ויברך דוי?ד/, 'Vayevarech David'], [/^(ויושע ה|אז ישיר)/, 'Az Yashir'],
+    [/^נשמת/, 'Nishmas'], [/^שוכן עד/, 'Shochen Ad'], [/^ישתבח/, 'Yishtabach'], [/^(שיר המעלות )?ממעמקים/, 'Shir HaMaalos Mimaamakim'], [/^ברכו את ה/, 'Barchu', 'Kriyas Shema'],
   ],
   shema: [
     [/^והוא רחום/, "V'Hu Rachum"], [/^ברכו את ה/, 'Barchu'], [/^ברוך אתה ה אלהינו מלך העולם יוצר/, 'Yotzer Or'], [/^הכל יודוך/, 'HaKol Yoducha'], [/^אל אדון/, 'Kel Adon'],
@@ -1213,7 +1266,7 @@ const SIDDUR_MARKS = {
     [/^אתה חונן/, 'Atah Chonen'], [/^השיבנו אבינו/, 'Hashiveinu'], [/^סלח לנו אבינו/, 'Selach Lanu'], [/^ראה (נא )?בענינו/, "Re'eh V'Onyeinu"], [/^רפאנו/, 'Refaeinu'], [/^(ברך עלינו|ברכנו ה)/, 'Barech Aleinu'],
     [/^תקע בשופר/, "Teka B'Shofar"], [/^השיבה שופטינו/, 'Hashivah Shofteinu'], [/^(ו?למלשינים|ו?למינים)/, "V'LaMalshinim"], [/^על הצדיקים/, 'Al HaTzaddikim'], [/^(ו?לירושלים עירך|תשכון בתוך)/, "V'LiYerushalayim"],
     [/^את צמח דוד/, 'Es Tzemach Dovid'], [/^(אב הרחמן )?שמע קולנו/, 'Shema Koleinu'], [/^אתה קדשת/, 'Atah Kidashta'], [/^ישמח משה/, 'Yismach Moshe'], [/^ת?כנת שבת/, 'Tikanta Shabbos'], [/^אתה יצרת/, 'Atah Yatzarta'],
-    [/^ראשי חדשים/, 'Roshei Chadashim'], [/^אתה אחד ושמך/, 'Atah Echad'], [/^אתה בחרתנו/, 'Atah Bechartanu'], [/^רצה ה/, 'Retzei'], [/^מודים אנחנו לך/, 'Modim'], [/^אלהינו ואלהי אבותינו ברכנו בברכה/, 'Birkas Kohanim'],
+    [/^ראשי חדשים/, 'Roshei Chadashim'], [/^אתה אחד ושמך/, 'Atah Echad'], [/^אתה בחרתנו/, 'Atah Bechartanu'], [/^רצה ה/, "R'tzei"], [/^מודים אנחנו לך/, 'Modim'], [/^אלהינו ואלהי אבותינו ברכנו בברכה/, 'Birkas Kohanim'],
     [/^שים שלום/, 'Sim Shalom'], [/^שלום רב/, 'Shalom Rav'], [/^(יהיו לרצון|אלהי נצו?ר)/, 'Elokai Netzor'], [/^אבינו מלכנו חטאנו/, 'Avinu Malkeinu'], [/^(ויכלו השמים|יום הששי ויכלו)/, 'Vayechulu', 'End of davening', 'Elokai Netzor'],
     [/^צדקתך צדק/, "Tzidkas'cha Tzedek", 'End of davening'], [/^(קוה אל ה|אין כאלהינו)/, 'Ein Kelokeinu', 'End of davening'], [/^עלינו לשבח/, 'Aleinu', 'End of davening'], [/^אנעים זמירות/, 'Anim Zemiros (Shir HaKavod)', 'End of davening'],
     [/^(אשירה ואזמרה|אז ביום השביעי)/, 'Shir HaYichud', 'End of davening'], [/^אדון עולם/, 'Adon Olam', 'End of davening'],
@@ -1244,7 +1297,7 @@ const SIDDUR_MARKS = {
   ],
   bentching: [
     [/^על נהרות/, 'Al Naharos Bavel'], [/^שיר המעלות בשוב/, 'Shir HaMaalos'], [/^(רבותי|הב לן)/, 'Zimun'], [/^ברוך אתה ה אלהינו מלך העולם (הזן|האל הזן)/, 'HaZan Es HaKol'], [/^נודה לך/, 'Nodeh Lecha'], [/^ו?על הנסים/, 'Al HaNissim'],
-    [/^ו?על הכל/, "V'Al HaKol"], [/^רחם/, 'Racheim'], [/^רצה והחליצנו/, "Retzei V'Hachalitzeinu"], [/^אלהינו ואלהי אבותינו יעלה/, "Ya'aleh V'Yavo"], [/^(ובנה|ותבנה) ירושלים/, "U'Vnei Yerushalayim"],
+    [/^ו?על הכל/, "V'Al HaKol"], [/^רחם/, 'Rachem'], [/^רצה והחליצנו/, "R'tzei V'Hachalitzeinu"], [/^אלהינו ואלהי אבותינו יעלה/, "Ya'aleh V'Yavo"], [/^(ובנה|ותבנה) ירושלים/, "U'Vnei Yerushalayim"],
     [/^ברוך אתה ה אלהינו מלך העולם (לעד )?האל אבינו/, "HaTov V'HaMeitiv"], [/^הרחמן/, 'HaRachaman'],
   ],
   maggid: [
@@ -1262,8 +1315,8 @@ const SIDDUR_MARKS = {
   perek: ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שש?י'].map((x, i) => [new RegExp('^פרק ' + x + '$'), 'Pirkei Avos: perek ' + (i + 1)]),
   parsha: [[/^פרשת /, 'Leining']],
 };
-const PARSHIYOS = ("Bereishis,Noach,Lech Lecha,Vayeira,Chayei Sarah,Toldos,Vayeitzei,Vayishlach,Vayeishev,Mikeitz,Vayigash,Vayechi,Shemos,Va'eira,Bo,Beshalach,Yisro,Mishpatim,Terumah,Tetzaveh,Ki Sisa,Vayakhel,Pekudei,"
-  + "Vayikra,Tzav,Shemini,Tazria,Metzora,Acharei Mos,Kedoshim,Emor,Behar,Bechukosai,Bamidbar,Naso,Beha'aloscha,Shelach,Korach,Chukas,Balak,Pinchas,Matos,Masei,Devarim,Va'eschanan,Eikev,Re'eh,Shoftim,Ki Seitzei,Ki Savo,Nitzavim,Vayeilech,Haazinu,V'Zos HaBerachah").split(',');
+const PARSHIYOS = ("Bereishis,Noach,Lech Lecha,Vayeira,Chayei Sarah,Toldos,Vayeitzei,Vayishlach,Vayeishev,Mikeitz,Vayigash,Vayechi,Shemos,Va'eira,Bo,Beshalach,Yisro,Mishpatim,Terumah,Tetzaveh,Ki Sissa,Vayakhel,Pekudei,"
+  + "Vayikra,Tzav,Shemini,Tazria,Metzora,Acharei Mos,Kedoshim,Emor,Behar,Bechukosai,Bamidbar,Naso,Beha'aloscha,Shlach,Korach,Chukas,Balak,Pinchas,Matos,Masei,Devarim,Va'eschanan,Eikev,Re'eh,Shoftim,Ki Seitzei,Ki Savo,Nitzavim,Vayeilech,Ha'azinu,V'Zos HaBerachah").split(',');
 /** The aliyos of the 54 parshiyos: parshiyos split by |, aliyos by a space ("2:4-19" = 2:4 to 2:19). From Sefaria's
  *  index, checked against texts/01_Tanakh: every pasuk of the Chumash is in exactly one aliyah. */
 const ALIYOS = {
@@ -1273,7 +1326,7 @@ const ALIYOS = {
   Numbers: '1:1-19 1:20-54 2:1-34 3:1-13 3:14-39 3:40-51 4:1-20|4:21-37 4:38-49 5:1-10 5:11-6:27 7:1-41 7:42-71 7:72-89|8:1-14 8:15-26 9:1-14 9:15-10:10 10:11-34 10:35-11:29 11:30-12:16|13:1-20 13:21-14:7 14:8-25 14:26-15:7 15:8-16 15:17-26 15:27-41|16:1-13 16:14-19 16:20-17:8 17:9-15 17:16-24 17:25-18:20 18:21-32|19:1-17 19:18-20:6 20:7-13 20:14-21 20:22-21:9 21:10-20 21:21-22:1|22:2-12 22:13-20 22:21-38 22:39-23:12 23:13-26 23:27-24:13 24:14-25:9|25:10-26:4 26:5-51 26:52-27:5 27:6-23 28:1-15 28:16-29:11 29:12-30:1|30:2-17 31:1-12 31:13-24 31:25-41 31:42-54 32:1-19 32:20-42|33:1-10 33:11-49 33:50-34:15 34:16-29 35:1-8 35:9-34 36:1-13',
   Deuteronomy: '1:1-10 1:11-21 1:22-38 1:39-2:1 2:2-30 2:31-3:14 3:15-22|3:23-4:4 4:5-40 4:41-49 5:1-18 5:19-6:3 6:4-25 7:1-11|7:12-8:10 8:11-9:3 9:4-29 10:1-11 10:12-11:9 11:10-21 11:22-25|11:26-12:10 12:11-28 12:29-13:19 14:1-21 14:22-29 15:1-18 15:19-16:17|16:18-17:13 17:14-20 18:1-5 18:6-13 18:14-19:13 19:14-20:9 20:10-21:9|21:10-21 21:22-22:7 22:8-23:7 23:8-24 23:25-24:4 24:5-13 24:14-25:19|26:1-11 26:12-15 26:16-19 27:1-10 27:11-28:6 28:7-69 29:1-8|29:9-11 29:12-14 29:15-28 30:1-6 30:7-10 30:11-14 30:15-20|31:1-3 31:4-6 31:7-9 31:10-13 31:14-19 31:20-24 31:25-30|32:1-6 32:7-12 32:13-18 32:19-28 32:29-39 32:40-43 32:44-52|33:1-7 33:8-12 33:13-17 33:18-21 33:22-26 33:27-29 34:1-12',
 };
-const ALIYAH_NAMES = ['Rishon', 'Sheni', 'Shlishi', "Revi'i", 'Chamishi', 'Shishi', "Shevi'i"];
+const ALIYAH_NAMES = ['Kohen', 'Levi', 'Shelishi', "Revi'i", 'Chamishi', 'Shishi', "Shevi'i"];
 /** [{ name, book, al: [['1:1', '2:3'], … 7] }], in the order of PARSHIYOS. */
 const PARSHA_LIST = Object.entries(ALIYOS).flatMap(([book, s]) => s.split('|').map(p => ({ book, al: p.split(' ').map(r => {
   const [from, to] = r.split('-');
@@ -1291,7 +1344,7 @@ function siddurMarksFor([, day, svc, part], path) {
   if (svc === 'Rosh Chodesh' || svc === 'Yom Tov davening') return /^(Shemoneh Esrei|Musaf)$/.test(part) ? M.amidah : svc === 'Rosh Chodesh' ? M.general : [];
   if (!/^(Weekday|Shabbos)$/.test(day) || /^(Bedtime Shema|Kiddush Levana|Tikkun Chatzos|Mishnayos)$/.test(svc) || part === 'After davening') return [];
   if (/^Shemoneh Esrei/.test(part)) return M.amidah;
-  if (part === 'Krias Shema') return svc === 'Friday night' ? M.shema.concat(M.general) : M.shema;
+  if (part === 'Kriyas Shema') return svc === 'Friday night' ? M.shema.concat(M.general) : M.shema;
   if (part === "Pesukei D'Zimra") return M.zimra;
   if (part === 'Korbanos' || part === 'Getting ready') return M.morning;
   return /meal|Seudah|Motzei/.test(svc) ? M.zemiros.concat(M.general) : M.general;
@@ -1433,7 +1486,7 @@ function toSiddurChapters(root) {
   };
   return pieces.map(c => [c, rank(c)]).sort((a, b) => a[1] - b[1]).map(x => x[0]);
 }
-/** "Shabbos Mincha · Krias HaTorah" */
+/** "Shabbos Mincha · Kriyas HaTorah" */
 const siddurPlace = (c, withPart = true) => (/^(Shacharis|Mincha|Maariv|Musaf)$/.test(c.svc) ? c.day + ' ' + c.svc : c.svc) + (withPart && c.part ? ' · ' + c.part : '');
 
 /** English spelled any way (Birkat / Birchos, Shabbat / Shabbos, Alenu / Aleinu) → one spelling, to search by. `whole`: the last word is complete. */
@@ -1445,10 +1498,12 @@ const foldEnglish = (s, whole = true) => {
 /** Other names a teacher may type for a tefillah, a part or a piece, in English or Hebrew letters. */
 const SIDDUR_ALSO = {
   'Shacharis': 'morning שחרית', 'Mincha': 'afternoon מנחה', 'Maariv': 'arvit evening מעריב ערבית', 'Musaf': 'מוסף', 'Bedtime Shema': 'hamapil קריאת שמע על המיטה', 'Kiddush Levana': 'moon קידוש לבנה', 'Weekly leining': 'parsha parshah פרשה פרשת השבוע',
-  'Korbanos': 'sacrifices קרבנות', "Pesukei D'Zimra": 'psukei dzimra verses of praise פסוקי דזמרה', 'Krias Shema': 'shma kriat shema קריאת שמע', 'Shemoneh Esrei': 'amidah amida shmoneh esrei שמונה עשרה שמנה עשרה עמידה', 'Tachanun': 'תחנון', 'Krias HaTorah': 'leining layning torah reading קריאת התורה',
+  'Korbanos': 'sacrifices קרבנות', "Pesukei D'Zimra": 'psukei dzimra verses of praise פסוקי דזמרה', 'Kriyas Shema': 'shma kriat shema קריאת שמע', 'Shemoneh Esrei': 'amidah amida shmoneh esrei שמונה עשרה שמנה עשרה עמידה', 'Tachanun': 'תחנון', 'Kriyas HaTorah': 'leining layning torah reading קריאת התורה',
   'Erev Shabbos': 'candles ערב שבת', 'Friday night': 'kabbalas shabbos ליל שבת', 'Kabbalas Shabbos': 'קבלת שבת', 'Kiddush': 'קידוש', 'Zemiros': 'songs זמירות', 'Pirkei Avos': 'ethics of the fathers פרקי אבות', 'Seudah Shelishis': 'shalosh seudos סעודה שלישית', 'Motzei Shabbos': 'havdalah מוצאי שבת', 'Havdalah': 'הבדלה',
   'Hallel': 'halel הלל', 'Rosh Chodesh': 'ראש חודש', 'Yom Tov davening': 'יום טוב שלש רגלים', 'Pesach': 'passover פסח', 'Haggadah': 'seder הגדה של פסח', 'Shavuos': 'שבועות', 'Sukkos': 'סוכות', 'Hoshanos': 'הושענות', 'Simchas Torah': 'שמחת תורה', 'Chanukah': 'hanukkah חנוכה', 'Purim': 'פורים', 'Lag BaOmer': 'לג בעומר', 'Fast days': 'selichos taanis תענית סליחות',
-  'Birkas HaMazon': 'bentching benching grace after meals ברכת המזון', 'Kaddish': 'קדיש', 'Chatzi Kaddish': 'half חצי קדיש', 'Kaddish Yasom': 'mourners קדיש יתום', 'Kaddish Shalem': 'full קדיש שלם', "Kaddish D'Rabbanan": 'קדיש דרבנן',
+  'Birkas HaMazon': 'bentching benching grace after meals ברכת המזון', 'Kaddish': 'קדיש', 'Chatzi Kaddish': 'half חצי קדיש', "Mourner's Kaddish": 'yasom קדיש יתום', 'Kaddish Shalem': 'full קדיש שלם', "Kaddish D'Rabbanan": 'קדיש דרבנן',
+  "R'tzei": 'retzei רצה', "R'tzei V'Hachalitzeinu": 'retzei', 'Hadlakas Neiros': 'lighting candles הדלקת נרות', 'Birchos HaHaftarah': 'haftarah brachos הפטרה', 'Against ayin hara': 'evil eye עין הרע', 'Shlach': 'shelach',
+  'First Hallelukah': '146', 'Second Hallelukah': '147', 'Third Hallelukah': '148', 'Fourth Hallelukah': '149', 'Fifth Hallelukah': '150',
   'Birchos HaShachar': 'morning blessings ברכות השחר', 'Birchos HaTorah': 'ברכות התורה', 'Tefillin': 'תפילין', 'Tallis': 'טלית', 'Tzitzis': 'ציצית', 'Shema': 'shma שמע', 'Shir Shel Yom': 'song of the day שיר של יום', 'Sefiras HaOmer': 'counting the omer ספירת העומר', 'Al HaMichyah': 'מעין שלש', 'Tefillas HaDerech': 'travel תפילת הדרך', 'Asher Yatzar': 'אשר יצר',
 };
 
@@ -1512,6 +1567,7 @@ function splitDibbur(plain) {
  * Works in stacked (non-Vilna) mode; Vilna uses its own token path.
  */
 function commentaryHTML(raw, opts = {}) {
+  tanachMarks = false;
   const pieces = Array.isArray(raw) ? raw.filter(Boolean) : [raw];
   return pieces.map(p => {
     const src = String(p || '');
@@ -1585,7 +1641,8 @@ const corpusOf = item => {
   return 'tanach';
 };
 
-if (typeof module !== 'undefined') module.exports = { rootHits, wordHTML, textHTML, toChapters, clusters, clusterKeys, normRoot, setFormRoots, rootKeyOf, vowelKey };
+if (typeof module !== 'undefined') module.exports = { pointedWord, katanLetters, katanByRule, shvaKey, setKatanWords, allKamatz, isKol, WORD_RE,
+  setTanachMarks: on => { tanachMarks = on; }, rootHits, wordHTML, textHTML, toChapters, clusters, clusterKeys, normRoot, setFormRoots, rootKeyOf, vowelKey };
 
 /* ───────── Helpers ───────── */
 /** Collapse many calls inside one frame into a single call on the next animation frame. */
@@ -1606,9 +1663,11 @@ const $ = id => document.getElementById(id);
 const DYSLEX_FONT = 'UserFont_Dyslex_Kriyah';
 const newProfile = () => ({
   content: 'full', font: DYSLEX_FONT, ls: 0, fs: 12,
+  wa: true,       // the gaps between words grow along with the letter spacing (wordGap)
   ws: 0, lh: 0,   // extra room between words (px) and between lines (percent)
+  // Each highlight starts as a block: the letter (niqqud) or the whole word (shoresh, trope: 'char').
   // Opacity is per mode everywhere:
-  //   block / whole-word / underline  → op    (default 50%)
+  //   block / whole-word / the trope's letter / underline  → op    (default 50%)
   //   marks-only / letters            → *Op   (default 100%)
   // font: the Niqqud font ('' = the vowels come from the Hebrew font, like the letters)
   nk: { on: true, mode: 'block', op: 50, charOp: 100, advanced: false, font: '',
@@ -1617,9 +1676,12 @@ const newProfile = () => ({
   sh: { on: false, mode: 'word', op: 50, barOp: 100, charOp: 100, color: '#e8b840', root: '' },
   tp: { on: false, mode: 'char', op: 50, markOp: 100, keys: Object.fromEntries(TROPES.map(t => [t.k, { on: true, color: t.c }])) }
 });
+/** The word-spacing of a column. As in Otiyot+, a gap is (0.35 + 0.55 × letter spacing)em once the letters are spread;
+ *  a plain space is about 0.25em, and gets the letter spacing too. */
+const wordGap = p => p.wa && p.ls > 0 ? `calc(${(0.1 + 0.55 * p.ls).toFixed(3)}em + ${p.ws - p.ls}px)` : p.ws + 'px';
 const profiles = { R: newProfile(), L: newProfile() };
 let side = 'R', tikkun = false, bothSides = false;
-/** Two sides, "Both": the shown side, where each change is made on the other side too. */
+/** Tikkun mode, "Change both sides together": the shown side, where each change is made on the other side too. */
 function bothView(a, b) {
   return new Proxy(a, {
     get: (t, k) => { const x = t[k], y = b[k]; return x && typeof x === 'object' && y && typeof y === 'object' ? bothView(x, y) : x; },
@@ -1728,6 +1790,7 @@ function fontMetrics(fam) {
   let m = _fontMetrics.get(fam);
   if (m) return m;
   const spec = `100px "${fam}"`;
+  if (/^UserFont_/.test(fam) && !fonts.some(f => f.name === fam)) return null;   // not here yet: check() would say it is (tryAutoFonts draws again)
   if (!document.fonts.check(spec, NK_LETTERS)) {
     document.fonts.load(spec, NK_LETTERS).then(() => applyStylesSoon(), () => {});
     return null;
@@ -1903,6 +1966,10 @@ function sideCSS(id, p, prefix) {
   const ctxL = !prefix && lays ? contextLetters(p.font) : null;
   const ctxIs = ctxL && ctxL.length ? `:is(${ctxL.map(i => '.l' + i).join(',')}):not(:last-child)` : '';
   const ctxSel = [];
+  if (prefix) {   // on the daf every letter is in its own box
+    const l = contextLetters(p.font);
+    if (l && l.length) ctxSel.push(...['.nk-full', '.top-nv'].map(x => `${pre}.vl-ch[data-in]>.c:is(${l.map(i => '.l' + i).join(',')})>${x}::after`));
+  }
   // Niqqud font (never on the daf): each pointed letter stacks this column's letter + tropes + shin/sin
   // dot (.top-nv, ink) and that font's vowels (.nk-v) and dagesh (.nk-d), drawn on their own and moved
   // (nkSpotCSS) to where this column's font puts its own; .nk-full stays for its width and for selecting.
@@ -1986,6 +2053,9 @@ function sideCSS(id, p, prefix) {
         css += `${pre}.c.tp-${t.k}.ob-bad>.top{display:none!important}`;
         css += `${pre}.c.tp-${t.k}.ob-bad>.nk-full{display:inline;color:${rgba}}`;
         if (ctxIs) ctxSel.push(`${pre}.w>.c.tp-${t.k}.ob:not(.ob-bad)${ctxIs}>.nk-full::after`, `${pre}.w>.c.tp-${t.k}.ob:not(.ob-bad)${ctxIs}>.top-nt::after`);
+      } else if (p.tp.mode === 'letter') {
+        // The letter that carries the trope: a tint behind it, like the niqqud block
+        css += `${pre}.c.tp-${t.k}{background-color:${rgba}}${pre}.c.tp-${t.k}.ob{display:inline}${pre}.c.tp-${t.k}.ob>.top{display:none!important}${pre}.c.tp-${t.k}.ob>.nk-full{display:inline;color:inherit;background:transparent}`;
       } else {
         // Whole word
         css += `${pre}.w.tp-${t.k}{background-color:${rgba};border-radius:4px}`;
@@ -2006,7 +2076,7 @@ function applyStyles() {
   ['R', 'L'].forEach(id => {
     const pane = $('pane-' + id), p = profiles[id]; if (!pane) return;
     pane.style.setProperty('--fs', p.fs + 'pt'); pane.style.setProperty('--ls', p.ls + 'px'); pane.style.setProperty('--hf', p.font);
-    pane.style.setProperty('--ws', p.ws + 'px'); pane.style.setProperty('--lh', p.lh);
+    pane.style.setProperty('--ws', wordGap(p)); pane.style.setProperty('--lh', p.lh);
   });
   const p = P();
   [...$('nk-dots').children].forEach((d, i) => {
@@ -2445,7 +2515,7 @@ function updateTanachToolsVisibility() {
   const item = (library[corpus] || [])[titleSel && titleSel.value !== '' ? +titleSel.value : -1];
   const bookTitle = item ? item.title : '';
   const noRashiBooks = /^(Tamid|Middot|Kinnim)$/i;
-  // The commentary's name (Rashi, or Tamid's Mefaresh). Not called "side": that is the Two sides
+  // The commentary's name (Rashi, or Tamid's Mefaresh). Not called "side": that is Tikkun mode's
   // side, which the Vilna daf resets below (the same name here made that line throw).
   const cmt = sideName(isGemara ? bookTitle : '');
   const hasRashi = (isTanach || isGemara) && (!noRashiBooks.test(bookTitle) || cmt.en !== 'Rashi');
@@ -2463,7 +2533,7 @@ function updateTanachToolsVisibility() {
   setToolAvail($('lab-vilna'), isGemara, '', true);
   setToolAvail($('lab-vilna-nk'), vilnaOn, '', true);
   // The Vilna daf keeps the page's own letter sizes and is one page: no font size, word or line spacing, no Tikkun columns
-  ['ws', 'lh'].forEach(id => { const e = $(id); if (e) { e.disabled = vilnaOn; e.title = vilnaOn ? 'The Vilna daf keeps the page\'s own lines' : ''; } });
+  ['wa', 'ws', 'lh'].forEach(id => { const e = $(id); if (e) { e.disabled = vilnaOn; e.title = vilnaOn ? 'The Vilna daf keeps the page\'s own lines' : ''; } });
   ['fs', 'fs-minus', 'fs-plus'].forEach(id => {
     const e = $(id); if (!e) return;
     e.disabled = vilnaOn; e.title = vilnaOn ? 'The Vilna daf keeps the page\'s own letter sizes' : '';
@@ -2473,7 +2543,7 @@ function updateTanachToolsVisibility() {
     if (vilnaOn && tikkun) { tikkun = false; side = 'R'; bothSides = false; if ($('side-card')) $('side-card').style.display = 'none'; syncSideUI(); }
     tk.setAttribute('aria-pressed', String(tikkun));
     tk.disabled = vilnaOn;
-    tk.title = vilnaOn ? 'Two sides is not available on the Vilna daf' : 'Two sides: the text twice, side by side, each side with its own settings (like a Tikkun)';
+    tk.title = vilnaOn ? 'Tikkun mode is not available on the Vilna daf' : 'Tikkun mode: the text twice, side by side. Right: with niqqud. Left: only the letters, as in a Sefer Torah';
   }
   setToolAvail($('lab-pdf-breaks') || ($('opt-pdf-breaks') && $('opt-pdf-breaks').closest('label')), true);
   setToolAvail($('lab-line-break') || ($('opt-line-break') && $('opt-line-break').closest('label')), (isText || isSiddur) && !vilnaOn, 'The Vilna daf keeps the page\'s own lines');
@@ -2942,7 +3012,7 @@ async function vilnaOptsFor(p) {
     niqqud: showVilnaNiqqud,   // Sefaria niqqud + . , on the Gemara (shas_niqqud/)
     // Colour the daf's niqqud with the same rules/classes as the text view (in one font: the
     // daf is built after awaits, so the flag is set again here)
-    clusterSpans: word => { useNkFont = false; return clusterSpans(word).spans; },
+    clusterSpans: word => { useNkFont = tanachMarks = false; return clusterSpans(word).spans; },
   };
   // Ensure the chosen face is ready before measuring lines
   try {
@@ -2959,7 +3029,7 @@ async function vilnaOptsFor(p) {
 async function renderVilnaGemara() {
   const v = $('text-viewer');
   if (!v) return;
-  useNkFont = false;   // the daf keeps one font: no Niqqud font layers in its glyphs
+  useNkFont = tanachMarks = false;   // the daf keeps one font: no Niqqud font layers in its glyphs
   if (typeof VilnaGemara === 'undefined') {
     toast('Vilna engine not loaded', 'warn');
     return;
@@ -3025,6 +3095,7 @@ function pageJobs(ids, src, profs) {
     // Honour this column's advanced-niqqud and Niqqud font settings while generating its HTML
     useAdvancedNikud = !!(profs[id].nk && profs[id].nk.advanced);
     useNkFont = !!nkFontOf(profs[id]);
+    tanachMarks = corpus === 'tanach';
     const pieces = [];
     src.forEach((c, ci) => {
       if (c.where) pieces.push(() => `<div class="ch sid-where" dir="ltr">${esc(c.where)}</div>`);
@@ -3035,6 +3106,7 @@ function pageJobs(ids, src, profs) {
         // Re-assert in case another column's job ran in between (chunked)
         useAdvancedNikud = !!(profs[id].nk && profs[id].nk.advanced);
         useNkFont = !!nkFontOf(profs[id]);
+        tanachMarks = corpus === 'tanach';
         if (corpus === 'siddur') return siddurLineHTML(txt, c, stam);
         const vnRaw = verseNums ? verseNums[i] : (i + 1);
         const vn = (corpus === 'tanach' || corpus === 'mishna') ? toGimatria(vnRaw) : vnRaw;
@@ -3183,7 +3255,7 @@ function render() {
   // Chunked render: build the first screenful right away, stream the rest in idle slices.
   const jobs = pageJobs(ids, src, profiles);
 
-  // Two sides: each side starts with its name tag (syncSideUI writes it; a click on it picks that side)
+  // Tikkun mode: each side starts with its name tag (syncSideUI writes it; a click on it picks that side)
   const tag = id => tikkun ? `<button type="button" class="side-tag" data-side="${id}"></button>` : '';
   v.innerHTML = jobs.map(j => `<div class="pane" id="pane-${j.id}">${tag(j.id)}${j.id === ids[0] ? banner : ''}</div>`).join('');
   // characters of HTML for the initial locked preview: about 50 pesukim, so nearly every aliyah and perek shows
@@ -3273,7 +3345,9 @@ function printPages(forms) {
   const v = $('text-viewer'), daf = v.querySelectorAll('.vilna-daf').length, pane = $('pane-R');
   if (daf || !pane) return daf * (forms ? forms.length : 1);
   const own = .9 * v.clientWidth / PAPER_W * pane.scrollHeight / _shownPart / PDF_PAGE_H;   // .9: as measured on real prints
-  const size = (p, two) => p.fs * p.fs * (1 + p.lh / 100) * (two ? 2 : 1);
+  // Letter spacing makes each letter (about 0.73 × the size in px) and each gap (one for about 5 letters) wider
+  const wide = p => 1 + (p.ls + p.ws / 5) / (0.73 * p.fs) + (p.wa ? 0.2 * p.ls : 0);
+  const size = (p, two) => p.fs * p.fs * (1 + p.lh / 100) * wide(p) * (two ? 2 : 1);
   return forms ? forms.reduce((n, f) => n + Math.max(1, own * size(f.R, f.tikkun) / size(profiles.R, tikkun)), 0) : own;
 }
 /** Asks first when the print would be very long (the Print buttons; nothing can ask before Ctrl+P). */
@@ -3438,11 +3512,17 @@ function loadControls() {
   { const op = tpOp(p); $('tp-op').value = op; $('tp-op-val').textContent = op + '%'; }
   buildTropes();
   profiles[side].ls = Math.round(+profiles[side].ls) || 0;   // the shown side only, also under "Both"
-  $('font-picker').value = p.font; $('ls').value = p.ls; $('ls-val').textContent = p.ls + 'px'; $('fs').value = p.fs;
-  $('ws').value = p.ws; $('ws-val').textContent = p.ws + 'px'; $('lh').value = p.lh; $('lh-val').textContent = '+' + p.lh + '%';
-  setSeg('side-seg', bothSides ? 'B' : side); setSeg('content-seg', p.content);
+  $('font-picker').value = p.font; $('ls').value = p.ls; $('fs').value = p.fs;
+  $('wa').checked = p.wa; $('ws').value = p.ws; $('lh').value = p.lh; syncSpacing();
+  setSeg('side-seg', bothSides ? '' : side); $('side-both').checked = bothSides; setSeg('content-seg', p.content);
   syncNkFontUI();
   applyStyles(); updateCount();
+}
+/** The numbers beside the spacing sliders, and what Advanced holds while it is closed. */
+function syncSpacing() {
+  const p = P();
+  $('ls-val').textContent = p.ls + 'px'; $('ws-val').textContent = p.ws + 'px'; $('lh-val').textContent = '+' + p.lh + '%';
+  $('sp-now').textContent = [p.ws && `Words +${p.ws}px`, p.lh && `Lines +${p.lh}%`].filter(Boolean).join(' · ');
 }
 /** The Niqqud font list (the Hebrew Font list, plus "Same as letters") for the active column;
  *  greyed out where it can't apply: Letters only, and the Vilna daf. */
@@ -4504,6 +4584,10 @@ async function tryAutoFonts() {
       sel.value = P().font;
       syncNkFontUI();
     }
+    if (loaded) {   // a page put back before its fonts were here was measured without them
+      applyStylesSoon();
+      if (corpus === 'gemara' && showVilna && chapters.length) render();
+    }
     setStatus('status-fonts', fonts.length ? `${fonts.length} fonts loaded` : 'The bundled fonts could not load', fonts.length > 0);
   }
   return loaded > 0;
@@ -4553,7 +4637,16 @@ async function tryAutoRoots() {
   return false;
 }
 
+/** The kamatz katan word list. Without it the rule alone decides. */
+async function loadKatanWords() {
+  try {
+    const res = await fetch('./rootcvs/kamatz-katan.json');
+    if (res.ok) setKatanWords((await res.json()).words.split(' '));
+  } catch (e) { /* the rule alone */ }
+}
+
 async function autoReconnect() {
+  await loadKatanWords();   // before the first text is coloured
   // Prefer auto-load from bundled folders (no upload needed when served locally)
   const ok = await tryAutoLoad();
   await tryAutoFonts();
@@ -4627,9 +4720,11 @@ function rootSearch() {
 // to the lesson: it is never saved, and it stays put when you switch students. The settings on screen
 // are also remembered after a reload. Nothing leaves the computer except a file the teacher saves.
 const STU_KEY = 'otiyot-press.students', LAST_KEY = 'otiyot-press.settings';
-const STU_MODES = { content: ['full', 'stam'], 'nk.mode': ['block', 'char'], 'sh.mode': ['word', 'bar', 'char'], 'tp.mode': ['char', 'mark'] };
-let students = [], stuCur = '', stuStore = true, stuReady = false, stuAsking = '';
-let stuTimer = 0, stuNoteText = '', stuNoteOk = true, stuNoteTimer = 0;
+const STU_MODES = { content: ['full', 'stam'], 'nk.mode': ['block', 'char'], 'sh.mode': ['word', 'bar', 'char'], 'tp.mode': ['char', 'letter', 'mark'] };
+let students = [], stuCur = '', stuStore = true, stuReady = false;
+let classes = [], clsView = '';                    // [{ id, name, ids: its students }]; the class the window shows ('' = all students)
+let stuAsking = { kind: 'new' };                   // what the name box is for: new | rename (a student) | class | class-rename
+let stuTimer = 0, stuNoteTimer = 0;
 /** Saved settings laid over today's defaults: a missing, unknown or broken value keeps the default, so
  *  settings from an older version, or a file from another computer, load safely. */
 function fillProfile(def, val, path) {
@@ -4650,7 +4745,7 @@ function fillProfile(def, val, path) {
   if (path === 'font' || path === 'nk.font') return /^[\w .()-]{1,80}$/.test(val) || (path === 'nk.font' && !val) ? val : def;
   return def;                                                                 // sh.root: never kept
 }
-const mergeProfile = saved => fillProfile(newProfile(), saved, '');
+const mergeProfile = saved => fillProfile(newProfile(), saved && saved.ws > 0 && !('wa' in saved) ? { ...saved, wa: false } : saved, '');
 /** The start-up placeholder and the loaded Dyslex-Kriyah face are the same font. */
 const realFont = f => f === DYSLEX_FONT ? ((fonts.find(x => /dyslex/i.test(x.file)) || {}).name || f) : f;
 /** A student's (or the screen's) settings in one tidy form, so two can be compared. */
@@ -4668,12 +4763,15 @@ const stuDot = t => /[.!?]$/.test(t) ? t : t + '.';
 const stuCleanName = n => typeof n === 'string' ? n.replace(/\s+/g, ' ').trim().slice(0, 40) : '';
 function stuRead(key) { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; } }
 function stuWrite(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); stuStore = true; } catch (e) { stuStore = false; } }
-const stuSaveList = () => stuWrite(STU_KEY, { v: 1, list: students });
+const stuSaveList = () => stuWrite(STU_KEY, { v: 1, list: students, classes });
+const clsFind = id => classes.find(c => c.id === id);
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 /** Put saved settings on screen: both columns and Tikkun. The shoresh being searched stays. */
 function stuApply(s, draw = true) {
   const f = stuForm(s);
   for (const id of ['R', 'L']) { f[id].sh.root = profiles[id].sh.root; profiles[id] = f[id]; }
   tikkun = f.tikkun; bothSides = false;
+  noteStep();
   if (!tikkun) side = 'R';
   $('side-card').style.display = tikkun ? '' : 'none';
   $('btn-tikkun').setAttribute('aria-pressed', String(tikkun));
@@ -4689,31 +4787,34 @@ function stuRemember() {
   if (pageReady && !pageWant) stuWrite(PAGE_KEY, pageNow());
   stuStatus(); syncSheets();
 }
+/** A line in the Students and classes window, for a few seconds. */
 function stuNote(text, ok = true) {
-  stuNoteText = text; stuNoteOk = ok;
+  const e = $('stu-note');
+  e.textContent = text; e.className = 'status ' + (ok ? 'ok' : 'warn');
   clearTimeout(stuNoteTimer);
-  stuNoteTimer = setTimeout(() => { stuNoteText = ''; stuStatus(); }, 6000);
-  stuStatus();
+  stuNoteTimer = setTimeout(() => { e.textContent = ''; }, 8000);
 }
+/** The Student card: Save shows only when the picked student's settings have changed. */
 function stuStatus() {
   const s = stuFind(stuCur), dirty = !!s && stuDirty(s), st = $('stu-status');
-  $('stu-save').disabled = !dirty;
-  $('stu-save').title = !s ? 'Pick a student, or add a new one' : dirty ? `Keep these settings for ${s.name}` : 'Already saved';
-  $('stu-rename').disabled = $('stu-delete').disabled = !s;
-  $('stu-export').disabled = !students.length;
-  $('stu-class').disabled = !students.length; $('btn-print-class').hidden = students.length < 2;
-  let text = '', cls = '';
-  if (stuNoteText && (!stuNoteOk || !dirty)) { text = stuNoteText; cls = stuNoteOk ? 'ok' : 'warn'; }
-  else if (!stuStore) { text = 'This browser is not letting the app save. Settings last until the page closes.'; cls = 'warn'; }
-  else if (s) { text = dirty ? stuDot(`Changed. Click Save to keep this for ${s.name}`) : `✓ Saved for ${s.name}`; cls = dirty ? 'warn' : 'ok'; }
-  st.textContent = text; st.className = 'status' + (cls ? ' ' + cls : '');
+  $('stu-save').hidden = !dirty;
+  $('stu-save').title = s ? `Keep these settings for ${s.name}` : '';
+  $('btn-print-class').hidden = students.length < 2;
+  st.textContent = stuStore ? '' : 'This browser is not letting the app save. Settings last until the page closes.';
+  st.className = 'status warn';
 }
+/** The Student menu, by class. A student in two classes is there twice. */
 function stuFill() {
-  students.sort((a, b) => a.name.localeCompare(b.name));
-  const pick = $('stu-pick');
-  pick.replaceChildren(new Option(students.length ? 'No student' : 'No students yet', ''), ...students.map(s => new Option(s.name, s.id)));
+  const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true });
+  students.sort(byName); classes.sort(byName);
+  const pick = $('stu-pick'), used = new Set(), opt = s => new Option(s.name, s.id);
+  const group = (label, list) => { const g = document.createElement('optgroup'); g.label = label; g.append(...list.map(opt)); return g; };
+  const groups = classes.filter(c => c.ids.length).map(c => group(c.name, students.filter(s => c.ids.includes(s.id) && used.add(s.id))));
+  const rest = students.filter(s => !used.has(s.id));
+  pick.replaceChildren(new Option(students.length ? 'No student' : 'No students yet', ''), ...(!groups.length ? students.map(opt) : rest.length ? [...groups, group('Not in a class', rest)] : groups));
   if (!stuFind(stuCur)) stuCur = '';
   pick.value = stuCur;
+  if (!clsFind(clsView)) clsView = '';
 }
 /** Before leaving a student: offer to keep their unsaved changes. */
 function stuLeave() {
@@ -4722,33 +4823,115 @@ function stuLeave() {
     Object.assign(s, stuSnap()); stuSaveList();
   }
 }
-function stuAsk(kind) {
-  if (kind === 'rename' && !stuFind(stuCur)) return;
-  stuAsking = kind;
-  $('stu-name-box').hidden = false;
-  $('stu-name').value = kind === 'rename' ? stuName() : '';
-  $('stu-name-ok').textContent = kind === 'rename' ? 'Rename' : 'Add';
+
+/* The Students and classes window */
+const clsChip = (text, on, click, cls = '') => {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'cls-chip' + cls; b.textContent = text; b.onclick = click;
+  if (!cls) b.setAttribute('aria-pressed', String(on));
+  return b;
+};
+const stuFocus = () => $('stu-classes').querySelector('[aria-pressed="true"]').focus();
+/** The classes on top, with how many students are in each. */
+function stuChips() {
+  const go = id => { $('stu-note').textContent = ''; stuShow(id); stuFocus(); };
+  $('stu-classes').replaceChildren(clsChip(`All students (${students.length})`, !clsView, () => go('')),
+    ...classes.map(c => clsChip(`${c.name} (${c.ids.length})`, c.id === clsView, () => go(c.id))), clsChip('+ New class', false, () => stuAsk('class'), ' new'));
+  const c = clsFind(clsView), n = c ? c.ids.length : students.length;
+  $('stu-class').disabled = !n;
+  $('stu-class').textContent = c ? `Print for ${c.name}` : 'Print for several students';
+  $('stu-export').disabled = !students.length && !classes.length;
+}
+/** Draws the window: all the students, or one class with a tick beside who is in it. */
+function stuShow(view = clsView) {
+  clsView = clsFind(view) ? view : '';
+  stuChips();
+  const c = clsFind(clsView);
+  $('stu-class-btns').hidden = !c;
+  $('stu-list').replaceChildren(...students.map(s => {
+    const name = document.createElement('span'); name.textContent = s.name;
+    if (c) {
+      const lab = document.createElement('label'), box = document.createElement('input');
+      lab.className = 'chk'; box.type = 'checkbox'; box.checked = c.ids.includes(s.id); box.value = s.id;
+      box.onchange = () => { c.ids = c.ids.filter(x => x !== s.id).concat(box.checked ? s.id : []); stuSaveList(); stuFill(); stuChips(); };
+      lab.append(box, name);
+      return lab;
+    }
+    const row = document.createElement('div'), where = document.createElement('span');
+    row.className = 'stu-item'; where.className = 'stu-in'; where.textContent = classes.filter(x => x.ids.includes(s.id)).map(x => x.name).join(', ');
+    const act = (text, f) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = text; b.setAttribute('aria-label', `${text} ${s.name}`); b.onclick = f; return b; };
+    row.append(name, where, act('Rename', () => stuAsk('rename', s.id)), act('Delete', () => stuDelete(s.id)));
+    return row;
+  }));
+  stuAsk('new', '', false);
+}
+/** What the name box is for. */
+function stuAsk(kind, id = '', focus = true) {
+  const c = clsFind(clsView), old = kind === 'rename' ? stuFind(id) : kind === 'class-rename' ? c : null;
+  stuAsking = { kind, id };
+  $('stu-ask').textContent = kind === 'class' ? 'Name of the new class' : old ? `New name for ${old.name}` : c ? `New students for ${c.name}` : 'New students';
+  $('stu-name-ok').textContent = old ? 'Rename' : 'Add';
+  $('stu-name-cancel').hidden = kind === 'new';
+  $('stu-name').value = old ? old.name : '';
+  $('stu-name').placeholder = kind === 'class' ? 'For example: Class 3A' : kind === 'new' ? 'Dina, Moshe, Yossi' : '';
+  $('stu-tip').textContent = kind === 'class' ? 'Next you tick who is in it.' : old ? ''
+    : !students.length ? 'First names or initials, with commas between them. Each starts with the settings on the page now.'
+    : c ? 'Or tick the students who are in this class.' : 'Several at once: put commas between them. Each starts with the settings on the page now.';
+  if (focus) { $('stu-name').focus(); $('stu-name').select(); }
+}
+/** Add or Rename was clicked. */
+function stuAskEnd() {
+  const { kind, id } = stuAsking, same = (a, b) => a.toLowerCase() === b.toLowerCase();
+  const names = (kind === 'new' ? $('stu-name').value.split(/[,;\n]/) : [$('stu-name').value]).map(stuCleanName).filter(Boolean);
+  if (!names.length) { stuNote('Type a name first.', false); $('stu-name').focus(); return; }
+  const name = names[0], c = clsFind(clsView);
+  if (kind === 'class' || kind === 'class-rename') {
+    const twin = classes.find(x => same(x.name, name) && !(kind === 'class-rename' && x === c));
+    if (twin) { stuNote(stuDot(`There is already a class called ${twin.name}`), false); $('stu-name').focus(); return; }
+    if (kind === 'class') { const k = { id: stuId(), name, ids: [] }; classes.push(k); clsView = k.id; } else c.name = name;
+    stuSaveList(); stuFill(); stuShow();
+    stuNote(kind === 'class' ? `Added ${name}. Tick its students, or type new ones.` : stuDot(`Renamed to ${name}`));
+    if (kind === 'class') $('stu-name').focus();
+    return;
+  }
+  if (kind === 'rename') {
+    const twin = students.find(x => same(x.name, name) && x.id !== id);
+    if (twin) { stuNote(stuDot(`There is already a student called ${twin.name}`), false); $('stu-name').focus(); return; }
+    stuFind(id).name = name;
+    stuSaveList(); stuFill(); stuShow(); stuNote(stuDot(`Renamed to ${name}`));
+    return;
+  }
+  const added = [], here = [];
+  for (const n of names) {
+    let s = students.find(x => same(x.name, n));
+    if (s) { if (!added.includes(s)) here.push(s); } else { s = { id: stuId(), name: n, ...stuSnap() }; students.push(s); added.push(s); }
+    if (c && !c.ids.includes(s.id)) c.ids.push(s.id);
+  }
+  if (!added.length && !c) { stuNote(stuDot(`There is already a student called ${here[0].name}`), false); $('stu-name').focus(); return; }
+  if (added.length === 1 && names.length === 1) stuCur = added[0].id;
+  stuSaveList(); stuFill(); stuRemember(); stuShow();
+  stuNote(names.length === 1 ? stuDot(added.length ? `Added ${name} with the settings on the page` : `${here[0].name} is now in ${c.name}`)
+    : `Added ${plural(added.length, 'student')}` + (here.length ? (c ? `, and ${here.length} who ${here.length > 1 ? 'were' : 'was'} already here` : ` (${here.length} already here)`) : '') + '.');
   $('stu-name').focus();
 }
-function stuAskEnd(ok) {
-  if (ok) {
-    const name = stuCleanName($('stu-name').value);
-    if (!name) { stuNote('Type a name first.', false); $('stu-name').focus(); return; }
-    const twin = students.find(x => x.name.toLowerCase() === name.toLowerCase() && !(stuAsking === 'rename' && x.id === stuCur));
-    if (twin) { stuNote(stuDot(`There is already a student called ${twin.name}`), false); $('stu-name').focus(); return; }
-    if (stuAsking === 'rename') stuFind(stuCur).name = name;
-    else { const s = { id: stuId(), name, ...stuSnap() }; students.push(s); stuCur = s.id; }
-    stuSaveList(); stuFill(); stuRemember();
-    stuNote(stuAsking === 'rename' ? stuDot(`Renamed to ${name}`) : `Added ${name} with the settings on screen.`);
-  }
-  stuAsking = ''; $('stu-name-box').hidden = true;
-}
-function stuDelete() {
-  const s = stuFind(stuCur); if (!s) return;
+function stuDelete(id) {
+  const s = stuFind(id); if (!s) return;
   if (!confirm(`Delete ${s.name}?\n\nTheir saved settings will be gone. The page stays as it is.`)) return;
-  students = students.filter(x => x !== s); stuCur = '';
-  stuSaveList(); stuFill(); stuRemember(); stuNote(stuDot(`Deleted ${s.name}`));
+  students = students.filter(x => x !== s); classes.forEach(c => { c.ids = c.ids.filter(x => x !== id); });
+  stuSaveList(); stuFill(); stuRemember(); stuShow(); stuFocus(); stuNote(stuDot(`Deleted ${s.name}`));
 }
+function clsDelete() {
+  const c = clsFind(clsView); if (!c || !confirm(`Delete the class ${c.name}?\n\nIts students stay in the list.`)) return;
+  classes = classes.filter(x => x !== c); clsView = '';
+  stuSaveList(); stuFill(); stuShow(); stuFocus(); stuNote(stuDot(`Deleted the class ${c.name}`));
+}
+function stuOpen() {
+  $('stu-note').textContent = '';
+  stuShow();
+  $('stu-overlay').classList.add('open');
+  if (students.length) stuFocus(); else $('stu-name').focus();
+}
+function stuClose() { $('stu-overlay').classList.remove('open'); $('stu-open').focus(); }
 /** Hand the teacher a file to keep (it goes to their Downloads). */
 function saveFile(name, data) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
@@ -4757,32 +4940,37 @@ function saveFile(name, data) {
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
-/** The student list as a file, to move it to another computer or give it to another teacher. */
+/** The students and classes as a file, to move them to another computer or give them to another teacher. */
 function stuExport() {
-  if (!students.length) return;
-  saveFile('Otiyot Press students.json', { app: 'Otiyot+ Press', kind: 'students', v: 1, students: students.map(({ name, R, L, tikkun }) => ({ name, R, L, tikkun })) });
-  const n = students.length;
-  stuNote(`Saving ${n} student${n > 1 ? 's' : ''} as "Otiyot Press students.json".`);
+  saveFile('Otiyot Press students.json', { app: 'Otiyot+ Press', kind: 'students', v: 1, students: students.map(({ name, R, L, tikkun }) => ({ name, R, L, tikkun })),
+    classes: classes.map(c => ({ name: c.name, students: c.ids.map(id => stuFind(id).name) })) });
+  stuNote(`Saving ${plural(students.length, 'student')} as "Otiyot Press students.json".`);
 }
-/** Adds the file's students; one with a name already here replaces that student's settings. */
+/** Adds the file's students and classes; one with a name already here replaces that student's settings, and a class
+ *  already here gets the file's students too. */
 async function stuImport(file) {
   let j = null;
   try { j = JSON.parse(await file.text()); } catch (e) { /* not a student list */ }
   const list = Array.isArray(j) ? j : j && Array.isArray(j.students) ? j.students : null;
+  const called = (arr, name) => arr.find(x => x.name.toLowerCase() === name.toLowerCase());
   let added = 0, replaced = 0, cur = false;
   for (const x of list || []) {
     const name = stuCleanName(x && x.name);
     if (!name) continue;
-    const set = stuForm(x), old = students.find(s => s.name.toLowerCase() === name.toLowerCase());
+    const set = stuForm(x), old = called(students, name);
     if (old) { Object.assign(old, set); replaced++; cur = cur || old.id === stuCur; }
     else { students.push({ id: stuId(), name, ...set }); added++; }
+  }
+  for (const x of j && Array.isArray(j.classes) ? j.classes : []) {
+    const name = stuCleanName(x && x.name); if (!name) continue;
+    let c = called(classes, name); if (!c) classes.push(c = { id: stuId(), name, ids: [] });
+    for (const n of Array.isArray(x.students) ? x.students : []) { const s = called(students, stuCleanName(n)); if (s && !c.ids.includes(s.id)) c.ids.push(s.id); }
   }
   if (!added && !replaced) { stuNote(list ? 'No students found in that file.' : 'That file is not a student list.', false); return; }
   stuSaveList(); stuFill();
   if (cur) stuApply(stuFind(stuCur));
-  stuRemember();
-  const n = added + replaced;
-  stuNote(`Loaded ${n} student${n > 1 ? 's' : ''}` + (replaced ? ` (${replaced} already here, now updated)` : '') + '.');
+  stuRemember(); stuShow();
+  stuNote(`Loaded ${plural(added + replaced, 'student')}` + (replaced ? ` (${replaced} already here, now updated)` : '') + '.');
 }
 function initStudents() {
   if (!$('stu-pick')) return;
@@ -4790,8 +4978,14 @@ function initStudents() {
   const saved = stuRead(STU_KEY);
   students = (saved && Array.isArray(saved.list) ? saved.list : []).filter(s => s && stuCleanName(s.name))
     .map(s => ({ id: typeof s.id === 'string' && s.id ? s.id : stuId(), name: stuCleanName(s.name), ...stuForm(s) }));
+  classes = (saved && Array.isArray(saved.classes) ? saved.classes : []).filter(c => c && stuCleanName(c.name))
+    .map(c => ({ id: typeof c.id === 'string' && c.id ? c.id : stuId(), name: stuCleanName(c.name), ids: [...new Set(Array.isArray(c.ids) ? c.ids : [])].filter(stuFind) }));
   const last = stuRead(LAST_KEY);
   if (last && typeof last === 'object' && last.R) {
+    // Kept from before Tikkun mode had its usual sides: the left side starts over, unless it was set up by hand and is showing
+    if (!('wa' in last.R) && !(last.tikkun && last.L && last.L.content !== 'stam')) last.L = last.tikkun ? tikkunLeft(mergeProfile(last.R)) : null;
+    // … and before block highlights were the start for all: the screen's own settings begin with them once
+    if (!('wa' in last.R) && !last.student) for (const p of [last.R, last.L]) if (p) for (const h of ['nk', 'sh', 'tp']) if (p[h]) delete p[h].mode;
     stuApply(last, false);
     stuCur = typeof last.student === 'string' ? last.student : '';
   }
@@ -4799,21 +4993,25 @@ function initStudents() {
   $('stu-pick').onchange = e => {
     const next = e.target.value;
     stuLeave();
-    stuCur = next; stuNoteText = '';
+    stuCur = next;
     const s = stuFind(next);
     if (s) stuApply(s);
     stuRemember();
   };
   $('stu-save').onclick = () => {
     const s = stuFind(stuCur); if (!s) return;
-    Object.assign(s, stuSnap()); stuSaveList(); stuNoteText = ''; stuRemember();
+    Object.assign(s, stuSnap()); stuSaveList(); stuRemember(); toast(`Saved for ${s.name}`);
+    $('stu-pick').focus();   // Save is gone now
   };
-  $('stu-new').onclick = () => stuAsk('new');
-  $('stu-rename').onclick = () => stuAsk('rename');
-  $('stu-name-ok').onclick = () => stuAskEnd(true);
-  $('stu-name-cancel').onclick = () => stuAskEnd(false);
-  $('stu-name').onkeydown = e => { if (e.key === 'Enter') stuAskEnd(true); else if (e.key === 'Escape') stuAskEnd(false); };
-  $('stu-delete').onclick = stuDelete;
+  $('stu-open').onclick = stuOpen;
+  $('stu-close').onclick = stuClose;
+  $('stu-overlay').onclick = e => { if (e.target.id === 'stu-overlay') stuClose(); };
+  $('stu-overlay').onkeydown = e => { if (e.key === 'Escape') { if (stuAsking.kind === 'new') stuClose(); else stuAsk('new'); } };
+  $('stu-name-ok').onclick = stuAskEnd;
+  $('stu-name-cancel').onclick = () => stuAsk('new');
+  $('stu-name').onkeydown = e => { if (e.key === 'Enter') stuAskEnd(); };
+  $('class-rename').onclick = () => stuAsk('class-rename');
+  $('class-delete').onclick = clsDelete;
   $('stu-export').onclick = stuExport;
   $('stu-import').onclick = () => $('stu-file').click();
   $('stu-file').onchange = guard(async e => { const f = e.target.files[0]; e.target.value = ''; if (f) await stuImport(f); });
@@ -4840,9 +5038,17 @@ function sidKeys() {
     return n > 1 ? k + '|' + n : k;
   });
 }
+/** Names as they were when the first sheets were saved (before Dec 20, 2026), so those sheets still find their pieces. */
+const SID_WAS = { 'Kaddish Yasom': "Mourner's Kaddish", 'Retzei': "R'tzei", "Retzei V'Hachalitzeinu": "R'tzei V'Hachalitzeinu", 'Racheim': 'Rachem', 'Lighting candles': 'Hadlakas Neiros',
+  'Haftarah brachos': 'Birchos HaHaftarah', 'For ayin hara': 'Against ayin hara', 'Shelach': 'Shlach', 'Ki Sisa': 'Ki Sissa', 'Haazinu': "Ha'azinu", 'Hoshanos: day 1 & Chol HaMoed': 'Hoshanos: first day & Chol HaMoed' };
+['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth'].forEach((w, i) => {
+  SID_WAS['Hoshanos: day ' + (i + 1)] = `Hoshanos: ${w.toLowerCase()} day`;
+  if (i < 5) SID_WAS[`Hallelukah (${146 + i})`] = w + ' Hallelukah';
+});
+const sidKeyNow = k => k.split('|').map(s => SID_WAS[s] || s.replace(/^Krias /, 'Kriyas ')).join('|');
 function sidFind(keys) {
   const all = new Map(sidKeys().map((k, i) => [k, i]));
-  return keys.map(k => all.get(k)).filter(i => i !== undefined);
+  return keys.map(k => all.get(k) ?? all.get(sidKeyNow(k))).filter(i => i !== undefined);
 }
 /** What is on the page now, as plain data; null for an empty page. */
 function pageNow() {
@@ -5008,10 +5214,22 @@ function clsSync() {
   const boxes = [...$('cls-list').querySelectorAll('input')], n = boxes.filter(b => b.checked).length;
   $('cls-go').disabled = !n; $('cls-go').textContent = n ? `Print for ${n} student${n > 1 ? 's' : ''}` : 'Tick a student';
   $('cls-all').textContent = n === boxes.length ? 'Untick all' : 'Tick all';
+  // The classes: a click ticks that class and no one else
+  const on = new Set(boxes.filter(b => b.checked).map(b => b.value)), is = ids => ids.length === on.size && ids.every(id => on.has(id));
+  const all = classes.filter(c => c.ids.length);
+  $('cls-classes').replaceChildren(...(all.length ? [['Everyone', students.map(s => s.id)], ...all.map(c => [c.name, c.ids])] : []).map(([name, ids], i) =>
+    clsChip(name, is(ids), () => { clsTick(ids); clsSync(); $('cls-classes').children[i].focus(); })));
 }
-function clsOpen() {
-  const pg = pageNow(), src = pg ? getSource() : [];
-  if (!src.length) { toast('Choose a text first', 'warn'); return; }
+/** Tick these students, and no others. */
+function clsTick(ids) {
+  students.forEach(s => clsSkip[ids.includes(s.id) ? 'delete' : 'add'](s.id));
+  $('cls-list').querySelectorAll('input').forEach(b => { b.checked = !clsSkip.has(b.value); });
+}
+/** Who gets a sheet. With a class: its students are ticked. */
+function clsOpen(classId) {
+  const pg = pageNow(), src = pg ? getSource() : [], c = clsFind(classId);
+  if (!src.length) { toast('Choose a text first', 'warn'); return false; }
+  if (c) clsTick(c.ids);
   $('cls-what').textContent = printLabel() + ', in each student\'s own settings, with their name on top.';
   $('cls-list').replaceChildren(...students.map(s => {
     const lab = document.createElement('label'), box = document.createElement('input'), name = document.createElement('span');
@@ -5022,6 +5240,7 @@ function clsOpen() {
   }));
   $('cls-overlay').classList.add('open');
   clsSync(); $('cls-go').focus();
+  return true;
 }
 const clsClose = () => { $('cls-overlay').classList.remove('open'); };
 /** Empty the students' sheets again (after printing, or when building them stopped). */
@@ -5064,7 +5283,7 @@ async function clsBuild(list, step) {
       const id = i + job.id, p = f[job.id], pane = document.createElement('div');
       clsCols[id] = p;
       pane.className = 'pane'; pane.id = 'pane-' + id;
-      for (const [k, v] of [['--fs', p.fs + 'pt'], ['--ls', p.ls + 'px'], ['--hf', p.font], ['--ws', p.ws + 'px'], ['--lh', p.lh]]) pane.style.setProperty(k, v);
+      for (const [k, v] of [['--fs', p.fs + 'pt'], ['--ls', p.ls + 'px'], ['--hf', p.font], ['--ws', wordGap(p)], ['--lh', p.lh]]) pane.style.setProperty(k, v);
       pane.innerHTML = job.pieces.map(f => f()).join('');
       page.append(pane);
       css.push(sideCSS(id, p));
@@ -5093,7 +5312,8 @@ const clsPrint = guard(async () => {
 });
 function initClassPrint() {
   if (!$('cls-overlay')) return;
-  $('stu-class').onclick = $('btn-print-class').onclick = clsOpen;
+  $('btn-print-class').onclick = () => clsOpen();
+  $('stu-class').onclick = () => { if (clsOpen(clsView)) stuClose(), $('cls-go').focus(); };
   $('cls-close').onclick = $('cls-cancel').onclick = clsClose;
   $('cls-overlay').onclick = e => { if (e.target.id === 'cls-overlay') clsClose(); };
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('cls-overlay').classList.contains('open')) clsClose(); });
@@ -5105,10 +5325,10 @@ function initClassPrint() {
   $('cls-go').onclick = clsPrint;
 }
 
-/* ───────── Two sides (Tikkun): which side the settings change, and what the two sides are for ───────── */
-// The Sefer Torah font for "Torah reading practice": the first of these that is loaded
-const SCROLL_FONTS = ['Shlomo Stam.otf', 'Torah no crown.otf', 'Ashkenaz Torah.otf', 'Sefarad Torah.otf'];
-const scrollFont = () => (SCROLL_FONTS.map(f => fonts.find(x => x.file === f)).find(Boolean) || {}).name || profiles.R.font;
+/* ───────── Tikkun mode: two sides, and which one the settings change ───────── */
+// The left side's Sefer Torah font: the first of these that is loaded
+const SCROLL_FONTS = ['Ashkenaz Torah.otf', 'Shlomo Stam.otf', 'Torah no crown.otf', 'Sefarad Torah.otf'];
+const scrollFont = () => (SCROLL_FONTS.map(f => fonts.find(x => x.file === f)).find(Boolean) || {}).name || 'UserFont_Ashkenaz_Torah_otf';   // before the fonts are loaded too
 /** Two sides' settings are the same, as two saved students would be (the searched shoresh doesn't count). */
 const sameSides = (a, b) => { const f = stuForm({ R: a, L: b }); return JSON.stringify(f.R) === JSON.stringify(f.L); };
 const SIDE_ROWS = ['row-font', 'row-size', 'row-spacing', 'row-niqqud', 'row-shoresh', 'row-trope'];
@@ -5141,55 +5361,28 @@ function syncSideUI() {
   } else if (mixed) { mixed.remove(); sel.value = profiles[side].font; }
   if (both && profiles.R.content !== profiles.L.content) setSeg('content-seg', '');
 }
-/** Turn Two sides on or off. The settings change the right side first. */
+/** The left side of a Tikkun: the right side's text as only letters, in a Sefer Torah font, with no highlight. */
+function tikkunLeft(R) {
+  const L = structuredClone(R);
+  L.content = 'stam'; L.font = scrollFont(); L.nk.on = L.sh.on = L.tp.on = false;
+  return L;
+}
+const tikkunReset = () => { profiles.R.content = 'full'; profiles.L = tikkunLeft(profiles.R); };
+// The size and spacing the two sides had in common: they stay in step while only one side shows
+const STEP_KEYS = ['fs', 'ls', 'wa', 'ws', 'lh'];
+let inStep = [];
+const noteStep = () => { inStep = STEP_KEYS.filter(k => profiles.L[k] === profiles.R[k]); };
+/** Turn Tikkun mode on or off. On: the two sides as they were left, or the usual ones (right: niqqud and trope, left:
+ *  only the letters) when the left side was never set up. The settings change the right side first. */
 function setTikkun(on) {
+  if (!on) noteStep();
+  else if (sameSides(profiles.L, newProfile()) || sameSides(profiles.L, profiles.R)) tikkunReset();
+  else inStep.forEach(k => { profiles.L[k] = profiles.R[k]; });
   tikkun = on; side = 'R'; bothSides = false;
   $('side-card').style.display = on ? '' : 'none';
   $('btn-tikkun').setAttribute('aria-pressed', String(on));
   _wordCache.clear(); _textHtmlCache.clear();
   loadControls(); render();
-}
-let tsOpener = null;
-/** "What are the two sides for?" Turning Two sides on asks first; "Pick a layout" asks again. */
-function tsOpen(turningOn) {
-  tsOpener = document.activeElement;
-  const R = profiles.R, fam = f => `"${f}", 'Arial Hebrew', sans-serif`;
-  // The small pictures: the right side's font and colours, and the Sefer Torah font
-  document.querySelectorAll('#ts-overlay .ts-pg').forEach(e => {
-    e.style.fontFamily = fam(e.classList.contains('ts-scroll') ? scrollFont() : R.font);
-  });
-  document.querySelectorAll('#ts-overlay [data-nk]').forEach(e => {
-    const k = R.nk.keys[e.dataset.nk];
-    e.style.background = hexToRgba(k ? k.color : '#cccccc', 45);
-  });
-  // "The last two sides": only when turning on, and only if the left side was set up before
-  $('ts-keep').hidden = !(turningOn && !sameSides(profiles.L, R) && !sameSides(profiles.L, newProfile()));
-  $('ts-overlay').classList.add('open');
-  $('ts-overlay').querySelector('.ts-opt').focus();
-}
-function tsClose() {
-  $('ts-overlay').classList.remove('open');
-  if (tsOpener && tsOpener.focus && document.contains(tsOpener)) tsOpener.focus();
-  tsOpener = null;
-}
-/** The layouts. Each starts from the right side's settings as they are now. */
-function tsPick(kind) {
-  tsClose();
-  const R = profiles.R;
-  if (kind === 'torah') {          // like a Tikkun: niqqud and trope, and the letters as in a Sefer Torah
-    R.content = 'full';
-    const L = structuredClone(R);
-    L.content = 'stam'; L.font = scrollFont(); L.nk.on = L.sh.on = L.tp.on = false;
-    profiles.L = L;
-  } else if (kind === 'colour') {  // the same text with colour, and without it
-    if (!R.nk.on && !R.sh.on && !R.tp.on) R.nk.on = true;
-    const L = structuredClone(R);
-    L.nk.on = L.sh.on = L.tp.on = false;
-    profiles.L = L;
-  } else if (kind === 'own') {     // both start the same; then each side is changed on its own
-    profiles.L = structuredClone(R);
-  }                                // 'keep': the two sides as they were last time
-  setTikkun(true);
 }
 
 /** Show which tab is open, to the eye and to a screen reader. */
@@ -5221,7 +5414,7 @@ function showTab(c) {
 }
 function init() {
   initPicker();
-  panel('nk-strip', 'nk-panel', 'nk-chev'); panel('sh-strip', 'sh-panel', 'sh-chev'); panel('tp-strip', 'tp-panel', 'tp-chev');
+  panel('sp-strip', 'sp-panel', 'sp-chev'); panel('nk-strip', 'nk-panel', 'nk-chev'); panel('sh-strip', 'sh-panel', 'sh-chev'); panel('tp-strip', 'tp-panel', 'tp-chev');
   // Only one of Niqqud / Shoresh / Trope highlighting can be on at a time
   $('nk-on').onchange = e => setHighlight('nk', e.target.checked);
   $('sh-on').onchange = e => setHighlight('sh', e.target.checked);
@@ -5366,8 +5559,7 @@ function init() {
   const pageMarksSoon = debounce(() => markPdfPageBreaks(), 300);   // the "PDF page ends" marks follow the new size
   const applyLs = (v) => {
     P().ls = +v;
-    $('ls-val').textContent = v + 'px';
-    applyStylesSoon(); pageMarksSoon();
+    syncSpacing(); applyStylesSoon(); pageMarksSoon();
     // Vilna paints letter-spacing inline — rebuild daf after a short debounce
     if (corpus === 'gemara' && showVilna) {
       clearTimeout(_lsVilnaTimer);
@@ -5377,8 +5569,10 @@ function init() {
   $('ls').oninput = e => applyLs(e.target.value);
   $('ls').onchange = e => applyLs(e.target.value);
   // Words and lines: the daf keeps the page's own, so these are off there (updateTanachToolsVisibility)
-  $('ws').oninput = e => { P().ws = +e.target.value; $('ws-val').textContent = e.target.value + 'px'; applyStylesSoon(); pageMarksSoon(); };
-  $('lh').oninput = e => { P().lh = +e.target.value; $('lh-val').textContent = '+' + e.target.value + '%'; applyStylesSoon(); pageMarksSoon(); };
+  const spaced = () => { syncSpacing(); applyStylesSoon(); pageMarksSoon(); };
+  $('wa').onchange = e => { P().wa = e.target.checked; spaced(); };
+  $('ws').oninput = e => { P().ws = +e.target.value; spaced(); };
+  $('lh').oninput = e => { P().lh = +e.target.value; spaced(); };
   $('font-picker').onchange = e => {
     P().font = e.target.value;
     // Rebuild HTML so overlay layers are fresh for the new face (verifyOverlays
@@ -5397,22 +5591,18 @@ function init() {
   $('fs').onkeydown = e => { if (e.key === 'Enter') { setSize(e.target.value); e.target.blur(); } };
   $('fs-minus').onclick = () => setSize(P().fs - 1); $('fs-plus').onclick = () => setSize(P().fs + 1);
 
-  // Two sides (Tikkun): two copies of the text, each side with its own full settings profile (niqqud,
-  // shoresh, trope, font, size, content). Turning it on first asks what the sides are for (tsOpen).
-  $('btn-tikkun').onclick = () => { if (tikkun) setTikkun(false); else tsOpen(true); };
-  $('side-layout').onclick = () => tsOpen(false);
-  document.querySelectorAll('#ts-overlay .ts-opt').forEach(b => { b.onclick = () => tsPick(b.dataset.k); });
-  $('ts-keep').onclick = () => tsPick('keep');
-  $('ts-close').onclick = tsClose;
-  $('ts-overlay').onclick = e => { if (e.target.id === 'ts-overlay') tsClose(); };
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('ts-overlay').classList.contains('open')) tsClose(); });
+  // Tikkun mode: two copies of the text, each side with its own full settings profile (niqqud, shoresh,
+  // trope, font, size, content)
+  $('btn-tikkun').onclick = () => setTikkun(!tikkun);
+  $('side-reset').onclick = () => { tikkunReset(); side = 'R'; bothSides = false; loadControls(); render(); };
   // Each setting card says which side it changes
   SIDE_ROWS.forEach(id => {
     const t = $(id) && $(id).querySelector('.row-title');
     if (t) t.insertAdjacentHTML('beforeend', '<span class="side-chip" hidden></span>');
   });
-  // Picking a side loads its settings into the sidebar; "Both" changes the two sides together
-  seg('side-seg', m => { bothSides = m === 'B'; if (!bothSides) side = m; loadControls(); });
+  // Picking a side loads its settings into the sidebar
+  seg('side-seg', m => { bothSides = false; side = m; loadControls(); });
+  $('side-both').onchange = e => { bothSides = e.target.checked; loadControls(); };
   // Click a side of the page, or its name tag, to change that side. Selecting text doesn't switch.
   $('text-viewer').addEventListener('click', e => {
     const pane = tikkun && e.target.closest('.pane'); if (!pane) return;

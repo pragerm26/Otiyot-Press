@@ -171,6 +171,8 @@ label.row-top { cursor: pointer; }
 .sp-line label { font-size: 12px; color: var(--ink); }
 .sp-line .val { margin: 0; text-align: right; }
 .sp-line input { min-width: 0; width: 100%; }
+#side-card .nk-adv-switch-row, #sp-panel .nk-adv-switch-row { padding: 0; }
+.sp-now { flex: 1; font-size: 11px; font-weight: 500; color: var(--sky); }
 .sp-line input:disabled { opacity: .4; cursor: not-allowed; }
 
 /* ── Switch ── */
@@ -254,14 +256,35 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
 .stu-btns { display: flex; gap: 6px; }
 .stu-btns .btn { flex: 1; }
 .btn.sky:disabled { opacity: .45; cursor: not-allowed; }
-.stu-name { display: flex; flex-direction: column; gap: 6px; }
-.stu-name[hidden] { display: none; }
+#row-student { padding: 7px 9px; gap: 5px; }
+.stu-line { display: flex; align-items: center; gap: 6px; }
+.stu-line select { flex: 1; min-width: 0; }
+.stu-line .btn { flex-shrink: 0; }
 #stu-status { word-break: normal; font-size: 11px; }
-#stu-status:empty { display: none; }
+#stu-status:empty, #stu-note:empty { display: none; }
 .status.warn { color: #8a5a00; font-weight: 500; }
-.stu-more > summary { font-size: 11px; font-weight: 500; color: var(--muted); cursor: pointer; }
-.stu-more > summary:hover { color: var(--ink); }
-.stu-more-body { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+/* Students and classes */
+.cls-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.cls-chips:empty { display: none; }
+.cls-chip {
+  font: 500 12px 'Rubik', sans-serif; padding: 7px 12px; border-radius: 999px; cursor: pointer;
+  color: var(--ink); background: var(--card); border: 1px solid var(--border); overflow-wrap: anywhere; text-align: left;
+}
+.cls-chip:hover { border-color: var(--sky); }
+.cls-chip[aria-pressed="true"] { color: #fff; background: #136f99; border-color: #136f99; }
+.cls-chip.new { border-style: dashed; color: #136f99; }
+.cls-chip:focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
+.stu-ask { display: block; font-size: 12px; font-weight: 500; color: var(--navy); margin-bottom: 5px; }
+.stu-btns.stu-add .btn { flex: 0 0 auto; padding: 7px 14px; }
+.ts-sub.stu-tip { margin: 5px 0 12px; }
+.stu-item { display: flex; align-items: center; gap: 6px; padding: 5px 6px 5px 10px; font-size: 13px; border: 1px solid var(--border); border-radius: 10px; flex-shrink: 0; }
+.stu-item > span { min-width: 0; overflow-wrap: anywhere; }
+.stu-in { flex: 1; font-size: 11px; color: #4f6d8a; }
+.stu-item .btn { padding: 5px 9px; }
+#stu-note { margin: 8px 0 0; font-size: 12px; word-break: normal; }
+#stu-class-btns { margin-top: 8px; }
+#stu-class-btns[hidden] { display: none; }
+.stu-print { display: block; width: 100%; margin: 10px 0 8px; padding: 10px; font-size: 12.5px; }
 
 /* ── Expandable panels ── */
 .divider { height: 1px; background: var(--border); margin: 0 -12px; }
@@ -475,7 +498,7 @@ input[type=range]:focus-visible, .switch input:focus-visible + .track {
   font-size: 10px; color: var(--muted); cursor: pointer; text-decoration: underline;
 }
 .cp-resetall:hover { color: var(--ink); }
-/* Two sides: each setting card names the side it changes; the layout picker */
+/* Tikkun mode: each setting card names the side it changes. .ts-card: the print window */
 .side-chip {
   display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; vertical-align: 1px;
   font-size: 9.5px; font-weight: 600; line-height: 1.5; white-space: nowrap;
@@ -492,27 +515,6 @@ input[type=range]:focus-visible, .switch input:focus-visible + .track {
 }
 .ts-card .cp-title { font-size: 15px; color: var(--navy); }
 .ts-sub { font-size: 11.5px; color: #4f6d8a; margin: -4px 0 12px; }
-.ts-list { display: flex; flex-direction: column; gap: 8px; }
-.ts-opt {
-  display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px;
-  font-family: inherit; text-align: left; color: var(--ink); cursor: pointer;
-  background: var(--card); border: 1px solid var(--border); border-radius: 12px;
-  transition: border-color .15s, background-color .15s;
-}
-.ts-opt:hover { border-color: var(--sky); background: rgba(41,171,226,.06); }
-.ts-opt:focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
-.ts-pic { display: flex; gap: 4px; flex-shrink: 0; }
-.ts-pg {
-  width: 72px; height: 46px; display: flex; align-items: center; justify-content: center;
-  font-size: 17px; line-height: 1; color: #111; background: #fff;
-  border: 1px solid var(--border); border-radius: 6px; overflow: hidden; white-space: nowrap;
-}
-.ts-pg [data-nk] { border-radius: 2px; }
-.ts-txt { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.ts-name { font-size: 13px; font-weight: 600; color: var(--navy); }
-.ts-desc { font-size: 11px; line-height: 1.45; color: #4f6d8a; }
-.ts-keep { display: block; width: 100%; margin-top: 10px; }
-.ts-keep[hidden] { display: none; }
 
 /* ── Top bar: Tools (narrow screens) · tabs · Search, Tikkun, Print ── */
 .topbar { gap: 10px; padding-right: 16px; overflow: visible; z-index: 45; }   /* My sheets opens over the bars below */
@@ -752,7 +754,7 @@ input[type=range]:focus-visible, .switch input:focus-visible + .track {
 .viewer.tikkun { display: grid; grid-template-columns: 1fr 1fr; }
 .viewer.tikkun .pane { padding: 0 24px; }
 .viewer.tikkun .pane + .pane { border-right: 1px solid var(--border); }
-/* Two sides: the side the settings change is framed; each side's name tag stays in view */
+/* Tikkun mode: the side the settings change is framed; each side's name tag stays in view */
 .side-tag { display: none; }
 .viewer.tikkun .pane { padding-bottom: 16px; transition: box-shadow .15s, background-color .15s; }
 .viewer.tikkun .pane.picked { border-radius: 10px; box-shadow: inset 0 0 0 2px var(--sky); background-color: rgba(41,171,226,.035); }
@@ -1833,62 +1835,37 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
     </div>
 
     <div class="controls">
-<!-- Student profiles: each student's settings, kept in this browser (app.js "Student profiles") -->
+<!-- Student profiles: each student's settings, kept in this browser (app.js "Student profiles"). The rest is in #stu-overlay -->
       <div class="row" id="row-student">
-        <div class="row-top">
-          <div class="row-icon i-sky">🎓</div>
-          <div class="row-body">
-            <div class="row-title">Student</div>
-            <div class="row-sub">Each student's settings, saved on this computer</div>
-          </div>
-        </div>
-        <select id="stu-pick" aria-label="Student">
-          <option value="">No students yet</option>
-        </select>
-        <div class="stu-btns">
-          <button type="button" class="btn sky" id="stu-save" disabled>Save</button>
-          <button type="button" class="btn" id="stu-new">+ New student</button>
-        </div>
-        <div class="stu-name" id="stu-name-box" hidden>
-          <input type="text" id="stu-name" maxlength="40" autocomplete="off" placeholder="First name or initials" aria-label="Student name">
-          <div class="stu-btns">
-            <button type="button" class="btn sky" id="stu-name-ok">Add</button>
-            <button type="button" class="btn" id="stu-name-cancel">Cancel</button>
-          </div>
+        <div class="stu-line">
+          <span aria-hidden="true">🎓</span>
+          <select id="stu-pick" aria-label="Student">
+            <option value="">No students yet</option>
+          </select>
+          <button type="button" class="btn sky" id="stu-save" hidden>Save</button>
+          <button type="button" class="btn" id="stu-open" title="Add students, put them in classes, print for a class">Classes</button>
         </div>
         <div class="status" id="stu-status" role="status"></div>
-        <button type="button" class="btn" id="stu-class" disabled title="The text on the page, once for each student you tick, each with their own settings">👥 Print for several students</button>
-        <details class="stu-more">
-          <summary>More: rename, delete, file</summary>
-          <div class="stu-more-body">
-            <div class="stu-btns">
-              <button type="button" class="btn" id="stu-rename" disabled>Rename</button>
-              <button type="button" class="btn" id="stu-delete" disabled>Delete</button>
-            </div>
-            <div class="stu-btns">
-              <button type="button" class="btn" id="stu-export" disabled title="Save the student list as a file, to use on another computer">Save to a file</button>
-              <button type="button" class="btn" id="stu-import" title="Add the students from a saved list">Load from a file</button>
-            </div>
-            <input type="file" id="stu-file" accept=".json,application/json" hidden>
-          </div>
-        </details>
       </div>
 
-<!-- Two sides (Tikkun): which side the settings below change (shown only when Two sides is on) -->
+<!-- Tikkun mode: which side the settings below change (shown only while it is on) -->
       <div class="row" id="side-card" style="display:none">
         <div class="row-top">
           <div class="row-icon i-gold">📖</div>
           <div class="row-body">
-            <div class="row-title">Two sides</div>
+            <div class="row-title">Tikkun mode</div>
             <div class="row-sub">Click a side of the page, or pick it here</div>
           </div>
         </div>
         <div class="side-label" id="side-seg-label">The settings below change</div>
         <div class="seg" id="side-seg" dir="rtl" role="group" aria-labelledby="side-seg-label">
           <button class="active" data-m="R">Right side</button>
-          <button data-m="B">Both</button>
           <button data-m="L">Left side</button>
         </div>
+        <label class="nk-adv-switch-row" for="side-both">
+          <div class="row-body"><div class="row-title">Change both sides together</div></div>
+          <div class="switch sm"><input type="checkbox" id="side-both"><span class="track"></span></div>
+        </label>
         <div class="seg" id="content-seg">
           <button class="active" data-m="full">Niqqud &amp; trope</button>
           <button data-m="stam">Letters only</button>
@@ -1896,7 +1873,7 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
         <div class="status warn" id="side-note" role="status" hidden></div>
         <div class="stu-btns">
           <button type="button" class="btn" id="side-copy" title="Make the other side the same as this one (it keeps its Niqqud &amp; trope or Letters only)">Copy to the other side</button>
-          <button type="button" class="btn" id="side-layout" title="Torah reading practice, with and without colour, or two of your own">Pick a layout</button>
+          <button type="button" class="btn" id="side-reset" title="Right: niqqud and trope. Left: only the letters, in the Ashkenaz Torah font">Back to the usual Tikkun</button>
         </div>
       </div>
 
@@ -1940,18 +1917,39 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
           <span>pt</span>
         </div>
       </div>
-<!-- Spacing: letters, words, lines -->
+<!-- Letter spacing: one slider, as in Otiyot+; words and lines under Advanced -->
       <div class="row" id="row-spacing">
         <div class="row-top">
           <div class="row-icon i-soft">↔</div>
           <div class="row-body">
-            <div class="row-title">Spacing</div>
-            <div class="row-sub">Extra room between letters, words and lines</div>
+            <div class="row-title">Letter Spacing</div>
+            <div class="row-sub">Extra space between Hebrew letters</div>
+          </div>
+          <span class="val" id="ls-val">0px</span>
+        </div>
+        <input type="range" id="ls" min="0" max="10" step="1" value="0" aria-label="Letter spacing">
+        <div class="divider"></div>
+        <div class="strip" id="sp-strip" role="button" tabindex="0" aria-expanded="false" aria-controls="sp-panel" aria-label="Advanced spacing: words and lines">
+          <span class="sp-now" id="sp-now"></span>
+          <span class="hint">Advanced</span>
+          <span class="chev" id="sp-chev">▼</span>
+        </div>
+        <div class="panel" id="sp-panel">
+          <div class="panel-block">
+            <label class="nk-adv-switch-row" for="wa">
+              <div class="row-body">
+                <div class="row-title">Wider gaps between words</div>
+                <div class="row-sub">They grow along with the letter spacing</div>
+              </div>
+              <div class="switch">
+                <input type="checkbox" id="wa" checked>
+                <span class="track"></span>
+              </div>
+            </label>
+            <div class="sp-line"><label for="ws">Words</label><input type="range" id="ws" min="0" max="40" step="2" value="0"><span class="val" id="ws-val">0px</span></div>
+            <div class="sp-line"><label for="lh">Lines</label><input type="range" id="lh" min="0" max="100" step="10" value="0"><span class="val" id="lh-val">+0%</span></div>
           </div>
         </div>
-        <div class="sp-line"><label for="ls">Letters</label><input type="range" id="ls" min="0" max="10" step="1" value="0"><span class="val" id="ls-val">0px</span></div>
-        <div class="sp-line"><label for="ws">Words</label><input type="range" id="ws" min="0" max="40" step="2" value="0"><span class="val" id="ws-val">0px</span></div>
-        <div class="sp-line"><label for="lh">Lines</label><input type="range" id="lh" min="0" max="100" step="10" value="0"><span class="val" id="lh-val">+0%</span></div>
       </div>
 
 <!-- Color Niqqud -->
@@ -2042,9 +2040,9 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
               <span>Shoresh colour</span>
             </div>
             <div class="seg" id="sh-mode">
-              <button data-m="bar">Underline</button>
-              <button data-m="char">Letters</button>
               <button class="active" data-m="word">Whole word</button>
+              <button data-m="char">Letters</button>
+              <button data-m="bar">Underline</button>
             </div>
             <div>
               <div class="op-top"><span>Opacity</span><span id="sh-op-val">50%</span></div>
@@ -2081,8 +2079,9 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
               <button class="btn off" id="tp-all-off">✕ All off</button>
             </div>
             <div class="seg" id="tp-mode">
-              <button data-m="mark">Marks only</button>
               <button class="active" data-m="char">Whole word</button>
+              <button data-m="letter">Letter</button>
+              <button data-m="mark">Marks only</button>
             </div>
             <div>
               <div class="op-top"><span>Opacity</span><span id="tp-op-val">50%</span></div>
@@ -2143,10 +2142,10 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
             <input type="file" id="sheet-file" accept=".json,application/json" hidden>
           </div>
         </details>
-        <button type="button" class="top-btn" id="btn-tikkun" aria-pressed="false" title="Two sides: the text twice, side by side, each side with its own settings (like a Tikkun)"><span class="ti" aria-hidden="true">📖</span><span class="tl">Two sides</span></button>
+        <button type="button" class="top-btn" id="btn-tikkun" aria-pressed="false" title="Tikkun mode: the text twice, side by side. Right: with niqqud. Left: only the letters, as in a Sefer Torah"><span class="ti" aria-hidden="true">📖</span><span class="tl">Tikkun mode</span></button>
         <div class="print-btns">
           <button type="button" class="top-btn primary" id="btn-print" title="Print the page, or save it as a PDF"><span class="ti" aria-hidden="true">🖨️</span><span class="tl">Print / PDF</span></button>
-          <button type="button" class="top-btn primary" id="btn-print-class" title="Print for several students, each with their own settings" aria-label="Print for several students" hidden>👥</button>
+          <button type="button" class="top-btn primary" id="btn-print-class" title="Print for a class, each student with their own settings" aria-label="Print for a class" hidden>👥</button>
         </div>
       </div>
     </header>
@@ -2288,29 +2287,33 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
   </div>
 </div>
 
-<!-- Two sides: what the two sides are for (app.js "Two sides"). Each picture: right side, then left. -->
-<div class="cp-overlay" id="ts-overlay">
-  <div class="ts-card" role="dialog" aria-modal="true" aria-labelledby="ts-title" aria-describedby="ts-sub">
+<!-- Students and classes (app.js "Student profiles") -->
+<div class="cp-overlay" id="stu-overlay">
+  <div class="ts-card" role="dialog" aria-modal="true" aria-labelledby="stu-title">
     <div class="cp-head">
-      <div class="cp-title" id="ts-title">What are the two sides for?</div>
-      <button type="button" class="cp-close" id="ts-close" aria-label="Close">✕</button>
+      <div class="cp-title" id="stu-title">Students and classes</div>
+      <button type="button" class="cp-close" id="stu-close" aria-label="Close">✕</button>
     </div>
-    <p class="ts-sub" id="ts-sub">Pick one. You can still change each side after.</p>
-    <div class="ts-list">
-      <button type="button" class="ts-opt" data-k="torah">
-        <span class="ts-pic" dir="rtl" aria-hidden="true"><span class="ts-pg">בְּרֵאשִׁ֖ית</span><span class="ts-pg ts-scroll">בראשית</span></span>
-        <span class="ts-txt"><span class="ts-name">Torah reading practice</span><span class="ts-desc">Like a Tikkun. Right: niqqud and trope. Left: only the letters, as in a Sefer Torah.</span></span>
-      </button>
-      <button type="button" class="ts-opt" data-k="colour">
-        <span class="ts-pic" dir="rtl" aria-hidden="true"><span class="ts-pg"><span data-nk="shva_na">בְּ</span><span data-nk="tsere">רֵ</span>א<span data-nk="hiriq">שִׁ</span>ית</span><span class="ts-pg">בְּרֵאשִׁית</span></span>
-        <span class="ts-txt"><span class="ts-name">With and without colour</span><span class="ts-desc">Right: your colours. Left: the same text with no colour.</span></span>
-      </button>
-      <button type="button" class="ts-opt" data-k="own">
-        <span class="ts-pic" dir="rtl" aria-hidden="true"><span class="ts-pg">בְּרֵאשִׁית</span><span class="ts-pg">בְּרֵאשִׁית</span></span>
-        <span class="ts-txt"><span class="ts-name">Two of my own</span><span class="ts-desc">Both sides start like the page now. Then change each side.</span></span>
-      </button>
+    <div class="cls-chips" id="stu-classes" role="group" aria-label="Show"></div>
+    <label class="stu-ask" for="stu-name" id="stu-ask">New student</label>
+    <div class="stu-btns stu-add">
+      <input type="text" id="stu-name" maxlength="2000" autocomplete="off">
+      <button type="button" class="btn sky" id="stu-name-ok">Add</button>
+      <button type="button" class="btn" id="stu-name-cancel" hidden>Cancel</button>
     </div>
-    <button type="button" class="btn ts-keep" id="ts-keep" hidden>Go back to the last two sides</button>
+    <p class="ts-sub stu-tip" id="stu-tip"></p>
+    <div class="cls-list" id="stu-list" role="group" aria-label="Students"></div>
+    <div class="status" id="stu-note" role="status"></div>
+    <div class="stu-btns" id="stu-class-btns" hidden>
+      <button type="button" class="btn" id="class-rename">Rename class</button>
+      <button type="button" class="btn" id="class-delete">Delete class</button>
+    </div>
+    <button type="button" class="btn sky stu-print" id="stu-class" title="The text on the page, once for each student, each with their own settings">Print for several students</button>
+    <div class="stu-btns">
+      <button type="button" class="btn" id="stu-export" title="Save the students and classes as a file, to use on another computer">Save to a file</button>
+      <button type="button" class="btn" id="stu-import" title="Add the students and classes from a saved file">Load from a file</button>
+    </div>
+    <input type="file" id="stu-file" accept=".json,application/json" hidden>
   </div>
 </div>
 
@@ -2318,10 +2321,11 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
 <div class="cp-overlay" id="cls-overlay">
   <div class="ts-card" role="dialog" aria-modal="true" aria-labelledby="cls-title" aria-describedby="cls-what">
     <div class="cp-head">
-      <div class="cp-title" id="cls-title">Print for several students</div>
+      <div class="cp-title" id="cls-title">Print for a class</div>
       <button type="button" class="cp-close" id="cls-close" aria-label="Close">✕</button>
     </div>
     <p class="ts-sub" id="cls-what"></p>
+    <div class="cls-chips" id="cls-classes" role="group" aria-label="Class"></div>
     <div class="cls-list" id="cls-list" role="group" aria-label="Students"></div>
     <button type="button" class="cls-all" id="cls-all">Tick all</button>
     <p class="cls-tip">Does your printer use both sides of the paper? Choose one side in the print window, so no two students share a page.</p>
