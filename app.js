@@ -1707,7 +1707,11 @@ function seg(id, cb) {
   $(id).onclick = e => { const b = e.target.closest('button'); if (b) { setSeg(id, b.dataset.m); cb(b.dataset.m); } };
 }
 function panel(strip, pnl, chev) {
-  $(strip).onclick = () => { const o = $(pnl).classList.toggle('open'); $(chev).textContent = o ? '▲' : '▼'; };
+  const s = $(strip);
+  const flip = () => { const o = $(pnl).classList.toggle('open'); $(chev).textContent = o ? '▲' : '▼'; s.setAttribute('aria-expanded', o); };
+  s.onclick = flip;
+  // The strip is a div with role=button, so Enter and Space are ours to handle
+  s.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (!e.repeat) flip(); } };
 }
 
 /* ───────── Niqqud font: the vowels from a second font ───────── */
@@ -3359,7 +3363,7 @@ function makeNikudRow(n, p) {
   const row = document.createElement('div');
   row.className = 'nk-row';
   row.innerHTML = `<button class="swatch" style="background:${k.color}" aria-label="${n.n} colour"></button><span class="nk-char">ב${n.m}</span><span class="nk-label">${n.n}</span>` +
-    `<label class="switch sm"><input type="checkbox" ${k.on ? 'checked' : ''}><span class="track"></span></label>`;
+    `<label class="switch sm"><input type="checkbox" aria-label="${n.n}" ${k.on ? 'checked' : ''}><span class="track"></span></label>`;
   const col = row.children[0], sw = row.querySelector('input');
   col.onclick = () => openPicker({ title: n.n + ' colour', preview: 'ב' + n.m, color: k.color, def: n.c, all: true,
     onApply: c => { k.color = c; col.style.background = c; applyStyles(); } });
@@ -3393,7 +3397,7 @@ function buildTropes() {
     const k = p.tp.keys[t.k], row = document.createElement('div');
     row.className = 'nk-row';
     row.innerHTML = `<button class="swatch" style="background:${k.color}" aria-label="${t.n} colour"></button><span class="nk-char">ב${t.m}</span><span class="nk-label">${t.n}</span>` +
-      `<label class="switch sm"><input type="checkbox" ${k.on ? 'checked' : ''}><span class="track"></span></label>`;
+      `<label class="switch sm"><input type="checkbox" aria-label="${t.n}" ${k.on ? 'checked' : ''}><span class="track"></span></label>`;
     const col = row.children[0], sw = row.querySelector('input');
     col.onclick = () => openPicker({ title: t.n + ' colour', preview: 'ב' + t.m, color: k.color, def: t.c, all: false,
       onApply: c => { k.color = c; col.style.background = c; applyStyles(); } });
@@ -3478,8 +3482,14 @@ function openPicker(o) {
   $('cp-grid').innerHTML = PALETTE.map(c => `<button class="cp-chip" data-c="${c}" style="background:${c}" aria-label="${c}"></button>`).join('');
   $('cp-resetall').style.display = o.all ? 'block' : 'none';
   cpSet(o.color); $('cp-overlay').classList.add('open');
+  cpOpener = document.activeElement;   // the keyboard goes into the picker, and back when it closes
+  ($('cp-grid').querySelector('.selected') || $('cp-hex')).focus();
 }
-const closePicker = () => { $('cp-overlay').classList.remove('open'); cp = null; };
+let cpOpener = null;
+const closePicker = () => {
+  $('cp-overlay').classList.remove('open'); cp = null;
+  if (cpOpener && document.contains(cpOpener)) cpOpener.focus();
+};
 function initPicker() {
   $('cp-grid').onclick = e => { const b = e.target.closest('.cp-chip'); if (b) cpSet(b.dataset.c); };
   $('cp-hex').oninput = e => {
