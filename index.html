@@ -594,6 +594,15 @@ input[type=range]:focus-visible, .switch input:focus-visible + .track {
   font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--navy);
 }
 .preview-end-sub { font-size: 11.5px; font-weight: 400; color: var(--muted); margin-top: 3px; }
+.btn-more-preview {
+  font-family: inherit; font-size: 13px; font-weight: 600;
+  padding: 8px 14px;
+  background: transparent; color: #fff;
+  border: 1.5px solid rgba(255,255,255,.45); border-radius: 999px; cursor: pointer;
+  white-space: nowrap; transition: background .15s, border-color .15s;
+}
+.btn-more-preview:hover { background: rgba(255,255,255,.12); border-color: #fff; }
+.btn-more-preview:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .btn-full-preview {
   display: inline-flex; align-items: center; gap: 8px;
   font-family: inherit; font-size: 13px; font-weight: 600;
@@ -608,6 +617,7 @@ input[type=range]:focus-visible, .switch input:focus-visible + .track {
 .btn-full-preview:active { transform: none; box-shadow: none; }
 .btn-full-preview:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 @media (max-width: 640px) { .preview-note .preview-sub { display: none; } }
+@media (max-width: 480px) { .preview-note { display: none; } .preview-load-bar { padding: 7px; gap: 8px; } }
 /* Keep the last lines of the preview clear of the floating pill */
 .viewer.is-preview { position: relative; padding-bottom: 104px; }
 .footer {
@@ -2221,10 +2231,11 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
           </div>
         </div>
         <div class="preview-load-bar" id="preview-load-bar" role="status" hidden>
-          <span class="preview-note" title="Only the first portion is rendered on screen, so word and root search cover just this slice. Print opens the complete text.">
+          <span class="preview-note" title="Only the first portion is rendered on screen, so word and root search cover just this slice. Show more adds the next part. Print opens the complete text.">
             <span class="preview-badge">Preview only</span>
             <span class="preview-sub">Showing the first part of the text</span>
           </span>
+          <button type="button" class="btn-more-preview" id="btn-more-preview" title="Put the next part of the text on the screen">Show more</button>
           <button type="button" class="btn-full-preview" id="btn-full-preview">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="7" rx="1"/></svg>
             Print full text

@@ -1657,6 +1657,7 @@ const SAMPLE = ['בָּרוּךְ אַתָּה יְהֹוָה אֱלֹהֵינו
   'בְּרֵאשִׁית בָּרָא אֱלֹהִים אֵת הַשָּׁמַיִם וְאֵת הָאָרֶץ׃'];
 
 let _renderToken = 0, _pendingFlush = null, _restorePreviewAfterPrint = false, _shownPart = 1;
+let _moreParts = 0, _moreOf = '';   // "Show more": how many more parts are open, and of which text
 const _bookJsonCache = new Map();   // url -> parsed JSON (books stay parsed between visits)
 const _rashiJsonCache = new Map();  // url -> parsed commentary chapters
 const _missingUrls = new Set();     // commentary urls known to 404
@@ -3125,6 +3126,9 @@ function render() {
   const token = ++_renderToken;   // cancels any chunked render still streaming in
   _pendingFlush = null;
   studentsChanged();   // remember what is on the page (pageNow)
+  const loadBar = $('preview-load-bar');
+  if (loadBar) loadBar.hidden = true;   // before the daf and the empty page, which never have it
+  v.classList.remove('is-preview');
   // Vilna three-column layout for Gemara (async)
   if (corpus === 'gemara' && showVilna && chapters.length) {
     renderVilnaGemara();
@@ -3182,10 +3186,6 @@ function render() {
   // Two sides: each side starts with its name tag (syncSideUI writes it; a click on it picks that side)
   const tag = id => tikkun ? `<button type="button" class="side-tag" data-side="${id}"></button>` : '';
   v.innerHTML = jobs.map(j => `<div class="pane" id="pane-${j.id}">${tag(j.id)}${j.id === ids[0] ? banner : ''}</div>`).join('');
-  v.classList.remove('is-preview');
-  const loadBar = $('preview-load-bar');
-  if (loadBar) loadBar.hidden = true;
-
   // characters of HTML for the initial locked preview: about 50 pesukim, so nearly every aliyah and perek shows
   // whole (a slider step takes ~0.1 s there); a part of the Siddur (a few hundred words) shows whole
   const FIRST_BUDGET = corpus === 'siddur' ? 500000 : 400000;
@@ -3219,12 +3219,26 @@ function render() {
     updateCount();
     requestAnimationFrame(() => { if (token === _renderToken) markPdfPageBreaks(); });
   };
-  const more = sliceInto(FIRST_BUDGET);
-  _shownPart = jobs[0].pos / Math.max(1, jobs[0].pieces.length);   // how much of it is on the screen (printPages)
+  // The parts opened with "Show more" stay open (after a print, a change of settings) while the text is the same
+  const { opts: _o, root: _r, ...text } = pageNow() || {}, textKey = JSON.stringify(text);
+  if (textKey !== _moreOf) { _moreOf = textKey; _moreParts = 0; }
+  const more = sliceInto(FIRST_BUDGET * (1 + _moreParts));
+  const shownNow = () => { _shownPart = jobs[0].pos / Math.max(1, jobs[0].pieces.length); };   // how much of it is on the screen (printPages)
+  shownNow();
   applyStyles();
   if (more) {
-    // Stay locked on the first chunk. Print expands only for the print job, then restores.
+    // Stay locked on what is shown. Print expands only for the print job, then restores.
     setPreviewUI(true);
+    const moreBtn = $('btn-more-preview');
+    if (moreBtn) moreBtn.onclick = () => {   // one more part, under what is there
+      if (token !== _renderToken) return;
+      _moreParts++;
+      const left = sliceInto(FIRST_BUDGET);
+      shownNow(); applyStyles();
+      if (!left) { finish(); return; }
+      updateCount();
+      requestAnimationFrame(() => { if (token === _renderToken) markPdfPageBreaks(); });
+    };
     _pendingFlush = () => {
       // Expand for print only — afterprint will re-render the locked preview
       _restorePreviewAfterPrint = true;
