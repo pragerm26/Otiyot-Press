@@ -1332,6 +1332,64 @@ const PARSHA_LIST = Object.entries(ALIYOS).flatMap(([book, s]) => s.split('|').m
   const [from, to] = r.split('-');
   return [from, to.includes(':') ? to : from.split(':')[0] + ':' + to];
 }) }))).map((p, i) => ({ name: PARSHIYOS[i], ...p }));
+/** Shabbos Shuvah, and Vayeilech when it is read alone (it always falls then). Ashkenaz as in the ArtScroll Chumash. */
+const SHUVAH = 'Hosea 14:2-10, Joel 2:15-27, Micah 7:18-20 / Hosea 14:2-10, Micah 7:18-20';
+/** The haftorah of each parsha, in the order of PARSHIYOS: "Ashkenaz / Sefardi" where they differ. A part may name another book
+ *  ("Hosea 14:2-10, Joel 2:15-27"). From the usual lists (Wikipedia's "Haftara"), each part's first and last pasuk checked against
+ *  the Tanach text in texts/, whose numbering is used (Rosh Hashanah day 2 is Jeremiah 31:2-20 here). A pasuk said again at the end
+ *  (Isaiah 66:23, Malachi 3:23) is printed once. */
+const HAFT_PARSHA = ['Isaiah 42:5-43:10 / Isaiah 42:5-21', 'Isaiah 54:1-55:5 / Isaiah 54:1-10', 'Isaiah 40:27-41:16', 'II Kings 4:1-37 / II Kings 4:1-23',
+  'I Kings 1:1-31', 'Malachi 1:1-2:7', 'Hosea 12:13-14:10 / Hosea 11:7-12:12', 'Obadiah 1:1-21', 'Amos 2:6-3:8', 'I Kings 3:15-4:1', 'Ezekiel 37:15-28',
+  'I Kings 2:1-12', 'Isaiah 27:6-28:13, 29:22-23 / Jeremiah 1:1-2:3', 'Ezekiel 28:25-29:21', 'Jeremiah 46:13-28', 'Judges 4:4-5:31 / Judges 5:1-31',
+  'Isaiah 6:1-7:6, 9:5-6 / Isaiah 6:1-13', 'Jeremiah 34:8-22, 33:25-26', 'I Kings 5:26-6:13', 'Ezekiel 43:10-27', 'I Kings 18:1-39 / I Kings 18:20-39',
+  'I Kings 7:40-50 / I Kings 7:13-26', 'I Kings 7:51-8:21 / I Kings 7:40-50', 'Isaiah 43:21-44:23', 'Jeremiah 7:21-8:3, 9:22-23',
+  'II Samuel 6:1-7:17 / II Samuel 6:1-19', 'II Kings 4:42-5:19', 'II Kings 7:3-20', 'Amos 9:7-15 / Ezekiel 22:1-16', 'Ezekiel 22:1-16 / Ezekiel 20:2-20',
+  'Ezekiel 44:15-31', 'Jeremiah 32:6-27', 'Jeremiah 16:19-17:14', 'Hosea 2:1-22', 'Judges 13:2-25', 'Zechariah 2:14-4:7', 'Joshua 2:1-24',
+  'I Samuel 11:14-12:22', 'Judges 11:1-33', 'Micah 5:6-6:8', 'I Kings 18:46-19:21', 'Jeremiah 1:1-2:3', 'Jeremiah 2:4-28, 3:4 / Jeremiah 2:4-28, 4:1-2',
+  'Isaiah 1:1-27', 'Isaiah 40:1-26', 'Isaiah 49:14-51:3', 'Isaiah 54:11-55:5', 'Isaiah 51:12-52:12', 'Isaiah 54:1-10', 'Isaiah 60:1-22',
+  'Isaiah 61:10-63:9', SHUVAH, 'II Samuel 22:1-51', 'Joshua 1:1-18 / Joshua 1:1-9'];
+/** The haftorahs of special Shabbosos, Yom Tov and fast days, in the order of the year: [group, name, refs]. Sheets keep a haftorah
+ *  by its name: when one is renamed, the old id must still find it. */
+const HAFT_DAYS = [
+  ['Special Shabbosos', 'Shabbos Rosh Chodesh', 'Isaiah 66:1-24'], ['Special Shabbosos', 'Machar Chodesh', 'I Samuel 20:18-42'],
+  ['Special Shabbosos', 'Shabbos Shuvah', SHUVAH], ['Special Shabbosos', 'Shabbos Chol HaMoed Sukkos', 'Ezekiel 38:18-39:16'],
+  ['Special Shabbosos', 'First Shabbos Chanukah', 'Zechariah 2:14-4:7'], ['Special Shabbosos', 'Second Shabbos Chanukah', 'I Kings 7:40-50'],
+  ['Special Shabbosos', 'Parshas Shekalim', 'II Kings 12:1-17 / II Kings 11:17-12:17'], ['Special Shabbosos', 'Parshas Zachor', 'I Samuel 15:2-34 / I Samuel 15:1-34'],
+  ['Special Shabbosos', 'Parshas Parah', 'Ezekiel 36:16-38 / Ezekiel 36:16-36'], ['Special Shabbosos', 'Parshas HaChodesh', 'Ezekiel 45:16-46:18 / Ezekiel 45:18-46:15'],
+  ['Special Shabbosos', 'Shabbos HaGadol', 'Malachi 3:4-24'], ['Special Shabbosos', 'Shabbos Chol HaMoed Pesach', 'Ezekiel 37:1-14'],
+  ['Yom Tov', 'Rosh Hashanah day 1', 'I Samuel 1:1-2:10'], ['Yom Tov', 'Rosh Hashanah day 2', 'Jeremiah 31:2-20'],
+  ['Yom Tov', 'Yom Kippur Shacharis', 'Isaiah 57:14-58:14'], ['Yom Tov', 'Yom Kippur Mincha', 'Jonah 1:1-4:11, Micah 7:18-20'],
+  ['Yom Tov', 'Sukkos day 1', 'Zechariah 14:1-21'], ['Yom Tov', 'Sukkos day 2', 'I Kings 8:2-21'], ['Yom Tov', 'Shemini Atzeres', 'I Kings 8:54-66'],
+  ['Yom Tov', 'Simchas Torah', 'Joshua 1:1-18 / Joshua 1:1-9'],
+  ['Yom Tov', 'Pesach day 1', 'Joshua 3:5-7, 5:2-6:1, 6:27 / Joshua 5:2-6:1, 6:27'], ['Yom Tov', 'Pesach day 2', 'II Kings 23:1-9, 23:21-25'],
+  ['Yom Tov', 'Pesach day 7', 'II Samuel 22:1-51'], ['Yom Tov', 'Pesach day 8', 'Isaiah 10:32-12:6'],
+  ['Yom Tov', 'Shavuos day 1', 'Ezekiel 1:1-28, 3:12'], ['Yom Tov', 'Shavuos day 2', 'Habakkuk 2:20-3:19'],
+  ['Fast days', "Tisha B'Av Shacharis", 'Jeremiah 8:13-9:23'], ['Fast days', "Tisha B'Av Mincha", 'Isaiah 55:6-56:8 / Hosea 14:2-10'],
+  ['Fast days', 'Fast day Mincha', 'Isaiah 55:6-56:8']];
+/** "Isaiah 6:1-7:6, 9:5-6" → [{ book, from: [6, 1], to: [7, 6] }, …]; a part without a book is in the one before it. null if it can't be read. */
+function haftParts(refs, book = '') {
+  const out = [];
+  for (const raw of String(refs).replace(/[–—]/g, '-').split(/\s*,\s*/)) {
+    const m = raw.trim().match(/^(?:((?:I{1,2} )?[A-Z][A-Za-z ]*?) )?(\d{1,3}):(\d{1,3})(?:-(?:(\d{1,3}):)?(\d{1,3}))?$/);
+    if (!m) return null;
+    if (m[1]) book = m[1];
+    const from = [+m[2], +m[3]], to = m[5] ? [m[4] ? +m[4] : from[0], +m[5]] : from;
+    if (!book || to[0] < from[0] || (to[0] === from[0] && to[1] < from[1])) return null;
+    out.push({ book, from, to });
+  }
+  return out.length ? out : null;
+}
+const haftSlug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+/** Every haftorah, once for each custom: { id ("p1-a", "shabbos-shuvah-s"), name, group (the menu's heading), cust ('' when all say the
+ *  same, 'Ashkenaz', 'Sefardi'), refs, parts }. */
+const HAFT_LIST = [...HAFT_PARSHA.map((r, p) => ['p' + p, PARSHA_LIST[p].book, PARSHIYOS[p], r]), ...HAFT_DAYS.map(([g, name, r]) => [haftSlug(name), g, name, r])]
+  .flatMap(([id, group, name, r]) => {
+    const two = r.split(' / ');
+    return two.map((refs, c) => {
+      const cust = two.length > 1 ? ['Ashkenaz', 'Sefardi'][c] : '';
+      return { id: id + (cust ? '-' + cust[0].toLowerCase() : ''), name, group, cust, refs, parts: haftParts(refs) };
+    });
+  });
 /** The openings to look for in a piece, by its place. None on fasts, special Shabbosos and most brachos: there a known opening is a quote. */
 function siddurMarksFor([, day, svc, part], path) {
   const M = SIDDUR_MARKS;
@@ -1693,7 +1751,7 @@ function hardWords(words, n, max) {
   return top.sort((a, b) => a.at - b.at);
 }
 
-if (typeof module !== 'undefined') module.exports = { wordKey, wordWeight, hardWords, setCommonWords, shemWord, pointedWord, katanLetters, katanByRule, shvaKey, setKatanWords, allKamatz, isKol, WORD_RE,
+if (typeof module !== 'undefined') module.exports = { HAFT_LIST, haftParts, PARSHA_LIST, wordKey, wordWeight, hardWords, setCommonWords, shemWord, pointedWord, katanLetters, katanByRule, shvaKey, setKatanWords, allKamatz, isKol, WORD_RE,
   setTanachMarks: on => { tanachMarks = on; }, rootHits, wordHTML, textHTML, toChapters, clusters, clusterKeys, normRoot, setFormRoots, rootKeyOf, vowelKey };
 
 /* ───────── Helpers ───────── */
@@ -2245,14 +2303,7 @@ function parseRangeFromBoxes() {
     return { from, to, fromLabel: from.label, toLabel: to.label };
   }
 
-  // Mishnah: chapter numbers
-  if (corpus === 'mishna') {
-    const a = parseInt(fromRaw, 10);
-    const b = parseInt(toRaw || fromRaw, 10);
-    if (!a || !b) return null;
-    return { from: { ch: a, v: 1 }, to: { ch: b, v: 9999 } };
-  }
-
+  // Tanach and Mishna: perek or perek:pasuk / perek:mishna
   const from = parseRef(fromRaw || '1:1');
   if (!from) return null;
   let to;
@@ -2481,7 +2532,7 @@ async function ensureTranslation() {
   if (!translationChapters) translationChapters = [];
   const arr = translationChapters;
   const have = new Set(arr.map(x => x.label));
-  const need = getSource().filter(c => c.label && !have.has(c.label));
+  const need = getSource().filter((c, i, all) => c.label && !c.other && !have.has(c.label) && all.findIndex(x => x.label === c.label) === i);
   if (!need.length) return false;
   const got = await loadEnglishTranslation(item.title, need.map(c => ({ label: c.label })));
   if (translationChapters !== arr) return false; // book / tab changed while we waited
@@ -2652,13 +2703,6 @@ function filterByCorpusRange(chaps, range) {
       return k >= a && k <= b;
     });
   }
-  if (corpus === 'mishna') {
-    const a = range.from.ch, b = range.to.ch;
-    return chaps.filter((c, ci) => {
-      const n = parseInt(c.label, 10) || (ci + 1);
-      return n >= a && n <= b;
-    });
-  }
   return filterChaptersByRange(chaps, range);
 }
 
@@ -2671,7 +2715,6 @@ function rangeBoundsError(range, chaps) {
 
   const fmt = (r) => {
     if (corpus === 'gemara') return range.fromLabel || (r.ch + (r.v ? 'b' : 'a'));
-    if (corpus === 'mishna') return String(r.ch);
     return r.v >= 9999 ? String(r.ch) : `${r.ch}:${r.v}`;
   };
   const left = fmt(range.from);
@@ -2689,7 +2732,8 @@ function rangeBoundsError(range, chaps) {
     if (range.from.ch === range.to.ch) {
       const mv = maxV(range.from.ch);
       if (range.from.v > mv || (range.to.v < 9999 && range.to.v > mv)) {
-        return `Chapter ${range.from.ch} only has ${mv} verse${mv === 1 ? '' : 's'} — ${left}–${right} not found`;
+        const unit = corpus === 'mishna' ? (mv === 1 ? 'mishna' : 'mishnayos') : mv === 1 ? 'verse' : 'verses';
+        return `Chapter ${range.from.ch} only has ${mv} ${unit} — ${left}–${right} not found`;
       }
     }
   }
@@ -2702,6 +2746,7 @@ function rangeBoundsError(range, chaps) {
 /** Chapters in the current selection (full book, or pasuk/daf range). */
 function getVisibleChapters() {
   if (!chapters.length) return [];
+  if (haftNow && corpus === 'tanach') return haftNow.src;
   if (pasukRange && (corpus === 'tanach' || corpus === 'mishna' || corpus === 'gemara')) {
     return filterByCorpusRange(chapters, pasukRange);
   }
@@ -2723,7 +2768,7 @@ function getSource() {
   let src = getVisibleChapters();
   const sel = $('select-chapter') ? $('select-chapter').value : 'all';
   // Range or "Whole selection" → everything; otherwise the chosen chapter only
-  if (pasukRange || !sel || sel === 'all') {
+  if (haftNow || pasukRange || !sel || sel === 'all') {
     return src.map(c => ({ ...c, num: true }));
   }
   const i = parseInt(sel, 10);
@@ -3153,7 +3198,7 @@ function pageJobs(ids, src, profs) {
     const pieces = [];
     src.forEach((c, ci) => {
       if (c.where) pieces.push(() => `<div class="ch sid-where" dir="ltr">${esc(c.where)}</div>`);
-      if (c.label) pieces.push(() => `<div class="ch${corpus === 'siddur' ? ' sid-title" dir="ltr' : ''}">${esc(String(c.label))}</div>`);
+      if (c.label) pieces.push(() => `<div class="ch${corpus === 'siddur' ? ' sid-title" dir="ltr' : ''}">${esc(String(c.head || c.label))}</div>`);
       const verseNums = c.verseNums || null;
       const isGemara = corpus === 'gemara';
       (c.verses || []).forEach((txt, i) => pieces.push(() => {
@@ -3171,11 +3216,11 @@ function pageJobs(ids, src, profs) {
         const tag = lineBreakPostPasuk ? 'p' : 'span';
         const idx = verseNums ? (verseNums[i] - 1) : i;
         // data-v = chapter:verse index, so Shoresh can read this pasuk's words from the Tanach answer key
-        const dv = corpus === 'tanach' ? ` data-v="${esc(String(c.label))}:${idx}"` : '';
+        const dv = corpus === 'tanach' && !c.other ? ` data-v="${esc(String(c.label))}:${idx}"` : '';   // c.other: a haftorah's part from another book
         const main = `<${tag} class="pasuk-unit"${dv}>${c.num ? `<span class="vn">${vn}</span>` : ''}${bodyHtml}</${tag}>`;
 
         let trHtml = '';
-        if (showTranslation && translationChapters) {
+        if (showTranslation && translationChapters && !c.other) {
           const tc = translationChapters.find(x => x.label === c.label);
           if (tc && tc.verses) {
             const en = tc.verses[idx];
@@ -3186,7 +3231,7 @@ function pageJobs(ids, src, profs) {
         // For non-Gemara (Tanach/Mishnah): pair Rashi by verse index.
         // For Gemara: Rashi/Tosafot are comment lists, not per-segment — dump after the daf.
         let rhHtml = '';
-        if (!isGemara && showRashi && rashiChapters) {
+        if (!isGemara && showRashi && rashiChapters && !c.other) {
           const rc = rashiChapters.find(x => x.label === c.label) || rashiChapters[ci];
           if (rc && rc.verses) {
             const rh = rc.verses[idx];
@@ -3261,7 +3306,7 @@ function render() {
     return;
   }
   v.classList.remove('vilna-mode');
-  syncParsha();
+  syncParsha(); syncHaft(); syncMishna();
   const ids = tikkun ? ['R', 'L'] : ['R'];
   const src = getSource();
   const hasReal = chapters.length > 0;
@@ -3289,15 +3334,13 @@ function render() {
     if (corpus === 'gemara') {
       left = pasukRange.fromLabel || (pasukRange.from.ch + (pasukRange.from.v ? 'b' : 'a'));
       right = pasukRange.toLabel || (pasukRange.to.ch + (pasukRange.to.v ? 'b' : 'a'));
-    } else if (corpus === 'mishna') {
-      left = String(pasukRange.from.ch);
-      right = String(pasukRange.to.ch);
     } else {
       const fmt = (r) => r.v >= 9999 ? String(r.ch) : `${r.ch}:${r.v}`;
       left = fmt(pasukRange.from); right = fmt(pasukRange.to);
     }
     banner = `<div class="range-banner">${parNow ? `${esc(parName(parNow))} (${left} – ${right})` : `Showing ${left} – ${right} (inclusive)`}</div>`;
   }
+  if (haftNow && corpus === 'tanach') banner = `<div class="range-banner">${esc(haftTitle(haftNow.h))}</div>`;
 
   // Classic full render — entire selection in the DOM (no virtual list)
   v.classList.remove('has-rashi');
@@ -3432,6 +3475,7 @@ function printLabel() {
     return refs.length ? book + ' ' + (refs.length > 1 ? refs[0] + '–' + refs[refs.length - 1] : refs[0]) : book;
   }
   const word = CH_WORD[corpus] || '';
+  if (haftNow) return haftTitle(haftNow.h);
   if (parNow) return `${parName(parNow)} (${book} ${parRange(parNow.n, parNow.a).join('–')})`;
   const from = $('range-from') ? $('range-from').value.trim() : '', to = $('range-to') ? $('range-to').value.trim() : '';
   if (pasukRange && from) return book + ' · ' + (to && to !== from ? from + '–' + to : from);
@@ -4189,7 +4233,7 @@ function fillChapterSelect() {
       visible.map((c, i) => `<option value="${i}">${CH_WORD[corpus] || ''}${esc(c.label)}</option>`).join('') +
       (visible.length > 1 ? '<option value="all">Whole selection</option>' : '');
     // A range of pesukim shows whole, so the menu says "Whole selection" while it is on
-    const was = chapSel._range; chapSel._range = corpus === 'tanach' && !!pasukRange && visible.length > 1;
+    const was = chapSel._range; chapSel._range = (corpus === 'tanach' || corpus === 'mishna') && !!pasukRange && visible.length > 1;
     if (visible.length) {
       if (chapSel._range || (prev === 'all' && !was)) chapSel.value = 'all';
       else {
@@ -4232,6 +4276,7 @@ function syncParsha() {
 }
 /** Show a parsha (a = -1) or one of its aliyos, opening its Chumash first if another book is open. */
 const pickParsha = guard(async (n, a) => {
+  haftNow = null;
   const i = library.tanach.findIndex(x => x.title === PARSHA_LIST[n].book);
   if (i < 0) { toast(PARSHA_LIST[n].book + ' is not in the library', 'warn'); return; }
   [$('range-from').value, $('range-to').value] = parRange(n, a);
@@ -4262,6 +4307,112 @@ function initParsha() {
     $('select-chapter').value = '0'; onChapterChange();   // "Parsha": back to choosing by chapter
   };
   $('select-aliyah').onchange = e => { if (parNow) pickParsha(parNow.n, +e.target.value); };
+}
+
+/* ───────── Haftorahs: one menu; the Navi opens on just those pesukim ───────── */
+let haftNow = null;          // { h: a HAFT_LIST entry, src: its pieces as getVisibleChapters gives them } while a haftorah is on the page
+let haftCust = 'Ashkenaz';   // the custom picked last: ◀ ▶ keep to it
+const haftTitle = h => `Haftorah ${h.name}${h.cust ? ', ' + h.cust : ''} (${h.refs.replace(/-/g, '–')})`;
+/** Open a haftorah: its first book in the book menu, its pieces (a part from another book too) on the page. */
+const pickHaft = guard(async id => {
+  const h = HAFT_LIST.find(x => x.id === id), lib = library.tanach || [];
+  if (!h || !h.parts) return;
+  const at = b => lib.findIndex(x => x.title === b), miss = h.parts.find(p => at(p.book) < 0);
+  if (miss) { toast(miss.book + ' is not in the library', 'warn'); return; }
+  const books = new Map();
+  for (const b of new Set(h.parts.map(p => p.book))) books.set(b, toChapters(await bookRoot(lib[at(b)])).filter(c => c.verses && c.verses.length));
+  const main = h.parts[0].book, many = books.size > 1;
+  const src = h.parts.flatMap(p => filterChaptersByRange(books.get(p.book), { from: { ch: p.from[0], v: p.from[1] }, to: { ch: p.to[0], v: p.to[1] } })
+    .map(c => ({ ...c, head: many ? p.book + ' ' + c.label : '', other: p.book === main ? '' : p.book })));
+  if (h.cust) haftCust = h.cust;
+  const i = at(main);
+  pasukRange = null; $('range-from').value = $('range-to').value = '';
+  if ($('select-category').value !== lib[i].section) { $('select-category').value = lib[i].section; fillBooks(); }
+  haftNow = { h, src };
+  if ($('select-title').value !== String(i) || !chapters.length) { $('select-title').value = String(i); await openBook(); }
+  else await applyTanachOptions();
+  $('text-viewer').scrollTop = 0;
+});
+/** ◀ ▶ while a haftorah is on the page: the one before or after, in the custom picked last. */
+function stepHaft(d) {
+  const L = HAFT_LIST;
+  for (let j = L.indexOf(haftNow.h) + d; j >= 0 && j < L.length; j += d) if (!L[j].cust || L[j].cust === haftCust) { pickHaft(L[j].id); return; }
+}
+/** The menu follows the page (every render). It is there on Torah and Nevi'im, and while a haftorah is shown. */
+function syncHaft() {
+  const sel = $('select-haft'); if (!sel) return;
+  if (corpus !== 'tanach') haftNow = null;
+  sel.hidden = corpus !== 'tanach' || (!haftNow && $('select-category').value === 'Ketuvim');
+  sel.value = haftNow ? haftNow.h.id : '';
+  if (!haftNow) return;
+  $('select-chapter').hidden = true;   // the haftorah is its own list of pesukim
+  [['ch-prev', 'Previous haftorah'], ['ch-next', 'Next haftorah']].forEach(([id, t]) => { const b = $(id); b.title = t; b.setAttribute('aria-label', t); });
+}
+function initHaft() {
+  const sel = $('select-haft'); if (!sel) return;
+  const groups = [...new Set(HAFT_LIST.map(h => h.group))];
+  sel.innerHTML = '<option value="">Haftorah</option>' + groups.map(g => `<optgroup label="${esc(g)}">` + HAFT_LIST.filter(h => h.group === g && h.parts)
+    .map(h => `<option value="${h.id}">${esc(h.name + (h.cust ? ' (' + h.cust + ')' : ''))}</option>`).join('') + '</optgroup>').join('');
+  sel.onchange = () => {
+    if (sel.value) { pickHaft(sel.value); return; }
+    // "Haftorah": back to choosing by chapter, at the haftorah's first chapter
+    const first = haftNow && haftNow.src.find(c => !c.other);
+    haftNow = null; fillChapterSelect();
+    $('select-chapter').value = String(Math.max(0, first ? chapters.findIndex(c => c.label === first.label) : 0));
+    onChapterChange();
+  };
+}
+
+/* ───────── One mishna at a time ───────── */
+const perekNo = (c, i) => parseInt(c.label, 10) || (i + 1);
+const perekAt = p => chapters.findIndex((c, i) => perekNo(c, i) === p);
+/** The perek on the page when it is one perek (a range inside it, or the chapter menu): its number, else 0. */
+function mishnaPerek() {
+  if (corpus !== 'mishna' || !chapters.length) return 0;
+  if (pasukRange) return pasukRange.from.ch === pasukRange.to.ch ? pasukRange.from.ch : 0;
+  const s = $('select-chapter'), i = s && s.value !== 'all' ? parseInt(s.value, 10) : NaN;
+  return chapters[i] ? perekNo(chapters[i], i) : 0;
+}
+/** One mishna on the page: { p, m }, else null. */
+const mishnaOne = () => corpus === 'mishna' && pasukRange && pasukRange.from.ch === pasukRange.to.ch && pasukRange.from.v === pasukRange.to.v
+  ? { p: pasukRange.from.ch, m: pasukRange.from.v } : null;
+/** The Mishna menu follows the page (every render): there while one perek, or part of it, is shown. */
+function syncMishna() {
+  const sel = $('select-mishna'); if (!sel) return;
+  const p = mishnaPerek(), c = p ? chapters[perekAt(p)] : null, r = pasukRange;
+  sel.hidden = !c;
+  if (!c) return;
+  const n = c.verses.length;
+  if (sel.dataset.for !== p + ':' + n) {
+    sel.dataset.for = p + ':' + n;
+    sel.innerHTML = '<option value="all">Whole perek</option>' + c.verses.map((_, i) => `<option value="${i + 1}">Mishna ${i + 1}</option>`).join('')
+      + '<option value="" hidden>Some mishnayos</option>';
+  }
+  sel.value = !r || (r.from.v <= 1 && r.to.v >= n) ? 'all' : r.from.v === r.to.v ? String(r.from.v) : '';
+  if (mishnaOne()) [['ch-prev', 'Previous mishna'], ['ch-next', 'Next mishna']].forEach(([id, t]) => { const b = $(id); b.title = t; b.setAttribute('aria-label', t); });
+}
+/** Show mishna m of perek p, or the whole perek (m = 'all'). */
+const pickMishna = guard(async (p, m) => {
+  if (m === 'all') {
+    pasukRange = null; $('range-from').value = $('range-to').value = '';
+    fillChapterSelect(); $('select-chapter').value = String(perekAt(p));
+    await onChapterChange();
+  } else {
+    $('range-from').value = $('range-to').value = p + ':' + m;
+    await applyTanachOptions();
+  }
+  $('text-viewer').scrollTop = 0;
+});
+/** ◀ ▶ while one mishna is shown: the next one, on into the next perek. */
+function stepMishna(d) {
+  const { p, m } = mishnaOne(), i = perekAt(p), c = chapters[i];
+  if (c && m + d >= 1 && m + d <= c.verses.length) { pickMishna(p, m + d); return; }
+  const to = chapters[i + d];
+  if (c && to) pickMishna(perekNo(to, i + d), d > 0 ? 1 : to.verses.length);
+}
+function initMishna() {
+  const sel = $('select-mishna'); if (!sel) return;
+  sel.onchange = () => { const p = mishnaPerek(); if (p && sel.value) pickMishna(p, sel.value === 'all' ? 'all' : +sel.value); };
 }
 
 async function applyTanachOptions() {
@@ -4330,7 +4481,6 @@ async function applyTanachOptions() {
     const a = pasukRange.from, b = pasukRange.to;
     const fmt = (r) => {
       if (corpus === 'gemara') return pasukRange.fromLabel || (r.ch + (r.v ? 'b' : 'a'));
-      if (corpus === 'mishna') return String(r.ch);
       return r.v >= 9999 ? String(r.ch) : `${r.ch}:${r.v}`;
     };
     const visible = getVisibleChapters();
@@ -4344,6 +4494,24 @@ async function applyTanachOptions() {
   }
 }
 
+/** A book's text (the array in its JSON), from the library: fetched once, then kept. */
+async function bookRoot(item) {
+  let j;
+  if (item.url) {
+    if (_bookJsonCache.has(item.url)) j = _bookJsonCache.get(item.url);
+    else {
+      const res = await fetch(item.url);
+      if (!res.ok) throw new Error('Could not load ' + item.title + ' (' + res.status + ')');
+      j = await res.json();
+      _bookJsonCache.set(item.url, j);
+    }
+  } else if (item.handle) {
+    j = JSON.parse(await (await item.handle.getFile()).text());
+  } else {
+    throw new Error('No source for ' + item.title);
+  }
+  return j.text ?? (j.versions && j.versions[0] && j.versions[0].text) ?? j.he ?? j;
+}
 const openBook = guard(async () => {
   const titleSel = $('select-title');
   if (!titleSel || titleSel.value === '') return;
@@ -4391,22 +4559,7 @@ const openBook = guard(async () => {
     }
   }
 
-  let j;
-  if (item.url) {
-    if (_bookJsonCache.has(item.url)) j = _bookJsonCache.get(item.url);
-    else {
-      const res = await fetch(item.url);
-      if (!res.ok) throw new Error('Could not load ' + item.title + ' (' + res.status + ')');
-      j = await res.json();
-      _bookJsonCache.set(item.url, j);
-    }
-  } else if (item.handle) {
-    j = JSON.parse(await (await item.handle.getFile()).text());
-  } else {
-    throw new Error('No source for ' + item.title);
-  }
-
-  const root = j.text ?? (j.versions && j.versions[0] && j.versions[0].text) ?? j.he ?? j;
+  const root = await bookRoot(item);
   if (corpus === 'gemara' && Array.isArray(root) && root.some(Array.isArray)) {
     // Use real array index so gaps and non-2a starts (e.g. Tamid 25b) label correctly
     chapters = [];
@@ -4460,7 +4613,9 @@ const onChapterChange = guard(async () => {
 });
 function stepChapter(d) {
   if (corpus === 'siddur') { stepSiddur(d); return; }
+  if (haftNow) { stepHaft(d); return; }
   if (parNow) { stepParsha(d); return; }
+  if (mishnaOne()) { stepMishna(d); return; }
   const s = $('select-chapter');
   if (!s || !s.options.length) return;
   // Clear range so arrows navigate chapters instead of being overridden
@@ -5117,11 +5272,12 @@ function sidFind(keys) {
 /** What is on the page now, as plain data; null for an empty page. */
 function pageNow() {
   const it = curItem(); if (!it || !chapters.length) return null;
-  const pg = { corpus, book: it.title, from: '', to: '', ch: '', sid: [], root: [profiles.R.sh.root, profiles.L.sh.root], opts: {} };
+  const pg = { corpus, book: it.title, from: '', to: '', ch: '', sid: [], root: [profiles.R.sh.root, profiles.L.sh.root], opts: {}, haft: '' };
   for (const k in PAGE_OPTS) pg.opts[k] = $(PAGE_OPTS[k]).checked;
   if (corpus === 'siddur') { const keys = sidKeys(); pg.sid = [...siddurSel].sort((a, b) => a - b).map(i => keys[i]); return pg; }
+  if (haftNow && corpus === 'tanach') { pg.haft = haftNow.h.id; return pg; }
   if (pasukRange) {
-    const ref = (r, lab) => corpus === 'gemara' ? lab : corpus === 'mishna' || r.v >= 9999 ? String(r.ch) : r.ch + ':' + r.v;
+    const ref = (r, lab) => corpus === 'gemara' ? lab : r.v >= 9999 ? String(r.ch) : r.ch + ':' + r.v;
     pg.from = ref(pasukRange.from, pasukRange.fromLabel); pg.to = ref(pasukRange.to, pasukRange.toLabel);
   }
   const v = $('select-chapter').value, at = getVisibleChapters()[+v];
@@ -5136,7 +5292,8 @@ function tidyPage(x) {
   for (const k in PAGE_OPTS) opts[k] = typeof o[k] === 'boolean' ? o[k] : k === 'notes';
   return { corpus: x.corpus, book: x.book.slice(0, 80), from: ref(x.from), to: ref(x.to), ch: str(x.ch, /^(all|\d{1,3}[ab]?)$/),
     sid: (Array.isArray(x.sid) ? x.sid : []).filter(k => typeof k === 'string' && k.length < 200).slice(0, 800),
-    root: [0, 1].map(i => str(Array.isArray(x.root) ? x.root[i] : '', /^[א-ת ]{0,12}$/)), opts };
+    root: [0, 1].map(i => str(Array.isArray(x.root) ? x.root[i] : '', /^[א-ת ]{0,12}$/)), opts,
+    haft: x.corpus === 'tanach' && HAFT_LIST.some(h => h.id === x.haft) ? x.haft : '' };
 }
 /** Put a page on screen: its tab, book, options, and range, chapter or pieces. */
 async function openPage(pg, quiet) {
@@ -5154,7 +5311,7 @@ async function openPage(pg, quiet) {
     $('range-from').value = pg.from; $('range-to').value = pg.to;
     if (pg.corpus !== 'siddur') pasukRange = parseRangeFromBoxes();
     updateTanachToolsVisibility();
-    await openBook();
+    if (pg.haft) await pickHaft(pg.haft); else await openBook();
     loadControls();
     $('text-viewer').scrollTop = 0;
   } finally { pageWant = null; studentsChanged(); }
@@ -5169,10 +5326,11 @@ const sheetFind = id => sheets.find(s => s.id === id);
 const sheetSame = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function sheetStore() { stuWrite(SHEET_KEY, { v: 1, list: sheets }); return stuStore; }
 /** "Genesis 12:1–12:13 · Rashi", under a sheet's name. */
-function sheetAbout({ corpus: c, book, from, to, ch, sid, opts: o }) {
+function sheetAbout({ corpus: c, book, from, to, ch, sid, opts: o, haft }) {
+  const hf = haft && HAFT_LIST.find(h => h.id === haft);
   const at = c === 'siddur' ? ` · ${sid.length} piece${sid.length === 1 ? '' : 's'}` : from ? ` ${from}${to && to !== from ? '–' + to : ''}` : ch && ch !== 'all' ? ' ' + ch : '';
   const more = [o.vilna && 'Vilna daf', o.translation && 'English', o.rashi && sideName(c === 'gemara' ? book : '').en, o.tosafot && 'Tosafot'].filter(Boolean);
-  return [book + at, ...(c === 'siddur' ? [] : more)].join(' · ');
+  return [hf ? haftTitle(hf) : book + at, ...(c === 'siddur' ? [] : more)].join(' · ');
 }
 function sheetNote(text, ok = true) { const e = $('sheet-note'); e.textContent = text; e.className = 'status ' + (ok ? 'ok' : 'warn'); }
 /** The name offered for the page: the open sheet's while its text is still on the page, else what the page is. */
@@ -5702,7 +5860,7 @@ function markTab(c) {
 }
 /** Go to a tab (Tanach, Mishna, Gemara, Siddur): nothing chosen there yet. */
 function showTab(c) {
-  corpus = c;
+  corpus = c; haftNow = null;
   markTab(c);
   chapters = [];
   rashiChapters = null;
@@ -6027,13 +6185,14 @@ function init() {
     const tab = e.target.closest('.tab'); if (!tab || tab.disabled) return;
     showTab(tab.dataset.c);
   };
-  $('select-category').onchange = () => { dropParsha(); fillBooks(); };
-  $('select-title').onchange = () => { dropParsha(); openBook(); };
-  initParsha();
+  $('select-category').onchange = () => { dropParsha(); haftNow = null; fillBooks(); };
+  $('select-title').onchange = () => { dropParsha(); haftNow = null; openBook(); };
+  initParsha(); initHaft(); initMishna();
   $('select-chapter').onchange = onChapterChange;
 
   // Tanach range + Translation / Rashi
   const applyRange = guard(async () => {
+    haftNow = null;   // a typed range is in the book on screen
     const hasInput = ($('range-from') && $('range-from').value.trim()) || ($('range-to') && $('range-to').value.trim());
     pasukRange = parseRangeFromBoxes();
     if (hasInput && !pasukRange) {
