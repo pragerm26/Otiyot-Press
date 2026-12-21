@@ -1556,7 +1556,7 @@ function siddurBlocks(c) {
     const bare = [], from = []; t.forEach((w, i) => { for (const b of siddurBare(w.s).split(' ')) if (b) { bare.push(b); from.push(i); } });
     const text = bare.join(' ');
     if (text === 'שמע ישראל ה אלהינו ה אחד') { p.cls = 'sid-shema'; continue; }
-    if (text === 'ברוך שם כבוד מלכותו לעולם ועד') { p.cls = 'sid-low'; continue; }
+    if (/^(?:בלחש )?ברוך שם כבוד מלכותו לעולם ועד$/.test(text)) { p.cls = 'sid-low'; opened = false; continue; }   // and ואהבת opens again
     // The answers of the kahal, where the file did not print them bold
     for (const m of text.matchAll(SID_ANSWERS)) { const a = text.slice(0, m.index).split(' ').length - 1; for (let i = a; i < a + m[0].split(' ').length; i++) t[from[i]].bold = true; }
     if (/^יתגדל/.test(text) || /Kaddish/.test(c.label)) t.forEach(w => { if (siddurBare(w.s) === 'אמן') w.bold = true; });
