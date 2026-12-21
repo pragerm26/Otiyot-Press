@@ -20,7 +20,7 @@ There is no account and no database. The people who make Otiyot Press cannot see
 - Anyone who uses the same browser on the same computer can see the names. On a shared computer, use first names or initials.
 - A student's name is printed on their sheet, and it is part of the PDF file name.
 - "Save to a file" makes a file with the names in it. Keep that file as safe as any class list.
-- To remove a student, delete them in the Classes window. To remove everything, clear the site data for this site in your browser.
+- To remove a student, click **Edit list**, then **Edit** by the name, then **Delete**. To remove everything, clear the site data for this site in your browser.
 
 ## What the app sends
 
