@@ -1483,6 +1483,96 @@ function siddurOpening(runs) {
   return (from ? '… ' : '') + words.slice(from, from + 3).join(' ');
 }
 
+/* The page set as printed siddurim set it: a tefillah opens with a large bold word, the kahal's answers are bold, what is said only
+ * sometimes is smaller and set in, שמע is the largest line and ברוך שם a small one, a closing bracha and each pasuk of Ashrei begin a
+ * line. The files' own <b> and <small> say where; a few well known words fill in what a file left unmarked. */
+const SID_WHEN = /^[(\[]?ו?(?:ב(?:קיץ|חורף|ימות|עש|ראש ה?(?:חד|חוד|שנה)|ר["״]ח|שבת|חנוכה|פורים|תענית|חול|ימים|יו["״]?ט|יום טוב|מוצאי|צום|שמחת|שבועות|סוכות|פסח|שמ["״”]ע)|ל(?:חנוכה|פורים|שבת|פסח|שבועות|סוכות|שמחת|שמיני|שמ["״”]ע|ראש)|כשחל)/;
+const SID_TIME = /קיץ|חורף|החמה|הגשמים|תשובה|עש(?:י?["״”]י?)ת|חו?דש|השנה|חנוכה|פורים|תענית|צום|צומות|באב|שבת|יו["״”]ט|טוב|חוה["״”]מ|המועד|סוכות|פסח|שבועות|עצרת|תורה|שכח/;
+const SID_FULL = /^(?:יתגדל|יהא ש|על ישראל ועל|תתקבל|עושה שלום|יתברך וישתבח|לעלא|בעלמא|ברכו את ה|ברוך ה המברך|יברכך ה|יאר ה|ישא ה|ו?ברכינו)/;
+const SID_ANSWERS = /קדוש קדוש קדוש ה צבאות מלא כל הארץ כבודו|ברוך כבוד ה ממקומו|(?:אמן )?יהא שמי?ה רבא מברך(?: לעלם)?(?: ולעלמי)?(?: לעלמי)?(?: עלמיא)?|ברכו את ה המברך|ברוך ה המברך לעולם ועד|ימלך ה לעולם אלהיך ציון לדר ודר הללויה(?= .*קדוש|$)/g;
+/** For every sign of a line that is not a space, in order: 1 bold, 2 small print, 3 both. */
+function siddurFlags(raw) {
+  const out = []; let bold = 0, small = 0;
+  String(raw).split(/(<[^>]*>)/).forEach(t => {
+    const tag = t.match(/^<(\/?)(b|small|em)>$/);
+    if (tag) { const d = tag[1] ? -1 : 1; if (tag[2] === 'b') bold = Math.max(0, bold + d); else small = Math.max(0, small + d); }
+    else if (t[0] !== '<') for (const ch of t.replace(/_{3,}/g, '')) if (ch.trim()) out.push((bold ? 1 : 0) + (small ? 2 : 0));
+  });
+  return out;
+}
+/** A piece → its paragraphs: { h: a heading } or { cls, words: [{ k: 't' davening | 'n' instruction | 'br', s, css }] }. */
+const _sidBlocks = new WeakMap();   // a piece's verses → its paragraphs, so a class print works them out once
+function siddurBlocks(c) {
+  if (_sidBlocks.has(c.verses)) return _sidBlocks.get(c.verses);
+  const blocks = []; _sidBlocks.set(c.verses, blocks);
+  for (const raw of c.verses) {
+    const flags = siddurFlags(raw); let at = 0, p = null;
+    for (const [k, s] of siddurRuns(raw, c.plain)) {
+      if (k === 'h') { at += [...s].filter(x => x.trim()).length; blocks.push({ h: s }); p = null; continue; }
+      if (!p) blocks.push(p = { cls: '', words: [] });
+      if (k === 'br') { p.words.push({ k, s: '' }); continue; }
+      for (const w of s.match(/\s*\S+\s*/g) || []) {
+        let n = 0, bold = 0, small = 0;
+        for (const ch of w) if (ch.trim()) { const f = flags[at++]; if (ch >= 'א' && ch <= 'ת') { n++; bold += f & 1; small += f >> 1; } }
+        p.words.push({ k, s: w, css: '', he: n > 0, bold: bold * 2 > n, small: small * 2 > n });
+      }
+    }
+  }
+  const said = p => p.words ? p.words.filter(w => w.k === 't' && w.he) : [], isShema = p => siddurBare(said(p).map(w => w.s).join(' ')) === 'שמע ישראל ה אלהינו ה אחד';
+  // A long instruction before the davening is a paragraph of its own …
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const w = blocks[i].words || [], n = w.findIndex(x => x.k === 't' && x.he); if (n < 9 || w.slice(0, n).some(x => x.k === 't') || w.filter(x => x.k === 't').length <= w.length - n - w.filter(x => x.k === 't').length) continue;
+    blocks.splice(i, 1, { cls: '', words: w.slice(0, n) }, { cls: '', words: w.slice(n) });
+  }
+  // … and a short label ("בקיץ:", "ועונין הקהל:") stands at the start of what it introduces
+  for (let i = blocks.length - 2; i >= 0; i--) {
+    const p = blocks[i], next = blocks[i + 1]; if (p.h || next.h || said(p).length || !said(next).length || next.words[0].k !== 't' || isShema(next)) continue;
+    const label = p.words.map(w => w.s).join('').trim();
+    if (p.words.length > 6 || /קדיש/.test(label) || !(/(?:[:–-]|אומרי?ם?|יאמרו?|עוני[םן]|מברכי?ם?)$/.test(label) || SID_WHEN.test(label))) continue;
+    p.words[p.words.length - 1].s = p.words[p.words.length - 1].s.trimEnd() + ' ';
+    next.words.unshift(...p.words); blocks.splice(i, 1);
+  }
+  // Paragraphs in small print: an addition when a time is named for it or an instruction puts it inside a tefillah. Kaddish, Birkas Kohanim, the
+  // Yom Tov davening and a piece that opens in small print and stays in it (Kedushah) are the davening itself, whatever size the file gives them.
+  const small = p => { const t = said(p); return t.length > 0 && t.filter(w => w.small).length >= t.length * .8; };
+  const note = p => p && p.words ? p.words.slice(0, said(p).length ? p.words.indexOf(said(p)[0]) : undefined).filter(w => w.k === 'n').map(w => w.s).join('').trim() : '';
+  const count = list => list.reduce((n, p) => n + said(p).length, 0), speak = blocks.filter(p => said(p).length);
+  if (speak.length && (c.svc === 'Yom Tov davening' || small(speak[0]) && count(speak.filter(small)) > count(speak) * .6)) speak.flatMap(said).forEach(w => { w.small = false; });
+  const norm = speak.filter(p => !small(p)), less = [];
+  blocks.forEach((p, i) => {
+    const t = said(p), own = note(p), up = blocks[i - 1]; if (!t.length) return;
+    if (!small(p)) { if (p !== speak[0] && own && own.split(' ').length < 9 && t.length < 46 && SID_WHEN.test(own)) p.cls = 'sid-add'; return; }
+    const lead = own || (up && !up.h && !said(up).length ? note(up) : ''), at = x => blocks.indexOf(x);
+    if (SID_FULL.test(siddurBare(t.map(w => w.s).join(' ')))) t.forEach(w => { w.small = false; });
+    else if (lead ? SID_TIME.test(lead) || norm.some(x => at(x) < i) && norm.some(x => at(x) > i) : up && up.cls === 'sid-add' && !t[0].bold) p.cls = 'sid-add';
+    else less.push(p);
+  });
+  const main = count(less) > count(speak) * .4;
+  less.forEach(p => { if (main) said(p).forEach(w => { w.small = false; }); else p.cls = 'sid-less'; });
+  let opened = false;
+  for (const p of blocks) {
+    const t = said(p); if (!t.length) continue;
+    if (t.length < 6 && t.length * 4 < p.words.length) { p.cls = 'sid-only-note'; continue; }   // an instruction that quotes a few words
+    const bare = [], from = []; t.forEach((w, i) => { for (const b of siddurBare(w.s).split(' ')) if (b) { bare.push(b); from.push(i); } });
+    const text = bare.join(' ');
+    if (text === 'שמע ישראל ה אלהינו ה אחד') { p.cls = 'sid-shema'; continue; }
+    if (/^(?:בלחש )?ברוך שם כבוד מלכותו לעולם ועד$/.test(text)) { p.cls = 'sid-low'; opened = false; continue; }   // and ואהבת opens again
+    // The answers of the kahal, where the file did not print them bold
+    for (const m of text.matchAll(SID_ANSWERS)) { const a = text.slice(0, m.index).split(' ').length - 1; for (let i = a; i < a + m[0].split(' ').length; i++) t[from[i]].bold = true; }
+    if (/^יתגדל/.test(text) || /Kaddish/.test(c.label)) t.forEach(w => { if (siddurBare(w.s) === 'אמן') w.bold = true; });
+    // The opening words
+    let n = t.findIndex(w => !w.bold); const main = !p.cls;
+    if (!n && main && !opened && t.length > 4) n = siddurBare(t[0].s).length < 3 ? 2 : 1;
+    const big = n > 0 && n < 5 && main && (!opened || t.length > 11);
+    if (main) opened = true;
+    t.forEach((w, i) => { w.css = i < n && big ? 'sid-op' : (w.bold || i < n ? 'sid-b' : '') + (w.small && main ? ' sid-sm' : ''); });
+    // The closing bracha begins a line
+    const end = text.lastIndexOf('ברוך אתה ה '), i = end < 0 ? 0 : text.slice(0, end).split(' ').length - 1;
+    if (i > 3 && bare.length - i < 17) { const w = t[from[i]], before = p.words[p.words.indexOf(w) - 1]; if (before.k === 't') w.line = true; }
+  }
+  return blocks;
+}
+
 /** Siddur file → its pieces, in SIDDUR_DAYS order: { label, day, svc, part, he: opening words, alt: name in the file, plain, verses: lines of the file }. */
 function toSiddurChapters(root) {
   const leaves = [], pieces = [], M = SIDDUR_MARKS;
@@ -3197,18 +3287,24 @@ function pageJobs(ids, src, profs) {
     useAdvancedNikud = !!(profs[id].nk && profs[id].nk.advanced);
     useNkFont = !!nkFontOf(profs[id]);
     tanachMarks = corpus === 'tanach';
-    const pieces = [];
+    const pieces = [], places = src.filter(c => c.where).length;   // one place: the title of the printed sheet says it already
     src.forEach((c, ci) => {
-      if (c.where) pieces.push(() => `<div class="ch sid-where" dir="ltr">${esc(c.where)}</div>`);
+      if (c.where) pieces.push(() => `<div class="ch sid-where${places === 1 ? ' sid-one' : ''}" dir="ltr">${esc(c.where)}</div>`);
       if (c.label) pieces.push(() => `<div class="ch${corpus === 'siddur' ? ' sid-title" dir="ltr' : ''}">${esc(String(c.head || c.label))}</div>`);
       const verseNums = c.verseNums || null;
       const isGemara = corpus === 'gemara';
+      if (corpus === 'siddur') {
+        siddurBlocks(c).forEach(b => pieces.push(() => {
+          useAdvancedNikud = !!(profs[id].nk && profs[id].nk.advanced); useNkFont = !!nkFontOf(profs[id]); tanachMarks = false;
+          return siddurBlockHTML(b, c, stam);
+        }));
+        return;
+      }
       (c.verses || []).forEach((txt, i) => pieces.push(() => {
         // Re-assert in case another column's job ran in between (chunked)
         useAdvancedNikud = !!(profs[id].nk && profs[id].nk.advanced);
         useNkFont = !!nkFontOf(profs[id]);
         tanachMarks = corpus === 'tanach';
-        if (corpus === 'siddur') return siddurLineHTML(txt, c, stam);
         const vnRaw = verseNums ? verseNums[i] : (i + 1);
         const vn = (corpus === 'tanach' || corpus === 'mishna') ? toGimatria(vnRaw) : vnRaw;
         const body = stam ? cleanVerse(txt).replace(STAM_RE, '') : cleanVerse(txt);
@@ -4205,26 +4301,29 @@ function initSiddurPicker() {
   if ($('opt-sid-notes')) $('opt-sid-notes').onchange = e => { sidNotes = e.target.checked; render(); };
 }
 
-/** One line of the siddur's file as page HTML: the davening, its instructions small and grey (or left out), headings on their own. */
-function siddurLineHTML(raw, c, stam) {
-  let out = '', line = '', said = false;
+/** One paragraph of a siddur piece (siddurBlocks) as page HTML; instructions are left out while their switch is off. */
+function siddurBlockHTML(b, c, stam) {
+  if (b.h) return `<div class="sid-h">${esc(cleanVerse(b.h))}</div>`;
+  const lines = lineBreakPostPasuk || /^Ashrei/.test(c.label), keep = sidNotes || !c.he;   // a piece that is only an instruction (c.he is empty) always shows
+  let out = '', said = false, run = null, brk = false;
   const flush = () => {
-    line = line.replace(/^(?:\s|<br>)+|(?:\s|<br>)+$/g, '');
-    if (line) out += `<p class="pasuk-unit sid-line${said ? '' : ' sid-only-note'}">${line}</p>`;
-    line = ''; said = false;
+    if (!run) return;
+    const text = cleanVerse(run.s), pad = x => x ? ' ' : '';
+    const html = run.k === 'n' ? `<span class="sid-note${run.n < 7 && /[:–-]\s*$/.test(run.s) ? ' sid-lab' : ''}">${esc(text)}</span>` : textHTML(stam ? text.replace(STAM_RE, '') : text);
+    out += pad(/^\s/.test(run.s)) + (run.css ? `<span class="${run.css}">${html}</span>` : html) + pad(/\s$/.test(run.s));
+    run = null;
   };
-  siddurRuns(raw, c.plain).forEach(([k, s]) => {
-    if (k === 'br') { line += '<br>'; return; }
-    if (k === 'h') { flush(); out += `<div class="sid-h">${esc(cleanVerse(s))}</div>`; return; }
-    if (k === 'n' && !sidNotes && c.he) return;   // a piece that is only an instruction (c.he is empty) always shows
-    const text = cleanVerse(s), pad = x => x ? ' ' : '';
-    const html = k === 'n' ? `<span class="sid-note">${esc(text)}</span>`
-      : (lineBreakPostPasuk ? text.split(/(?<=[:׃])\s+/) : [text]).map(x => textHTML(stam ? x.replace(STAM_RE, '') : x)).join('<br>');
-    if (k === 't' && /[א-ת]/.test(text)) said = true;
-    line += pad(/^\s/.test(s)) + html + pad(/\s$/.test(s));
-  });
+  for (const w of b.words) {
+    if (w.k === 'n' && !keep) continue;
+    if (w.k === 'br' || w.line || brk) { flush(); if (!/<br>\s*$/.test(out)) out += '<br>'; brk = false; if (w.k === 'br') continue; }
+    if (run && (run.k !== w.k || run.css !== (w.css || '').trim())) flush();
+    run = run || { k: w.k, css: (w.css || '').trim(), s: '', n: 0 };
+    run.s += w.s; run.n++;
+    if (w.k === 't') { said = said || w.he; brk = lines && /[:׃]\s*$/.test(w.s); }
+  }
   flush();
-  return out;
+  out = out.replace(/^(?:\s|<br>)+|(?:\s|<br>)+$/g, '');
+  return out ? `<p class="pasuk-unit sid-line${said ? b.cls && ' ' + b.cls : ' sid-only-note'}">${out}</p>` : '';
 }
 
 function fillChapterSelect() {

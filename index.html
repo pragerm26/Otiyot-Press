@@ -1409,13 +1409,28 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
   .sid-picker.searching .sid-main { grid-template-rows: minmax(0, 1fr); }
 }
 
-/* The Siddur on the page: the place, the tefillah's name, its lines, and instructions in small grey letters */
-.viewer .ch.sid-where { margin-top: 1.4em; padding: 0; border: none; font: 500 max(.42em, 8.5pt)/1.5 'Rubik', sans-serif; color: #56708a; }
-.viewer .ch.sid-title { font: 600 max(.6em, 11pt)/1.5 'Rubik', sans-serif; color: var(--navy); }
-.viewer .ch.sid-where + .ch.sid-title { margin-top: 0; }
+/* The Siddur on the page, set as printed siddurim set it (siddurBlocks in app.js): the place and the tefillah's name step back; a large bold
+   word opens each tefillah, answers are bold, additions are smaller and set in, instructions are small and grey */
+.viewer .ch.sid-where { margin: 1.5em 0 .2em; padding: 0; border: none; font: 700 max(.85em, 13pt)/1.4 'Rubik', sans-serif; color: var(--navy); }
+.viewer .ch.sid-title { display: flex; align-items: center; justify-content: center; gap: .8em; margin: 1.5em 0 .1em; padding: 0; border: none; font: 500 max(.5em, 9pt)/1.5 'Rubik', sans-serif; letter-spacing: .03em; color: #56708a; }
+.viewer .ch.sid-title::before, .viewer .ch.sid-title::after { content: ''; width: 2.2em; border-top: 1px solid currentColor; opacity: .55; }
+.viewer .ch.sid-where + .ch.sid-title { margin-top: .4em; }
+.viewer .ch.sid-title + .sid-h { margin-top: 0; }
+.viewer p.sid-line { margin-bottom: .3em; }
+.viewer .sid-op { font-size: 1.4em; line-height: 1; -webkit-text-stroke: .035em currentColor; }
+.viewer .sid-b, .viewer .sid-shema { -webkit-text-stroke: .04em currentColor; }
+.viewer :is(.sid-op, .sid-b, .sid-shema) .c.ob > .top { -webkit-text-stroke-width: .07em !important; }
+.viewer .sid-sm { font-size: .88em; }
+.viewer p.sid-add { font-size: .9em; padding-right: 1.1em; margin-right: .5em; border-right: 2px solid #b9cbdb; }
+.viewer p.sid-add:has(+ p.sid-add) { margin-bottom: 0; padding-bottom: .3em; }
+.viewer p.sid-less { font-size: .9em; }
+.viewer p.sid-low { font-size: .82em; text-align: center; }
+.viewer p.sid-shema { font-size: 1.75em; line-height: 1.7; text-align: center; text-wrap: balance; margin: .15em 0 0; }
+.viewer .sid-shema .w:is([data-c="שמע"], [data-c="אחד"]) .c:last-child { font-size: 1.3em; line-height: 0; }   /* the large ע and ד */
 .viewer .sid-note { font: 400 max(.55em, 9pt)/1.5 'Rubik', 'Arial Hebrew', sans-serif; letter-spacing: 0; color: #56708a; }
 .viewer p.sid-only-note { font-size: max(.55em, 9pt); line-height: 1.5; margin: .5em 0; break-after: avoid; }
 .viewer p.sid-only-note .sid-note { font-size: 1em; }
+.viewer .sid-note.sid-lab { font-weight: 600; }
 .viewer .sid-h { font-size: .9em; font-weight: 600; letter-spacing: 0; text-align: center; margin: .7em 0 .2em; break-after: avoid; }
 
 /* ── Smaller screens ── */
@@ -1811,15 +1826,17 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
 .ln-fit { box-sizing: border-box !important; width: 738px !important; max-width: none !important; padding: 0 !important; }
 .ln-fit.ln-no { padding-right: 34px !important; }
 .ln-fit.ln-wc { padding-left: 34px !important; }
+.viewer .ln-on p:is(.sid-shema, .sid-low) { text-align: start; }   /* a centred line would take its numbers with it */
 @media print {
   .pane.ln-no { padding-right: 34px !important; }
   .pane.ln-wc { padding-left: 34px !important; }
   /* a number takes no room, but is part of its line, so it moves to the next page with it */
-  .ln { display: inline-block; width: 0; line-height: 1; user-select: none; }
+  .ln { display: inline-block; width: 0; line-height: 1; user-select: none; -webkit-text-stroke: 0; }
   .ln i { display: block; position: relative; left: 33px; width: 24px; text-align: center; font: 500 8pt/1 'Rubik', sans-serif; letter-spacing: 0; word-spacing: 0; color: #444; }
   /* the words so far: also at the line's start, moved a line's width over, so the counts stand in one column */
   .ln.wc { position: relative; left: -100%; }
   .ln.wc i { left: -7px; text-align: right; }
+  .sid-add .ln:not(.wc) { position: relative; left: calc(1.6em + 2px); }   /* out of the paragraph's own margin, into the column of numbers */
   .ln.wc.long i { font-size: 6.4pt; }   /* five digits, or the paper's edge cuts them */
   .print-title {
     display: block; direction: ltr; text-align: center;
@@ -1835,6 +1852,11 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
     border-bottom: .5pt solid #888 !important;
     break-after: avoid; page-break-after: avoid;
   }
+  .viewer .ch.sid-where { font-size: max(.85em, 13pt) !important; border: none !important; }
+  .viewer .ch.sid-where.sid-one { display: none; }   /* the sheet's title says it already */
+  .viewer .ch.sid-title { font-size: max(.5em, 9pt) !important; border: none !important; }
+  .viewer p.sid-line { break-inside: auto; page-break-inside: auto; orphans: 2; widows: 2; }
+  .viewer p.sid-add { border-right-color: #888; }
 }
 @media print {
   /* Final print overrides for Vilna — no zoom shrink, keep design width, one amud per page */
