@@ -274,17 +274,35 @@ select:focus, input[type=text]:focus { border-color: var(--sky); }
 .cls-chip[aria-pressed="true"] { color: #fff; background: #136f99; border-color: #136f99; }
 .cls-chip.new { border-style: dashed; color: #136f99; }
 .cls-chip:focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
-.stu-ask { display: block; font-size: 12px; font-weight: 500; color: var(--navy); margin-bottom: 5px; }
-.stu-btns.stu-add .btn { flex: 0 0 auto; padding: 7px 14px; }
-.ts-sub.stu-tip { margin: 5px 0 12px; }
-.stu-item { display: flex; align-items: center; gap: 6px; padding: 5px 6px 5px 10px; font-size: 13px; border: 1px solid var(--border); border-radius: 10px; flex-shrink: 0; }
-.stu-item > span { min-width: 0; overflow-wrap: anywhere; }
-.stu-in { flex: 1; font-size: 11px; color: #4f6d8a; }
-.stu-item .btn { padding: 5px 9px; }
-#stu-note { margin: 8px 0 0; font-size: 12px; word-break: normal; }
-#stu-class-btns { margin-top: 8px; }
+.stu-ask { font-size: 12px; font-weight: 500; color: var(--navy); white-space: nowrap; }
+.stu-line input { flex: 1; min-width: 0; }
+.stu-line select[hidden] ~ #stu-open { flex: 1; }          /* no students yet: one button */
+/* One line of help beside what can be done; a message takes the help's place for a few seconds */
+.cls-say { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin: 9px 0 8px; }
+.cls-say > :first-child { flex: 1 1 180px; min-width: 0; }
+.cls-say p { margin: 0; font-size: 11.5px; line-height: 1.45; color: #4f6d8a; }
+#stu-note { margin: 0; font-size: 12px; line-height: 1.4; word-break: normal; }
+#stu-note:not(:empty) + p { display: none; }
+#stu-class-btns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 12px; }
 #stu-class-btns[hidden] { display: none; }
-.stu-print { display: block; width: 100%; margin: 10px 0 8px; padding: 10px; font-size: 12.5px; }
+/* A student in the list; Edit opens it in place */
+.stu-item {
+  display: flex; align-items: baseline; gap: 7px; min-width: 0; padding: 6px 9px; text-align: left; cursor: pointer;
+  font: 500 13px 'Rubik', sans-serif; color: var(--ink); background: none; border: 1px solid var(--border); border-radius: 8px;
+}
+.stu-item:hover { border-color: var(--sky); }
+.stu-item:focus-visible, .cls-all:focus-visible { outline: 2px solid var(--sky); outline-offset: -1px; border-radius: 8px; }
+.stu-item > :first-child { overflow-wrap: anywhere; }
+.stu-in { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 400; color: #4f6d8a; }
+.stu-ed { font-size: 11.5px; color: #136f99; text-decoration: underline; }
+.stu-edit { grid-column: 1 / -1; display: grid; gap: 8px; padding: 9px; background: var(--mist); border: 1px solid var(--sky); border-radius: 8px; }
+.stu-edit .cls-chips { margin: 0; align-items: center; font-size: 12px; }
+.stu-edit .cls-chip { padding: 4px 10px; }
+.stu-print { display: block; width: 100%; margin: 10px 0 4px; padding: 10px; font-size: 12.5px; overflow-wrap: anywhere; }
+.stu-print[hidden] { display: none; }
+.stu-files { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 14px; font-size: 11.5px; color: #4f6d8a; }
+.ts-card.keep-card { width: min(300px, calc(100vw - 32px)); }
+.keep-card .cp-title { overflow-wrap: anywhere; }
 
 /* ── Expandable panels ── */
 .divider { height: 1px; background: var(--border); margin: 0 -12px; }
@@ -1181,11 +1199,13 @@ input[type=range]:focus-visible, .switch input:focus-visible + .track {
 .bw-chip:disabled { cursor: default; }
 .bw-chip[aria-pressed="false"]:disabled { opacity: .5; }
 .print-btns #btn-print-class { border-radius: 4px 10px 10px 4px; }
-.cls-list { display: flex; flex-direction: column; gap: 4px; max-height: 40vh; overflow-y: auto; }
-.cls-list .chk { padding: 8px 10px; font-size: 13px; border: 1px solid var(--border); border-radius: 10px; flex-shrink: 0; }
+.cls-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr)); grid-auto-flow: dense; gap: 4px; max-height: 44vh; overflow-y: auto; }
+.cls-list:empty { display: none; }
+.cls-list .chk { min-width: 0; padding: 6px 9px; font-size: 13px; white-space: normal; overflow-wrap: anywhere; border: 1px solid var(--border); border-radius: 8px; }
+.cls-list .chk input { flex-shrink: 0; }
 .cls-list .chk:hover { border-color: var(--sky); }
-.cls-all { font: 500 12px 'Rubik', sans-serif; color: #136f99; background: none; border: none; padding: 8px 2px; cursor: pointer; text-decoration: underline; }
-.cls-tip { font-size: 11.5px; line-height: 1.45; color: #4f6d8a; margin: 4px 0 12px; }
+.cls-all { font: 500 12px 'Rubik', sans-serif; color: #136f99; background: none; border: none; padding: 5px 1px; white-space: nowrap; cursor: pointer; text-decoration: underline; }
+.cls-all[hidden] { display: none; }
 #class-print { position: absolute; left: -30000px; top: 0; width: 740px; }   /* laid out, so it can be measured, but out of sight */
 #class-print .viewer { max-width: none; min-height: 0; padding: 0; border: none; box-shadow: none; overflow: visible; }
 #class-print :is(p, div, span) { content-visibility: visible !important; }
@@ -1945,11 +1965,9 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
       <div class="row" id="row-student">
         <div class="stu-line">
           <span aria-hidden="true">🎓</span>
-          <select id="stu-pick" aria-label="Student">
-            <option value="">No students yet</option>
-          </select>
+          <select id="stu-pick" aria-label="Student" hidden></select>
           <button type="button" class="btn sky" id="stu-save" hidden>Save</button>
-          <button type="button" class="btn" id="stu-open" title="Add students, put them in classes, print for a class">Classes</button>
+          <button type="button" class="btn" id="stu-open" title="Add students, put them in classes, print for a class">+ Add students</button>
         </div>
         <div class="status" id="stu-status" role="status"></div>
       </div>
@@ -2427,25 +2445,39 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
       <button type="button" class="cp-close" id="stu-close" aria-label="Close">✕</button>
     </div>
     <div class="cls-chips" id="stu-classes" role="group" aria-label="Show"></div>
-    <label class="stu-ask" for="stu-name" id="stu-ask">New student</label>
-    <div class="stu-btns stu-add">
+    <div class="stu-line">
+      <label class="stu-ask" for="stu-name" id="stu-ask">Add students</label>
       <input type="text" id="stu-name" maxlength="2000" autocomplete="off">
       <button type="button" class="btn sky" id="stu-name-ok">Add</button>
       <button type="button" class="btn" id="stu-name-cancel" hidden>Cancel</button>
     </div>
-    <p class="ts-sub stu-tip" id="stu-tip"></p>
-    <div class="cls-list" id="stu-list" role="group" aria-label="Students"></div>
-    <div class="status" id="stu-note" role="status"></div>
-    <div class="stu-btns" id="stu-class-btns" hidden>
-      <button type="button" class="btn" id="class-rename">Rename class</button>
-      <button type="button" class="btn" id="class-delete">Delete class</button>
+    <div class="cls-say">
+      <div><div class="status" id="stu-note" role="status"></div><p id="stu-tip"></p></div>
+      <div id="stu-class-btns" hidden>
+        <button type="button" class="cls-all" id="class-all">Tick all</button>
+        <button type="button" class="cls-all" id="class-rename" aria-label="Rename the class">Rename</button>
+        <button type="button" class="cls-all" id="class-delete">Delete class</button>
+      </div>
     </div>
+    <div class="cls-list" id="stu-list" role="group" aria-label="Students"></div>
     <button type="button" class="btn sky stu-print" id="stu-class" title="The text on the page, once for each student, each with their own settings">Print for several students</button>
-    <div class="stu-btns">
-      <button type="button" class="btn" id="stu-export" title="Save the students and classes as a file, to use on another computer">Save to a file</button>
-      <button type="button" class="btn" id="stu-import" title="Add the students and classes from a saved file">Load from a file</button>
+    <div class="stu-files">
+      <span>Another computer?</span>
+      <button type="button" class="cls-all" id="stu-export" title="Save the students and classes as a file, to use on another computer">Save to a file</button>
+      <button type="button" class="cls-all" id="stu-import" title="Add the students and classes from a saved file">Load from a file</button>
     </div>
     <input type="file" id="stu-file" accept=".json,application/json" hidden>
+  </div>
+</div>
+
+<!-- Picking another student while this one's settings have changed (app.js stuKeep) -->
+<div class="cp-overlay" id="keep-overlay">
+  <div class="ts-card keep-card" role="alertdialog" aria-modal="true" aria-labelledby="keep-title">
+    <div class="cp-head"><div class="cp-title" id="keep-title">Save the changes?</div></div>
+    <div class="stu-btns">
+      <button type="button" class="btn" id="keep-no">Don't save</button>
+      <button type="button" class="btn sky" id="keep-yes">Save</button>
+    </div>
   </div>
 </div>
 
@@ -2459,10 +2491,12 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
     <p class="ts-sub" id="cls-what"></p>
     <div class="cls-chips" id="cls-classes" role="group" aria-label="Class"></div>
     <div class="cls-list" id="cls-list" role="group" aria-label="Students"></div>
-    <button type="button" class="cls-all" id="cls-all">Tick all</button>
-    <p class="cls-tip">Does your printer use both sides of the paper? Choose one side in the print window, so no two students share a page.</p>
+    <div class="cls-say">
+      <p>Two-sided printer? Choose one side in the print window, so no two students share a page.</p>
+      <button type="button" class="cls-all" id="cls-all">Tick all</button>
+    </div>
     <div class="stu-btns">
-      <button type="button" class="btn" id="cls-cancel">Cancel</button>
+      <button type="button" class="btn" id="cls-edit" title="Add students, put them in classes">Edit list</button>
       <button type="button" class="btn sky" id="cls-go">Print</button>
     </div>
   </div>
