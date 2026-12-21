@@ -645,7 +645,7 @@ input[type=range]:focus-visible, .switch input:focus-visible + .track {
 .tab {
   font-family: inherit;
   display: flex; flex-direction: column; align-items: center; gap: 2px;
-  padding: 10px 20px 11px; min-width: 100px;
+  padding: 10px 20px 11px; width: 100px; min-width: min-content;   /* narrower when the bar is short of room, never over the buttons */
   border: 1px solid rgba(255,255,255,.12); border-bottom: none;
   border-radius: 10px 10px 0 0;
   background: rgba(255,255,255,.07); color: #fff;
@@ -1413,11 +1413,14 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
 .viewer .sid-h { font-size: .9em; font-weight: 600; letter-spacing: 0; text-align: center; margin: .7em 0 .2em; break-after: avoid; }
 
 /* ── Smaller screens ── */
-@media (max-width: 1100px) {
-  :root { --sidebar-w: 280px; }
-  .tab { min-width: 84px; padding: 10px 14px 11px; }
+/* The top bar needs room for "Print for a class" too: words on the buttons go before the tabs get tight */
+@media (max-width: 1260px) {
   .top-actions .top-btn:not(.primary), .more > summary.top-btn { width: 38px; padding: 0; }
   .top-actions .top-btn:not(.primary) .tl { display: none; }
+}
+@media (max-width: 1100px) {
+  :root { --sidebar-w: 280px; }
+  .tab { width: 84px; padding: 10px 14px 11px; }
   .bookbar select { max-width: 150px; }
   .bb-or-long { display: none; }
   .range-label input { width: 62px; }
@@ -1437,22 +1440,34 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
   .app.drawer-open .sidebar { transform: none; visibility: visible; }
   .drawer-scrim:not([hidden]) { display: block; position: fixed; inset: 0; z-index: 890; background: rgba(13,35,64,.22); }
 }
+@media (max-width: 780px), (min-width: 901px) and (max-width: 980px) {
+  .drawer-btn .tl, .top-btn.primary .tl { display: none; }
+  .drawer-btn, .top-btn.primary { width: 38px; padding: 0; }
+}
 /* Phones: icons only, Hebrew tab names, no Tikkun (two columns don't fit) */
 @media (max-width: 640px) {
   .topbar { gap: 6px; padding-right: 10px; }
   .drawer-btn { margin-left: 10px; }
-  .drawer-btn .tl, .top-btn.primary .tl { display: none; }
-  .drawer-btn, .top-btn.primary { width: 38px; padding: 0; }
   .top-actions { gap: 6px; }
   #btn-tikkun, #btn-print-class { display: none; }   /* several students: from the Student card */
   .print-btns #print-menu > summary { border-radius: 4px 10px 10px 4px !important; }
   .sheet-pop, .print-pop { position: fixed; left: 8px; right: 8px; top: calc(var(--bar-h) + 4px); width: auto; }
   .tabs { padding: 0 2px; gap: 4px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
-  .tab { flex-shrink: 0; min-width: 0; padding: 9px 7px 10px; }
+  .tab { flex-shrink: 0; width: auto; padding: 9px 7px 10px; }
   .tab-he { font-size: 15px; }
   .tab-en { display: none; }
   .range-tools { margin-left: 0; padding-left: 0; border-left: none; }
   .bb-sep { display: none; }
+}
+/* Small phones: tighter, so all four tabs show */
+@media (max-width: 440px) {
+  .topbar { gap: 4px; padding-right: 6px; }
+  .drawer-btn { margin-left: 6px; }
+  .drawer-btn, .top-btn.primary, .top-actions .top-btn:not(.primary), .more > summary.top-btn { width: 32px; }
+  .top-actions { gap: 4px; }
+  .tabs { gap: 2px; }
+  .tab { padding-inline: 3px; }
+  .tab-he { font-size: 14px; }
 }
 
 /* PDF page-end markers in the preview (approximate print page boundaries) */
