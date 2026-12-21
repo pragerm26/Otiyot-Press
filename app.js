@@ -1570,6 +1570,14 @@ function siddurBlocks(c) {
     const end = text.lastIndexOf('ברוך אתה ה '), i = end < 0 ? 0 : text.slice(0, end).split(' ').length - 1;
     if (i > 3 && bare.length - i < 17) { const w = t[from[i]], before = p.words[p.words.indexOf(w) - 1]; if (before.k === 't') w.line = true; }
   }
+  // A skipped line after a paragraph. Short lines that go together (Kaddish, Kedushah, Zimun), a few words put into a sentence and a closing bracha stay close.
+  speak.forEach((p, i) => {
+    const next = speak[i + 1]; if (!next || blocks.slice(blocks.indexOf(p), blocks.indexOf(next)).some(x => x.h)) return;
+    const a = said(p), b = said(next), [ta, tb] = [a, b].map(t => siddurBare(t.map(w => w.s).join(' ')));
+    if (b.some(w => w.css === 'sid-op')) p.gap = true;
+    else if (p.cls === 'sid-add' && a.length < 7 || next.cls === 'sid-add' && b.length < 7 || b.length < 17 && tb.startsWith('ברוך אתה ה ') || SID_FULL.test(ta) && SID_FULL.test(tb)) return;
+    else p.gap = a.length > 20 || b.length > 20;
+  });
   return blocks;
 }
 
@@ -3294,9 +3302,9 @@ function pageJobs(ids, src, profs) {
       const verseNums = c.verseNums || null;
       const isGemara = corpus === 'gemara';
       if (corpus === 'siddur') {
-        siddurBlocks(c).forEach(b => pieces.push(() => {
+        siddurBlocks(c).forEach((b, i, all) => pieces.push(() => {
           useAdvancedNikud = !!(profs[id].nk && profs[id].nk.advanced); useNkFont = !!nkFontOf(profs[id]); tanachMarks = false;
-          return siddurBlockHTML(b, c, stam);
+          return siddurBlockHTML(b, c, stam, i === all.length - 1 && ci < src.length - 1);
         }));
         return;
       }
@@ -4302,7 +4310,7 @@ function initSiddurPicker() {
 }
 
 /** One paragraph of a siddur piece (siddurBlocks) as page HTML; instructions are left out while their switch is off. */
-function siddurBlockHTML(b, c, stam) {
+function siddurBlockHTML(b, c, stam, last = false) {
   if (b.h) return `<div class="sid-h">${esc(cleanVerse(b.h))}</div>`;
   const lines = lineBreakPostPasuk || /^Ashrei/.test(c.label), keep = sidNotes || !c.he;   // a piece that is only an instruction (c.he is empty) always shows
   let out = '', said = false, run = null, brk = false;
@@ -4323,7 +4331,7 @@ function siddurBlockHTML(b, c, stam) {
   }
   flush();
   out = out.replace(/^(?:\s|<br>)+|(?:\s|<br>)+$/g, '');
-  return out ? `<p class="pasuk-unit sid-line${said ? b.cls && ' ' + b.cls : ' sid-only-note'}">${out}</p>` : '';
+  return out ? `<p class="pasuk-unit sid-line${said ? b.cls && ' ' + b.cls : ' sid-only-note'}${b.gap || last ? ' sid-gap' : ''}">${out}</p>` : '';
 }
 
 function fillChapterSelect() {

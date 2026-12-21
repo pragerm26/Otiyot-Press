@@ -1423,6 +1423,8 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
 .viewer .sid-sm { font-size: .88em; }
 .viewer p.sid-add { font-size: .9em; padding-right: 1.1em; margin-right: .5em; border-right: 2px solid #b9cbdb; }
 .viewer p.sid-add:has(+ p.sid-add) { margin-bottom: 0; padding-bottom: .3em; }
+.viewer p.sid-gap { margin-bottom: 1lh; }   /* a skipped line between paragraphs */
+.viewer p.sid-add.sid-gap:has(+ p.sid-add) { margin-bottom: 0; padding-bottom: 1lh; }
 .viewer p.sid-less { font-size: .9em; }
 .viewer p.sid-low { font-size: .82em; text-align: center; }
 .viewer p.sid-shema { font-size: 1.75em; line-height: 1.7; text-align: center; text-wrap: balance; margin: .15em 0 0; }
