@@ -5053,7 +5053,8 @@ const STU_KEY = 'otiyot-press.students', LAST_KEY = 'otiyot-press.settings';
 const STU_MODES = { content: ['full', 'stam'], 'nk.mode': ['block', 'char'], 'sh.mode': ['word', 'bar', 'char'], 'tp.mode': ['char', 'letter', 'mark'] };
 let students = [], stuCur = '', stuStore = true, stuReady = false;
 let classes = [], clsView = '';                    // [{ id, name, ids: its students }]; the class the window shows ('' = all students)
-let stuAsking = { kind: 'new' };                   // what the name box is for: new | rename (a student) | class | class-rename
+let stuAsking = 'new';                             // what the name box is for: new (students) | class | class-rename
+let stuEditing = '';                               // the student opened in the list, to rename, move or delete
 let stuTimer = 0, stuNoteTimer = 0;
 /** Saved settings laid over today's defaults: a missing, unknown or broken value keeps the default, so
  *  settings from an older version, or a file from another computer, load safely. */
@@ -5141,18 +5142,22 @@ function stuFill() {
   const group = (label, list) => { const g = document.createElement('optgroup'); g.label = label; g.append(...list.map(opt)); return g; };
   const groups = classes.filter(c => c.ids.length).map(c => group(c.name, students.filter(s => c.ids.includes(s.id) && used.add(s.id))));
   const rest = students.filter(s => !used.has(s.id));
-  pick.replaceChildren(new Option(students.length ? 'No student' : 'No students yet', ''), ...(!groups.length ? students.map(opt) : rest.length ? [...groups, group('Not in a class', rest)] : groups));
+  pick.hidden = !students.length;
+  $('stu-open').textContent = students.length ? 'Edit list' : '+ Add students';
+  pick.replaceChildren(new Option('No student', ''), ...(!groups.length ? students.map(opt) : rest.length ? [...groups, group('Not in a class', rest)] : groups));
   if (!stuFind(stuCur)) stuCur = '';
   pick.value = stuCur;
   if (!clsFind(clsView)) clsView = '';
 }
-/** Before leaving a student: offer to keep their unsaved changes. */
-function stuLeave() {
-  const s = stuFind(stuCur);
-  if (s && stuDirty(s) && confirm(`${s.name}'s settings have changed.\n\nSave them before switching?\nOK = save, Cancel = don't save`)) {
-    Object.assign(s, stuSnap()); stuSaveList();
-  }
-}
+/** Before leaving a student whose settings have changed: true = save them, false = don't, null = stay with this student. */
+const stuKeep = s => new Promise(answer => {
+  const box = $('keep-overlay'), end = v => { box.classList.remove('open'); $('stu-pick').focus(); answer(v); };
+  $('keep-title').textContent = `Save the changes for ${s.name}?`;
+  $('keep-yes').onclick = () => end(true); $('keep-no').onclick = () => end(false);
+  box.onclick = e => { if (e.target === box) end(null); };
+  box.onkeydown = e => { if (e.key === 'Escape') end(null); };
+  box.classList.add('open'); $('keep-yes').focus();
+});
 
 /* The Students and classes window */
 const clsChip = (text, on, click, cls = '') => {
@@ -5164,13 +5169,15 @@ const clsChip = (text, on, click, cls = '') => {
 const stuFocus = () => $('stu-classes').querySelector('[aria-pressed="true"]').focus();
 /** The classes on top, with how many students are in each. */
 function stuChips() {
-  const go = id => { $('stu-note').textContent = ''; stuShow(id); stuFocus(); };
-  $('stu-classes').replaceChildren(clsChip(`All students (${students.length})`, !clsView, () => go('')),
-    ...classes.map(c => clsChip(`${c.name} (${c.ids.length})`, c.id === clsView, () => go(c.id))), clsChip('+ New class', false, () => stuAsk('class'), ' new'));
+  const go = id => { $('stu-note').textContent = ''; stuEditing = ''; stuShow(id); stuFocus(); };
+  $('stu-classes').replaceChildren(...(!students.length && !classes.length ? [] : [clsChip(`All students (${students.length})`, !clsView, () => go('')),
+    ...classes.map(c => clsChip(`${c.name} (${c.ids.length})`, c.id === clsView, () => go(c.id)))]), clsChip('+ New class', false, () => stuAsk('class'), ' new'));
   const c = clsFind(clsView), n = c ? c.ids.length : students.length;
-  $('stu-class').disabled = !n;
+  $('stu-class').hidden = !students.length; $('stu-class').disabled = !n;
   $('stu-class').textContent = c ? `Print for ${c.name}` : 'Print for several students';
-  $('stu-export').disabled = !students.length && !classes.length;
+  $('stu-export').hidden = !students.length && !classes.length;
+  $('class-all').hidden = !students.length;
+  $('class-all').textContent = n && n === students.length ? 'Untick all' : 'Tick all';
 }
 /** Draws the window: all the students, or one class with a tick beside who is in it. */
 function stuShow(view = clsView) {
@@ -5179,56 +5186,90 @@ function stuShow(view = clsView) {
   const c = clsFind(clsView);
   $('stu-class-btns').hidden = !c;
   $('stu-list').replaceChildren(...students.map(s => {
-    const name = document.createElement('span'); name.textContent = s.name;
+    const span = (text, cls) => { const e = document.createElement('span'); e.textContent = text; e.className = cls; return e; };
     if (c) {
       const lab = document.createElement('label'), box = document.createElement('input');
       lab.className = 'chk'; box.type = 'checkbox'; box.checked = c.ids.includes(s.id); box.value = s.id;
-      box.onchange = () => { c.ids = c.ids.filter(x => x !== s.id).concat(box.checked ? s.id : []); stuSaveList(); stuFill(); stuChips(); };
-      lab.append(box, name);
+      box.onchange = () => { clsPut(c, s, box.checked); stuChips(); };
+      lab.append(box, span(s.name, ''));
       return lab;
     }
-    const row = document.createElement('div'), where = document.createElement('span');
-    row.className = 'stu-item'; where.className = 'stu-in'; where.textContent = classes.filter(x => x.ids.includes(s.id)).map(x => x.name).join(', ');
-    const act = (text, f) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = text; b.setAttribute('aria-label', `${text} ${s.name}`); b.onclick = f; return b; };
-    row.append(name, where, act('Rename', () => stuAsk('rename', s.id)), act('Delete', () => stuDelete(s.id)));
+    if (s.id === stuEditing) return stuEditor(s);
+    const row = document.createElement('button');
+    row.type = 'button'; row.className = 'stu-item'; row.value = s.id; row.onclick = () => stuEdit(s.id);
+    row.append(span(s.name, ''), span(classes.filter(x => x.ids.includes(s.id)).map(x => x.name).join(', '), 'stu-in'), span('Edit', 'stu-ed'));
     return row;
   }));
-  stuAsk('new', '', false);
+  stuAsk('new', false);
+}
+/** Put a student in a class, or take them out. */
+function clsPut(c, s, on) { c.ids = c.ids.filter(x => x !== s.id).concat(on ? s.id : []); stuSaveList(); stuFill(); }
+/** Open a student in the list ('' = close the one that is open). */
+function stuEdit(id) {
+  const was = stuEditing;
+  stuEditing = id; stuShow();
+  const to = id ? $('stu-list').querySelector('.stu-edit input') : [...$('stu-list').children].find(e => e.value === was);
+  if (to) to.focus();
+}
+/** The opened student: name, classes, Delete. Each change is kept as it is made. */
+function stuEditor(s) {
+  const div = cls => { const e = document.createElement('div'); e.className = cls; return e; };
+  const btn = (text, cls, f) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn' + cls; b.textContent = text; b.onclick = f; return b; };
+  const row = div('stu-edit'), top = div('stu-line'), name = document.createElement('input');
+  name.type = 'text'; name.value = s.name; name.maxLength = 40; name.autocomplete = 'off'; name.setAttribute('aria-label', 'Name');
+  const keep = () => {
+    const n = stuCleanName(name.value) || s.name, twin = students.find(x => x !== s && x.name.toLowerCase() === n.toLowerCase());
+    if (twin) { stuNote(stuDot(`There is already a student called ${twin.name}`), false); return false; }
+    if (n !== s.name) { s.name = n; stuSaveList(); stuFill(); stuStatus(); $('stu-note').textContent = ''; }
+    name.value = n;
+    return true;
+  };
+  const done = () => { if (keep()) stuEdit(''); else name.focus(); };
+  name.onchange = keep;
+  name.onkeydown = e => { if (e.key === 'Enter') done(); };
+  row.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); name.value = s.name; stuEdit(''); } };
+  const del = btn('Delete', '', () => stuDelete(s.id)); del.setAttribute('aria-label', 'Delete ' + s.name);
+  top.append(name, btn('Done', ' sky', done), del);
+  row.append(top);
+  if (classes.length) {
+    const cl = div('cls-chips'); cl.append('Class:');
+    cl.append(...classes.map(c => { const b = clsChip(c.name, c.ids.includes(s.id), () => { const on = !c.ids.includes(s.id); clsPut(c, s, on); stuChips(); b.setAttribute('aria-pressed', String(on)); }); return b; }));
+    row.append(cl);
+  }
+  return row;
 }
 /** What the name box is for. */
-function stuAsk(kind, id = '', focus = true) {
-  const c = clsFind(clsView), old = kind === 'rename' ? stuFind(id) : kind === 'class-rename' ? c : null;
-  stuAsking = { kind, id };
-  $('stu-ask').textContent = kind === 'class' ? 'Name of the new class' : old ? `New name for ${old.name}` : c ? `New students for ${c.name}` : 'New students';
+function stuAsk(kind, focus = true) {
+  const c = clsFind(clsView), old = kind === 'class-rename' ? c : null;
+  stuAsking = kind;
+  $('stu-ask').textContent = kind === 'class' ? 'Class name' : old ? 'New name' : 'Add students';
   $('stu-name-ok').textContent = old ? 'Rename' : 'Add';
   $('stu-name-cancel').hidden = kind === 'new';
   $('stu-name').value = old ? old.name : '';
-  $('stu-name').placeholder = kind === 'class' ? 'For example: Class 3A' : kind === 'new' ? 'Dina, Moshe, Yossi' : '';
+  $('stu-name').placeholder = kind === 'class' ? 'Class 3A' : kind === 'new' ? 'Dina, Moshe, Yossi' : '';
   $('stu-tip').textContent = kind === 'class' ? 'Next you tick who is in it.' : old ? ''
-    : !students.length ? 'First names or initials, with commas between them. Each starts with the settings on the page now.'
-    : c ? 'Or tick the students who are in this class.' : 'Several at once: put commas between them. Each starts with the settings on the page now.';
-  if (focus) { $('stu-name').focus(); $('stu-name').select(); }
+    : c ? (students.length ? `Tick who is in ${c.name}.` : 'Type the names, with commas between them.')
+    : !students.length ? 'First names or initials, with commas between them.'
+    : 'To give a student their own settings: pick the name beside 🎓, change the page, click Save.';
+  if (focus) { $('stu-note').textContent = ''; $('stu-name').focus(); $('stu-name').select(); }
 }
 /** Add or Rename was clicked. */
 function stuAskEnd() {
-  const { kind, id } = stuAsking, same = (a, b) => a.toLowerCase() === b.toLowerCase();
+  const kind = stuAsking, same = (a, b) => a.toLowerCase() === b.toLowerCase();
   const names = (kind === 'new' ? $('stu-name').value.split(/[,;\n]/) : [$('stu-name').value]).map(stuCleanName).filter(Boolean);
   if (!names.length) { stuNote('Type a name first.', false); $('stu-name').focus(); return; }
   const name = names[0], c = clsFind(clsView);
-  if (kind === 'class' || kind === 'class-rename') {
+  stuEditing = '';
+  if (kind !== 'new') {
     const twin = classes.find(x => same(x.name, name) && !(kind === 'class-rename' && x === c));
     if (twin) { stuNote(stuDot(`There is already a class called ${twin.name}`), false); $('stu-name').focus(); return; }
-    if (kind === 'class') { const k = { id: stuId(), name, ids: [] }; classes.push(k); clsView = k.id; } else c.name = name;
+    // A new class starts with the students who are in no class yet: type the names, name the class, done
+    const free = students.filter(s => !classes.some(k => k.ids.includes(s.id))).map(s => s.id);
+    if (kind === 'class') { const k = { id: stuId(), name, ids: free }; classes.push(k); clsView = k.id; } else c.name = name;
     stuSaveList(); stuFill(); stuShow();
-    stuNote(kind === 'class' ? `Added ${name}. Tick its students, or type new ones.` : stuDot(`Renamed to ${name}`));
+    stuNote(kind !== 'class' ? stuDot(`Renamed to ${name}`) : free.length ? `Added ${name}. Untick who isn't in it.`
+      : `Added ${name}. ` + (students.length ? 'Tick its students, or type new ones.' : 'Now type the names of its students.'));
     if (kind === 'class') $('stu-name').focus();
-    return;
-  }
-  if (kind === 'rename') {
-    const twin = students.find(x => same(x.name, name) && x.id !== id);
-    if (twin) { stuNote(stuDot(`There is already a student called ${twin.name}`), false); $('stu-name').focus(); return; }
-    stuFind(id).name = name;
-    stuSaveList(); stuFill(); stuShow(); stuNote(stuDot(`Renamed to ${name}`));
     return;
   }
   const added = [], here = [];
@@ -5241,14 +5282,16 @@ function stuAskEnd() {
   if (added.length === 1 && names.length === 1) stuCur = added[0].id;
   stuSaveList(); stuFill(); stuRemember(); stuShow();
   stuNote(names.length === 1 ? stuDot(added.length ? `Added ${name} with the settings on the page` : `${here[0].name} is now in ${c.name}`)
-    : `Added ${plural(added.length, 'student')}` + (here.length ? (c ? `, and ${here.length} who ${here.length > 1 ? 'were' : 'was'} already here` : ` (${here.length} already here)`) : '') + '.');
+    : `Added ${plural(added.length, 'student')}` + (here.length ? (c ? `, and ${here.length} who ${here.length > 1 ? 'were' : 'was'} already here` : ` (${here.length} already here)`) : '') + (added.length ? ' with the settings on the page.' : '.'));
   $('stu-name').focus();
 }
 function stuDelete(id) {
   const s = stuFind(id); if (!s) return;
   if (!confirm(`Delete ${s.name}?\n\nTheir saved settings will be gone. The page stays as it is.`)) return;
+  stuEditing = '';
   students = students.filter(x => x !== s); classes.forEach(c => { c.ids = c.ids.filter(x => x !== id); });
-  stuSaveList(); stuFill(); stuRemember(); stuShow(); stuFocus(); stuNote(stuDot(`Deleted ${s.name}`));
+  stuSaveList(); stuFill(); stuRemember(); stuShow(); if (students.length) stuFocus(); else $('stu-name').focus();
+  stuNote(stuDot(`Deleted ${s.name}`));
 }
 function clsDelete() {
   const c = clsFind(clsView); if (!c || !confirm(`Delete the class ${c.name}?\n\nIts students stay in the list.`)) return;
@@ -5256,7 +5299,7 @@ function clsDelete() {
   stuSaveList(); stuFill(); stuShow(); stuFocus(); stuNote(stuDot(`Deleted the class ${c.name}`));
 }
 function stuOpen() {
-  $('stu-note').textContent = '';
+  $('stu-note').textContent = ''; stuEditing = '';
   stuShow();
   $('stu-overlay').classList.add('open');
   if (students.length) stuFocus(); else $('stu-name').focus();
@@ -5321,10 +5364,15 @@ function initStudents() {
     stuCur = typeof last.student === 'string' ? last.student : '';
   }
   stuFill();
-  $('stu-pick').onchange = e => {
-    const next = e.target.value;
-    stuLeave();
-    stuCur = next;
+  $('stu-pick').onchange = async e => {
+    const next = e.target.value, was = stuFind(stuCur);
+    if (was && stuDirty(was)) {
+      e.target.value = stuCur;
+      const keep = await stuKeep(was);
+      if (keep === null) return;
+      if (keep) { Object.assign(was, stuSnap()); stuSaveList(); }
+    }
+    stuCur = $('stu-pick').value = next;
     const s = stuFind(next);
     if (s) stuApply(s);
     stuRemember();
@@ -5337,10 +5385,16 @@ function initStudents() {
   $('stu-open').onclick = stuOpen;
   $('stu-close').onclick = stuClose;
   $('stu-overlay').onclick = e => { if (e.target.id === 'stu-overlay') stuClose(); };
-  $('stu-overlay').onkeydown = e => { if (e.key === 'Escape') { if (stuAsking.kind === 'new') stuClose(); else stuAsk('new'); } };
+  $('stu-overlay').onkeydown = e => { if (e.key === 'Escape') { if (stuAsking === 'new') stuClose(); else stuAsk('new'); } };
   $('stu-name-ok').onclick = stuAskEnd;
   $('stu-name-cancel').onclick = () => stuAsk('new');
   $('stu-name').onkeydown = e => { if (e.key === 'Enter') stuAskEnd(); };
+  $('class-all').onclick = () => {
+    const c = clsFind(clsView), all = c.ids.length === students.length;
+    c.ids = all ? [] : students.map(s => s.id);
+    $('stu-note').textContent = '';
+    stuSaveList(); stuFill(); stuShow(); $('class-all').focus();
+  };
   $('class-rename').onclick = () => stuAsk('class-rename');
   $('class-delete').onclick = clsDelete;
   $('stu-export').onclick = stuExport;
@@ -5564,7 +5618,7 @@ function clsOpen(classId) {
   const pg = pageNow(), src = pg ? getSource() : [], c = clsFind(classId);
   if (!src.length) { toast('Choose a text first', 'warn'); return false; }
   if (c) clsTick(c.ids);
-  $('cls-what').textContent = printLabel() + ', in each student\'s own settings, with their name on top.';
+  $('cls-what').textContent = printLabel() + ', each in their own settings.';
   $('cls-list').replaceChildren(...students.map(s => {
     const lab = document.createElement('label'), box = document.createElement('input'), name = document.createElement('span');
     lab.className = 'chk'; box.type = 'checkbox'; box.value = s.id; box.checked = !clsSkip.has(s.id); name.textContent = s.name;
@@ -5663,7 +5717,8 @@ function initClassPrint() {
   if (!$('cls-overlay')) return;
   $('btn-print-class').onclick = () => clsOpen();
   $('stu-class').onclick = () => { if (clsOpen(clsView)) stuClose(), $('cls-go').focus(); };
-  $('cls-close').onclick = $('cls-cancel').onclick = clsClose;
+  $('cls-close').onclick = clsClose;
+  $('cls-edit').onclick = () => { clsClose(); stuOpen(); };
   $('cls-overlay').onclick = e => { if (e.target.id === 'cls-overlay') clsClose(); };
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('cls-overlay').classList.contains('open')) clsClose(); });
   $('cls-all').onclick = () => {
