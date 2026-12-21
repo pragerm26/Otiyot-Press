@@ -520,10 +520,11 @@ input[type=range]:focus-visible, .switch input:focus-visible + .track {
 .topbar { gap: 10px; padding-right: 16px; overflow: visible; z-index: 45; }   /* My sheets opens over the bars below */
 .topbar .tabs { min-width: 0; }
 .top-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-shrink: 0; }
+/* The icon, and its word under it at every width (.lx = the part of the word that goes first when room is short) */
 .top-btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-  height: 36px; padding: 0 14px; flex-shrink: 0;
-  font-family: inherit; font-size: 12.5px; font-weight: 500; white-space: nowrap;
+  display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+  height: 48px; min-width: 50px; padding: 0 9px; flex-shrink: 0;
+  font-family: inherit; font-size: 11.5px; font-weight: 500; line-height: 1.15; white-space: nowrap;
   color: #fff; background: rgba(255,255,255,.08);
   border: 1px solid rgba(255,255,255,.16); border-radius: 10px;
   cursor: pointer; transition: background .15s, border-color .15s, box-shadow .15s;
@@ -531,7 +532,9 @@ input[type=range]:focus-visible, .switch input:focus-visible + .track {
 .top-btn:hover:not(:disabled) { background: rgba(255,255,255,.16); border-color: rgba(255,255,255,.3); }
 .top-btn:focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
 .top-btn:disabled { opacity: .4; cursor: not-allowed; }
-.top-btn .ti { font-size: 14px; line-height: 1; }
+.top-btn .ti { font-size: 15px; line-height: 1; }
+.top-btn .tl { display: block; }
+.top-btn .tl::first-letter { text-transform: uppercase; }
 /* Search / Tikkun while on */
 .top-btn[aria-pressed="true"] { background: var(--gold); border-color: var(--gold); color: var(--navy); font-weight: 600; }
 .top-btn.primary {
@@ -1051,7 +1054,7 @@ input[type=range]:focus-visible, .switch input:focus-visible + .track {
   width: auto; min-width: 110px; max-width: 200px;
   background: var(--mist); border-radius: 9px; font-weight: 500;
 }
-.bookbar select:hover { border-color: rgba(41,171,226,.4); }
+.bookbar select:hover:not(:disabled) { border-color: rgba(41,171,226,.4); }
 .bookbar .btn { background: var(--card); min-width: 34px; }
 .bookbar .btn.sky { background: var(--sky); border-color: var(--sky); color: #fff; }
 .bookbar .sp { flex: 1; }
@@ -1146,10 +1149,9 @@ input[type=range]:focus-visible, .switch input:focus-visible + .track {
 
 /* Print for several students: the button beside Print, the dialog, and the sheets themselves */
 .print-btns { display: flex; gap: 2px; }
-#btn-print-class { width: 38px; padding: 0; }
 #btn-print-class[hidden] { display: none; }
 .print-btns #btn-print { border-radius: 10px 4px 4px 10px; }
-.print-btns #print-menu > summary { width: 26px; height: 100%; padding: 0; gap: 0; justify-content: center; border-radius: 4px 10px 10px 4px; }
+.print-btns #print-menu > summary { border-radius: 4px 10px 10px 4px; }
 .print-btns #print-menu > summary::after { content: none; }
 .print-btns:has(#btn-print-class:not([hidden])) #print-menu > summary { border-radius: 4px; }
 /* The arrow beside Print: what goes on the paper */
@@ -1164,7 +1166,11 @@ input[type=range]:focus-visible, .switch input:focus-visible + .track {
 #pr-words-more[hidden] { display: none; }
 #pr-words-pick { max-height: 176px; overflow-y: auto; }
 .print-pop .chk.sub { font-size: 12.5px; margin-top: 8px; }
-.bw-pick[hidden], #pr-bw-tip[hidden] { display: none; }
+.bw-pick[hidden], #pr-bw-tip[hidden], #pr-bw-how[hidden] { display: none; }
+#pr-bw-how { margin: 2px 8px 8px; }
+#pr-bw-how button { font-size: 12px; padding: 8px 0; color: #4f6d8a; }
+#pr-bw-how button.active { color: #136f99; font-weight: 600; }
+#pr-bw-all { padding: 2px 12px; }
 .bw-chip {
   display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 2px 8px 2px 6px;
   font: 500 12px 'Rubik', sans-serif; color: var(--ink); background: var(--card);
@@ -1193,7 +1199,7 @@ input[type=range]:focus-visible, .switch input:focus-visible + .track {
 }
 
 /* My sheets (top bar): save this page by name, open one saved before */
-.more > summary.top-btn { height: 36px; padding: 0 14px; font-size: 12.5px; color: #fff; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16); border-radius: 10px; }
+.more > summary.top-btn { gap: 5px; height: 48px; padding: 0 9px; font-size: 11.5px; color: #fff; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16); border-radius: 10px; }
 .more[open] > summary.top-btn { background: var(--gold); border-color: var(--gold); color: var(--navy); font-weight: 600; }
 .sheet-pop { width: min(340px, 92vw); padding: 12px; color: var(--ink); z-index: 60; }
 .sheet-label { display: block; font-size: 12px; font-weight: 600; color: var(--navy); margin: 0 0 6px; }
@@ -1413,10 +1419,10 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
 .viewer .sid-h { font-size: .9em; font-weight: 600; letter-spacing: 0; text-align: center; margin: .7em 0 .2em; break-after: avoid; }
 
 /* ── Smaller screens ── */
-/* The top bar needs room for "Print for a class" too: words on the buttons go before the tabs get tight */
-@media (max-width: 1260px) {
-  .top-actions .top-btn:not(.primary), .more > summary.top-btn { width: 38px; padding: 0; }
-  .top-actions .top-btn:not(.primary) .tl { display: none; }
+/* The top bar needs room for "Print for a class" too: shorter words on the buttons before the tabs get tight */
+@media (max-width: 1180px) {
+  .top-btn .lx { display: none; }
+  .top-btn, .more > summary.top-btn { min-width: 44px; padding: 0 6px; }
 }
 @media (max-width: 1100px) {
   :root { --sidebar-w: 280px; }
@@ -1441,14 +1447,15 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
   .drawer-scrim:not([hidden]) { display: block; position: fixed; inset: 0; z-index: 890; background: rgba(13,35,64,.22); }
 }
 @media (max-width: 780px), (min-width: 901px) and (max-width: 980px) {
-  .drawer-btn .tl, .top-btn.primary .tl { display: none; }
-  .drawer-btn, .top-btn.primary { width: 38px; padding: 0; }
+  .top-actions { gap: 4px; }
+  .top-btn, .more > summary.top-btn { min-width: 40px; padding: 0 4px; font-size: 11px; }
+  .tab { width: 72px; padding-inline: 8px; }
 }
-/* Phones: icons only, Hebrew tab names, no Tikkun (two columns don't fit) */
+/* Phones: Hebrew tab names, no Tikkun (two columns don't fit) */
 @media (max-width: 640px) {
   .topbar { gap: 6px; padding-right: 10px; }
   .drawer-btn { margin-left: 10px; }
-  .top-actions { gap: 6px; }
+  .top-btn, .more > summary.top-btn { min-width: 36px; font-size: 10px; }
   #btn-tikkun, #btn-print-class { display: none; }   /* several students: from the Student card */
   .print-btns #print-menu > summary { border-radius: 4px 10px 10px 4px !important; }
   .sheet-pop, .print-pop { position: fixed; left: 8px; right: 8px; top: calc(var(--bar-h) + 4px); width: auto; }
@@ -1460,11 +1467,11 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
   .bb-sep { display: none; }
 }
 /* Small phones: tighter, so all four tabs show */
-@media (max-width: 440px) {
+@media (max-width: 470px) {
   .topbar { gap: 4px; padding-right: 6px; }
   .drawer-btn { margin-left: 6px; }
-  .drawer-btn, .top-btn.primary, .top-actions .top-btn:not(.primary), .more > summary.top-btn { width: 32px; }
-  .top-actions { gap: 4px; }
+  .top-btn, .more > summary.top-btn { min-width: 28px; padding: 0 1px; font-size: 9px; }
+  .top-actions { gap: 3px; }
   .tabs { gap: 2px; }
   .tab { padding-inline: 3px; }
   .tab-he { font-size: 14px; }
@@ -2199,7 +2206,7 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
       <div class="top-actions">
         <button type="button" class="top-btn" id="btn-tools" aria-pressed="false" title="Find a word or a shoresh in the text"><span class="ti" aria-hidden="true">🔍</span><span class="tl">Search</span></button>
         <details class="more" id="sheet-menu">
-          <summary class="top-btn" title="Save this page by name, or open one you saved"><span class="ti" aria-hidden="true">📁</span><span class="tl">My sheets</span></summary>
+          <summary class="top-btn" title="Save this page by name, or open one you saved"><span class="ti" aria-hidden="true">📁</span><span class="tl"><span class="lx">My </span>sheets</span></summary>
           <div class="more-pop sheet-pop">
             <label class="sheet-label" for="sheet-name">Save this page as a sheet</label>
             <div class="sheet-new">
@@ -2217,11 +2224,11 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
             <input type="file" id="sheet-file" accept=".json,application/json" hidden>
           </div>
         </details>
-        <button type="button" class="top-btn" id="btn-tikkun" aria-pressed="false" title="Tikkun mode: the text twice, side by side. Right: with niqqud. Left: only the letters, as in a Sefer Torah"><span class="ti" aria-hidden="true">📖</span><span class="tl">Tikkun mode</span></button>
+        <button type="button" class="top-btn" id="btn-tikkun" aria-pressed="false" title="Tikkun mode: the text twice, side by side. Right: with niqqud. Left: only the letters, as in a Sefer Torah"><span class="ti" aria-hidden="true">📖</span><span class="tl">Tikkun<span class="lx"> mode</span></span></button>
         <div class="print-btns">
-          <button type="button" class="top-btn primary" id="btn-print" title="Print the page, or save it as a PDF"><span class="ti" aria-hidden="true">🖨️</span><span class="tl">Print / PDF</span></button>
+          <button type="button" class="top-btn primary" id="btn-print" title="Print the page, or save it as a PDF"><span class="ti" aria-hidden="true">🖨️</span><span class="tl">Print<span class="lx"> / PDF</span></span></button>
           <details class="more" id="print-menu">
-            <summary class="top-btn primary" title="What goes on the paper" aria-label="What goes on the paper"><span aria-hidden="true">▾</span></summary>
+            <summary class="top-btn primary" title="What goes on the paper"><span class="ti" aria-hidden="true">▾</span><span class="tl">Options</span></summary>
             <div class="more-pop print-pop">
               <div class="sheet-label">On the paper</div>
               <p class="print-tip">For printing and PDF, also for a class. The screen stays the same.</p>
@@ -2235,12 +2242,16 @@ select:disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
                 <label class="chk sub"><input type="checkbox" id="pr-only"><span>Print only the word list</span></label>
               </div>
               <label class="chk"><input type="checkbox" id="pr-bw"><span>Black and white<small>Marks instead of colours, so a copy still shows them</small></span></label>
+              <div class="seg" id="pr-bw-how" role="group" aria-label="Black and white marks" hidden>
+                <button type="button" data-m="three">3 different marks</button>
+                <button type="button" data-m="same">All the same</button>
+              </div>
               <p class="print-tip" id="pr-bw-tip" role="status" hidden></p>
               <div class="bw-pick" id="pr-bw-pick" role="group" aria-label="What gets a mark" hidden></div>
               <label class="chk"><input type="checkbox" id="pr-shem"><span>Hashem's name as ה׳<small id="pr-shem-note" data-t="For sheets that may be thrown away. אלהים becomes אלקים. Other names (אל, שדי) stay. Ask your rav"></small></span></label>
             </div>
           </details>
-          <button type="button" class="top-btn primary" id="btn-print-class" title="Print for a class, each student with their own settings" aria-label="Print for a class" hidden>👥</button>
+          <button type="button" class="top-btn primary" id="btn-print-class" title="Print for a class, each student with their own settings" aria-label="Print for a class" hidden><span class="ti" aria-hidden="true">👥</span><span class="tl">Class</span></button>
         </div>
       </div>
     </header>

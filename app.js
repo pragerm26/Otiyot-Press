@@ -1814,6 +1814,8 @@ let libraryMode = null;
 const rashiHandles = new Map();
 let pasukRange = null; // { from:{ch,v}, to:{ch,v} } or null
 let showTranslation = false, showRashi = false, showRashiEn = false, showTosafot = false, showPdfBreaks = true, showVilna = false, showVilnaNiqqud = false;
+let dafNk = true;   // the Vilna daf opens with its niqqud, until the teacher takes it off (kept with the screen's settings)
+let dafNkNew = false;   // the settings were kept before that: a daf left open begins with niqqud once
 /** When true, each pasuk/mishnah is its own block (line break after). When false, verses flow continuously. */
 let lineBreakPostPasuk = false;
 let siddurSel = new Set(), sidNotes = true;   // Siddur: the chosen pieces (numbers in chapters), and whether instructions show
@@ -3774,6 +3776,7 @@ function finishLibraryLoad(label) {
   fillSections();
   if (!pageReady) {   // the first time: back to the page that was open last
     const last = tidyPage(stuRead(PAGE_KEY));
+    if (last && last.opts.vilna && dafNkNew) last.opts.vilnaNk = true;
     pageReady = true;
     if (last) guard(openPage)(last, true);
   }
@@ -4268,8 +4271,9 @@ function syncParsha() {
   parNow = parFind();
   sel.hidden = corpus !== 'tanach' || $('select-category').value !== 'Torah';
   sel.value = parNow ? String(parNow.n) : '';
-  al.hidden = sel.hidden || !parNow;
-  al.value = parNow ? String(parNow.a) : '-1';
+  // The aliyah menu always stands beside the parsha menu, so it is easy to find; it wakes up when a parsha is picked
+  al.hidden = sel.hidden; al.disabled = !parNow; al.title = parNow ? `The aliyos of ${PARSHA_LIST[parNow.n].name}` : 'Pick a parsha first';
+  al.value = parNow ? String(parNow.a) : '';
   if (parNow) [['ch-prev', 'Previous '], ['ch-next', 'Next ']].forEach(([id, word]) => {
     const b = $(id); b.title = word + (parNow.a < 0 ? 'parsha' : 'aliyah'); b.setAttribute('aria-label', b.title);
   });
@@ -4301,7 +4305,7 @@ function initParsha() {
   const books = [...new Set(PARSHA_LIST.map(p => p.book))];
   sel.innerHTML = '<option value="">Parsha</option>' + books.map(b => `<optgroup label="${b}">` +
     PARSHA_LIST.map((p, i) => p.book === b ? `<option value="${i}">${esc(p.name)}</option>` : '').join('') + '</optgroup>').join('');
-  $('select-aliyah').innerHTML = '<option value="-1">Whole parsha</option>' + ALIYAH_NAMES.map((a, i) => `<option value="${i}">${esc(a)}</option>`).join('');
+  $('select-aliyah').innerHTML = '<option value="" hidden>Aliyah</option><option value="-1">All 7 aliyos</option>' + ALIYAH_NAMES.map((a, i) => `<option value="${i}">${esc(a)}</option>`).join('');
   sel.onchange = () => {
     if (sel.value !== '') { pickParsha(+sel.value, -1); return; }
     $('select-chapter').value = '0'; onChapterChange();   // "Parsha": back to choosing by chapter
@@ -5002,7 +5006,7 @@ function studentsChanged() { clearTimeout(stuTimer); stuTimer = setTimeout(stuRe
 function stuRemember() {
   clearTimeout(stuTimer); stuTimer = 0;
   if (!stuReady) return;
-  stuWrite(LAST_KEY, { v: 1, ...stuSnap(), student: stuCur || null });
+  stuWrite(LAST_KEY, { v: 1, ...stuSnap(), student: stuCur || null, dafNk });
   if (pageReady && !pageWant) stuWrite(PAGE_KEY, pageNow());
   stuStatus(); syncSheets();
 }
@@ -5200,6 +5204,7 @@ function initStudents() {
   classes = (saved && Array.isArray(saved.classes) ? saved.classes : []).filter(c => c && stuCleanName(c.name))
     .map(c => ({ id: typeof c.id === 'string' && c.id ? c.id : stuId(), name: stuCleanName(c.name), ids: [...new Set(Array.isArray(c.ids) ? c.ids : [])].filter(stuFind) }));
   const last = stuRead(LAST_KEY);
+  dafNk = !(last && last.dafNk === false); dafNkNew = !!last && !('dafNk' in last);
   if (last && typeof last === 'object' && last.R) {
     // Kept from before Tikkun mode had its usual sides: the left side starts over, unless it was set up by hand and is showing
     if (!('wa' in last.R) && !(last.tikkun && last.L && last.L.content !== 'stam')) last.L = last.tikkun ? tikkunLeft(mergeProfile(last.R)) : null;
@@ -5566,16 +5571,22 @@ function initClassPrint() {
 // The teacher's switches (the arrow beside Print), the same for every text and student. They are for paper only: put on
 // just before printing (sheetOn) or on each student's sheet (clsBuild), and taken off after (sheetOff).
 const PRINT_KEY = 'otiyot-press.print';
-// nk, tp: the vowels or tropes that get a mark in black and white, one for each look ('' = that look is free)
-const sheetSet = { name: false, lines: false, count: false, words: false, bw: false, shem: false, nk: ['kamatz', 'patach', 'segol'], tp: ['etnachta', 'zaqef_q', 'tipcha'] };
+// nk, tp: the vowels or tropes that get a mark in black and white, one for each look ('' = that look is free).
+// same: all of them get the grey block instead, as many as the teacher picks (all; until then, the same three)
+const sheetSet = { name: false, lines: false, count: false, words: false, bw: false, shem: false, nk: ['kamatz', 'patach', 'segol'], tp: ['etnachta', 'zaqef_q', 'tipcha'], same: false, all: { nk: null, tp: null } };
+const samePick = kind => sheetSet.all[kind] || sheetSet[kind].filter(Boolean);
 const BW_LOOK = ['background-color:rgba(0,0,0,.23)', 'outline:max(1px,.05em) solid #000', 'border-bottom:.13em solid #000;margin-bottom:-.13em'];   // a grey block, a box, a line under
+// All the same: the grey block with a thin gap at its sides, so letters beside each other stay apart
+const BW_SAME = 'background:linear-gradient(rgba(0,0,0,.23),rgba(0,0,0,.23)) center/calc(100% - .08em) 100% no-repeat';
+const bwLook = i => sheetSet.same ? BW_SAME : BW_LOOK[i];
 const BW_INK = '.viewer,.vilna-daf{--ink:#000;color:#000!important}';
 /** Black and white: [[vowel or trope, its look]]. A column already narrowed down to three colours or fewer keeps those;
- *  any other gets the teacher's three. */
+ *  any other gets the teacher's three, or with one mark for all, every one the teacher picked. */
 function bwMarks(p) {
   const kind = p.content !== 'full' ? '' : p.nk.on ? 'nk' : p.tp.on ? 'tp' : ''; if (!kind) return [];
   const on = (kind === 'tp' ? TROPES : p.nk.advanced ? NIKUD : NIKUD_BASE).map(n => n.k).filter(k => (p[kind].keys[k] || {}).on);
-  if (on.length <= BW_LOOK.length) return on.map((k, i) => [k, i]);
+  if (on.length <= BW_LOOK.length) return on.map((k, i) => [k, sheetSet.same ? 0 : i]);
+  if (sheetSet.same) return samePick(kind).filter(k => on.includes(k)).map(k => [k, 0]);
   return sheetSet[kind].map((k, i) => [k, i]).filter(([k]) => on.includes(k));
 }
 /** A column's settings as they go on the sheet. In black and white every highlight is a mark around the letter or the word. */
@@ -5586,8 +5597,8 @@ function bwCSS(pre, p, fit) {
   let css = p.bw.map(([k, i]) => {
     const at = pre + what + k;
     // With a Niqqud font a letter is a grid as tall as the line: its mark goes on a band as tall as the text
-    return !fit ? `${at}{${BW_LOOK[i]}}` : `${at}:not(.ob){${BW_LOOK[i]}}` +
-      `${at}.ob::before{content:"";grid-area:1/1;align-self:center;justify-self:stretch;height:${fit.box.toFixed(3)}em;${BW_LOOK[i]}}`;
+    return !fit ? `${at}{${bwLook(i)}}` : `${at}:not(.ob){${bwLook(i)}}` +
+      `${at}.ob::before{content:"";grid-area:1/1;align-self:center;justify-self:stretch;height:${fit.box.toFixed(3)}em;${bwLook(i)}}`;
   }).join('');
   if (p.sh.on && p.sh.root) css += p.sh.mode === 'bar' ? `${pre}:is(.c,.vl-ch).sh{background-image:linear-gradient(to top,#000 .16em,transparent .16em)}`
     : p.sh.mode === 'char' ? `${pre}:is(.c,.vl-ch).sh{${BW_LOOK[0]}}` : `${pre}:is(.w,.vl-ch).rm{${BW_LOOK[0]}}`;
@@ -5740,7 +5751,7 @@ function sheetOff(v) {
   flowBlocksOff(v);
 }
 const SHEET_ON = ['name', 'lines', 'count', 'words', 'bw', 'shem'];
-/** The switches, the words of the word list, and in black and white which three vowels (or tropes) get a mark. */
+/** The switches, the words of the word list, and in black and white which vowels (or tropes) get a mark, three kinds or one. */
 function sheetSync() {
   const p = P(), daf = corpus === 'gemara' && showVilna, two = tikkun && !daf;
   for (const k of SHEET_ON) $('pr-' + k).checked = sheetSet[k];
@@ -5759,26 +5770,35 @@ function sheetSync() {
     if (at >= 0 && $('pr-words-pick').children[at]) $('pr-words-pick').children[at].focus();
   }
   const kind = p.content !== 'full' ? '' : p.nk.on ? 'nk' : p.tp.on ? 'tp' : '', box = $('pr-bw-pick'), tip = $('pr-bw-tip');
-  box.hidden = tip.hidden = !sheetSet.bw;
+  box.hidden = tip.hidden = !sheetSet.bw; $('pr-bw-how').hidden = !sheetSet.bw || !kind;
   if (!sheetSet.bw) return;
+  const same = sheetSet.same; setSeg('pr-bw-how', same ? 'same' : 'three');
+  for (const b of $('pr-bw-how').children) b.setAttribute('aria-pressed', String(b.classList.contains('active')));
   const pane = $('pane-R'), here = k => !pane || !pane.querySelector('.w') || pane.querySelector('.tp-' + k);
   const list = !kind ? [] : kind === 'nk' ? (p.nk.advanced ? NIKUD : NIKUD_BASE).filter(n => p.nk.keys[n.k].on) : TROPES.filter(t => p.tp.keys[t.k].on && (here(t.k) || sheetSet.tp.includes(t.k)));
-  const marks = new Map(kind ? bwMarks(p) : []), fixed = list.length <= BW_LOOK.length, full = marks.size >= BW_LOOK.length;
+  const marks = new Map(kind ? bwMarks(p) : []), fixed = list.length <= BW_LOOK.length, full = !same && marks.size >= BW_LOOK.length;
   tip.textContent = !kind ? (p.sh.on ? 'The words of the shoresh get a grey block.' : 'No colours are on, so there is nothing to mark.')
-    : fixed ? 'Only these colours are on, so each one gets a mark.' : full ? 'Up to 3 at a time. Turn one off to pick another.' : 'Pick up to 3.';
+    : fixed ? 'Only these colours are on, so each one gets a mark.' : same ? 'They all get the same grey block. Pick as many as you like.' : full ? 'Up to 3 at a time. Turn one off to pick another.' : 'Pick up to 3.';
   box.replaceChildren(...list.map(n => {
     const b = document.createElement('button'), s = document.createElement('span'), i = marks.get(n.k);
     b.type = 'button'; b.className = 'bw-chip'; b.setAttribute('aria-pressed', String(i != null)); b.disabled = fixed || (full && i == null);
-    s.className = 'key-let'; s.textContent = 'ב' + n.m; if (i != null) s.style.cssText = BW_LOOK[i];
+    s.className = 'key-let'; s.textContent = 'ב' + n.m; if (i != null) s.style.cssText = bwLook(i);
     b.append(s, n.n);
     b.onclick = () => {
       const set = sheetSet[kind];
-      if (i != null) set[i] = '';
+      if (same) sheetSet.all[kind] = i != null ? samePick(kind).filter(k => k !== n.k) : [...samePick(kind), n.k];
+      else if (i != null) set[i] = '';
       else { const free = set.findIndex((k, j) => ![...marks.values()].includes(j)); set[free] = n.k; }
       sheetKeep(); $('pr-bw-pick').children[list.indexOf(n)].focus();
     };
     return b;
   }));
+  if (!same || !kind || fixed) return;
+  // One click for all of them, and one more for the usual three
+  const b = document.createElement('button'), every = list.every(n => marks.has(n.k));
+  b.type = 'button'; b.className = 'bw-chip'; b.id = 'pr-bw-all'; b.textContent = kind === 'nk' ? 'All vowels' : 'All tropes'; b.setAttribute('aria-pressed', String(every));
+  b.onclick = () => { sheetSet.all[kind] = every ? null : (kind === 'nk' ? NIKUD : TROPES).map(n => n.k); sheetKeep(); $('pr-bw-all').focus(); };
+  box.append(b);
 }
 const sheetKeep = () => { stuWrite(PRINT_KEY, sheetSet); sheetSync(); };
 function initSheetSet() {
@@ -5788,6 +5808,9 @@ function initSheetSet() {
     $('pr-' + k).onchange = async e => { sheetSet[k] = e.target.checked; if (k === 'words') await wordsReady(); sheetKeep(); };
   }
   for (const [k, list] of [['nk', NIKUD], ['tp', TROPES]]) if (Array.isArray(s[k])) sheetSet[k] = BW_LOOK.map((_, i) => list.some(n => n.k === s[k][i]) ? s[k][i] : '');
+  sheetSet.same = s.same === true;
+  for (const [k, list] of [['nk', NIKUD], ['tp', TROPES]]) if (s.all && Array.isArray(s.all[k])) sheetSet.all[k] = list.map(n => n.k).filter(x => s.all[k].includes(x));
+  seg('pr-bw-how', m => { sheetSet.same = m === 'same'; sheetKeep(); });
   $('pr-only').onchange = e => { wordsOnly = e.target.checked; };
   menu.ontoggle = async () => { if (menu.open) { await wordsReady(); sheetSync(); } };
   menu.onkeydown = e => { if (e.key === 'Escape' && menu.open) { menu.open = false; menu.firstElementChild.focus(); } };
@@ -6283,6 +6306,7 @@ function init() {
   });
   if ($('opt-vilna')) $('opt-vilna').onchange = e => {
     showVilna = e.target.checked;
+    showVilnaNiqqud = $('opt-vilna-nk').checked = showVilna && dafNk;
     updateTanachToolsVisibility();
     // Chapters may have been built as placeholders (verses: ['']) for Vilna;
     // re-open the book so non-Vilna gets real text (or Vilna gets labels).
@@ -6291,8 +6315,8 @@ function init() {
     else render();
   };
   if ($('opt-vilna-nk')) $('opt-vilna-nk').onchange = e => {
-    showVilnaNiqqud = e.target.checked;
-    render();
+    showVilnaNiqqud = dafNk = e.target.checked;
+    render(); studentsChanged();
   };
   if ($('opt-pdf-breaks')) $('opt-pdf-breaks').onchange = e => {
     showPdfBreaks = e.target.checked;
